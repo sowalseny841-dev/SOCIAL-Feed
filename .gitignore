@@ -54,3 +54,9 @@ android-config/local.properties
 android-app/app/build/
 android-app/.gradle/
 android-app/local.properties
+
+# Secrets de signature : ne JAMAIS committer (à mettre dans GitHub → Settings → Secrets)
+android-app/GITHUB_SECRETS.txt
+android-app/keystore_base64.txt
+*keystore*.txt
+*.jks.base64

@@ -1,5 +1,4 @@
 import { Hono } from 'hono'
-import { cors } from 'hono/cors'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { serveStatic } from 'hono/cloudflare-workers'
 
@@ -8,15 +7,74 @@ type Variables = { userId: number; username: string; displayName: string; avatar
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
-app.use('*', cors())
+// Pas de CORS : l'app est servie sur la même origine. En-têtes de sécurité :
+app.use('*', async (c, next) => {
+  await next()
+  c.header('X-Content-Type-Options', 'nosniff')
+  c.header('X-Frame-Options', 'DENY')
+  c.header('Referrer-Policy', 'strict-origin-when-cross-origin')
+  c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+})
 app.use('/static/*', serveStatic({ root: './public' }))
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
+const toHex = (b: ArrayBuffer | Uint8Array) =>
+  Array.from(b instanceof Uint8Array ? b : new Uint8Array(b)).map(x => x.toString(16).padStart(2,'0')).join('')
+const fromHex = (h: string) => new Uint8Array((h.match(/../g) || []).map(x => parseInt(x, 16)))
+
+// Ancien format (SHA-256 + sel global) : conservé uniquement pour vérifier
+// les comptes existants, qui sont migrés vers PBKDF2 à la connexion suivante.
+async function legacyHash(pwd: string): Promise<string> {
+  return toHex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pwd + 'sf2026salt')))
+}
+
+// PBKDF2-SHA256 avec sel aléatoire par utilisateur. 100 000 itérations = maximum accepté par Workers.
+const PBKDF2_ITER = 100000
+async function pbkdf2(pwd: string, salt: Uint8Array, iter: number): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pwd), 'PBKDF2', false, ['deriveBits'])
+  return toHex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256))
+}
+
 async function hashPwd(pwd: string): Promise<string> {
-  const data = new TextEncoder().encode(pwd + 'sf2026salt')
-  const hash = await crypto.subtle.digest('SHA-256', data)
-  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2,'0')).join('')
+  const salt = crypto.getRandomValues(new Uint8Array(16))
+  return `pbkdf2$${PBKDF2_ITER}$${toHex(salt)}$${await pbkdf2(pwd, salt, PBKDF2_ITER)}`
+}
+
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false
+  let r = 0
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i)
+  return r === 0
+}
+
+async function verifyPwd(pwd: string, stored: string): Promise<{ ok: boolean; needsRehash: boolean }> {
+  if (stored.startsWith('pbkdf2$')) {
+    const [, iter, salt, hash] = stored.split('$')
+    const ok = safeEqual(await pbkdf2(pwd, fromHex(salt), parseInt(iter)), hash)
+    return { ok, needsRehash: ok && parseInt(iter) < PBKDF2_ITER }
+  }
+  const ok = safeEqual(await legacyHash(pwd), stored)
+  return { ok, needsRehash: ok }
+}
+
+function setSession(c: any, sid: string) {
+  const secure = new URL(c.req.url).protocol === 'https:'
+  setCookie(c, 'sid', sid, { httpOnly: true, secure, sameSite: 'Lax', maxAge: 2592000, path: '/' })
+}
+
+/** Redirection limitée au même site (évite les redirections ouvertes via Referer). */
+function backTo(c: any, fallback = '/'): string {
+  const ref = c.req.header('referer')
+  if (!ref) return fallback
+  try {
+    const u = new URL(ref), self = new URL(c.req.url)
+    return u.origin === self.origin ? u.pathname + u.search + u.hash : fallback
+  } catch { return fallback }
+}
+
+function isHttpUrl(s: string): boolean {
+  try { const u = new URL(s); return u.protocol === 'https:' || u.protocol === 'http:' } catch { return false }
 }
 
 function genSid(): string {
@@ -57,11 +115,12 @@ function avatar(url: string|null, name: string, size=40): string {
 app.use('/api/*', async (c, next) => {
   if (c.req.path.startsWith('/api/auth')) return next()
   const sid = getCookie(c, 'sid')
-  if (!sid) return c.json({ error: 'Non connecté' }, 401)
+  const wantsJson = (c.req.header('accept') || '').includes('application/json')
+  if (!sid) return wantsJson ? c.json({ error: 'Non connecté' }, 401) : c.redirect('/auth')
   const row = await c.env.DB.prepare(
     'SELECT u.id,u.username,u.display_name,u.avatar_url FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
   ).bind(sid).first<{id:number;username:string;display_name:string;avatar_url:string|null}>()
-  if (!row) return c.json({ error: 'Session expirée' }, 401)
+  if (!row) return wantsJson ? c.json({ error: 'Session expirée' }, 401) : c.redirect('/auth')
   c.set('userId', row.id)
   c.set('username', row.username)
   c.set('displayName', row.display_name)
@@ -76,6 +135,7 @@ function layout(title: string, body: string, user?: {username:string;displayName
   <nav style="background:#1877F2;padding:0 16px;height:56px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;box-shadow:0 2px 8px rgba(0,0,0,.2);">
     <a href="/" style="color:#fff;font-weight:900;font-size:20px;text-decoration:none;">📱 SocialFeed</a>
     <div style="display:flex;gap:8px;align-items:center;">
+      <a href="/analytics" title="Statistiques" style="color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">📊</a>
       <a href="/notifications" style="color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">🔔</a>
       <a href="/profile/${esc(user.username)}" style="text-decoration:none;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.15);padding:4px 10px 4px 4px;border-radius:20px;">
         ${avatar(user.avatarUrl||null, user.displayName, 28)}
@@ -280,7 +340,7 @@ app.get('/auth', (c) => {
           <input name="email" type="email" placeholder="Adresse email" required autocomplete="email">
         </div>
         <div style="margin-bottom:20px">
-          <input name="password" type="password" placeholder="Mot de passe" required minlength="6" autocomplete="${isReg?'new-password':'current-password'}">
+          <input name="password" type="password" placeholder="Mot de passe" required minlength="8" autocomplete="${isReg?'new-password':'current-password'}">
         </div>
         <button type="submit" class="btn-primary">${isReg ? 'Créer mon compte' : 'Se connecter'}</button>
       </form>
@@ -304,13 +364,18 @@ app.post('/api/auth/login', async (c) => {
   const user = await c.env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first<any>()
   if (!user) return c.redirect('/auth?error=Email ou mot de passe incorrect')
 
-  const hashed = await hashPwd(password)
-  if (user.password_hash !== hashed) return c.redirect('/auth?error=Email ou mot de passe incorrect')
+  const { ok, needsRehash } = await verifyPwd(password, user.password_hash)
+  if (!ok) return c.redirect('/auth?error=Email ou mot de passe incorrect')
+  if (needsRehash) {
+    await c.env.DB.prepare('UPDATE users SET password_hash=? WHERE id=?').bind(await hashPwd(password), user.id).run()
+  }
+  // Purge opportuniste des sessions expirées
+  c.executionCtx.waitUntil(c.env.DB.prepare('DELETE FROM sessions WHERE expires_at<=datetime("now")').run())
 
   const sid = genSid()
   await c.env.DB.prepare('INSERT INTO sessions(id,user_id,expires_at) VALUES(?,?,datetime("now","+30 days"))').bind(sid, user.id).run()
 
-  setCookie(c, 'sid', sid, { httpOnly: true, sameSite: 'Lax', maxAge: 2592000, path: '/' })
+  setSession(c, sid)
   return c.redirect('/')
 })
 
@@ -323,7 +388,9 @@ app.post('/api/auth/register', async (c) => {
 
   if (!displayName || !username || !email || !password) return c.redirect('/auth?mode=register&error=Tous les champs sont requis')
   if (!/^[a-zA-Z0-9_]+$/.test(username)) return c.redirect('/auth?mode=register&error=Nom d\'utilisateur invalide')
-  if (password.length < 6) return c.redirect('/auth?mode=register&error=Mot de passe trop court (6 min)')
+  if (username.length < 3 || username.length > 30) return c.redirect('/auth?mode=register&error=Nom d\'utilisateur : 3 à 30 caractères')
+  if (displayName.length > 60) return c.redirect('/auth?mode=register&error=Nom trop long (60 max)')
+  if (password.length < 8) return c.redirect('/auth?mode=register&error=Mot de passe trop court (8 min)')
 
   const existing = await c.env.DB.prepare('SELECT id FROM users WHERE email=? OR username=?').bind(email, username).first<any>()
   if (existing) return c.redirect('/auth?mode=register&error=Email ou nom d\'utilisateur déjà utilisé')
@@ -338,13 +405,13 @@ app.post('/api/auth/register', async (c) => {
   const sid = genSid()
   await c.env.DB.prepare('INSERT INTO sessions(id,user_id,expires_at) VALUES(?,?,datetime("now","+30 days"))').bind(sid, result.id).run()
 
-  setCookie(c, 'sid', sid, { httpOnly: true, sameSite: 'Lax', maxAge: 2592000, path: '/' })
+  setSession(c, sid)
   return c.redirect('/')
 })
 
-app.get('/logout', (c) => {
+app.get('/logout', async (c) => {
   const sid = getCookie(c, 'sid')
-  if (sid) c.env.DB.prepare('DELETE FROM sessions WHERE id=?').bind(sid).run()
+  if (sid) await c.env.DB.prepare('DELETE FROM sessions WHERE id=?').bind(sid).run()
   deleteCookie(c, 'sid', { path: '/' })
   return c.redirect('/auth')
 })
@@ -352,12 +419,7 @@ app.get('/logout', (c) => {
 // ─── API Posts ──────────────────────────────────────────────────────────────
 
 app.post('/api/posts', async (c) => {
-  const sid = getCookie(c, 'sid')
-  if (!sid) return c.redirect('/auth')
-  const row = await c.env.DB.prepare(
-    'SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
-  ).bind(sid).first<{id:number}>()
-  if (!row) return c.redirect('/auth')
+  const row = { id: c.get('userId') }
 
   const body = await c.req.parseBody()
   const content = (body.content as string || '').trim()
@@ -368,53 +430,44 @@ app.post('/api/posts', async (c) => {
 })
 
 app.post('/api/posts/:id/like', async (c) => {
-  const sid = getCookie(c, 'sid')
-  if (!sid) return c.redirect('/auth')
-  const row = await c.env.DB.prepare(
-    'SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
-  ).bind(sid).first<{id:number}>()
-  if (!row) return c.redirect('/auth')
+  const row = { id: c.get('userId') }
 
   const postId = parseInt(c.req.param('id'))
-  const existing = await c.env.DB.prepare('SELECT id FROM likes WHERE post_id=? AND user_id=?').bind(postId, row.id).first()
-  if (existing) {
-    await c.env.DB.prepare('DELETE FROM likes WHERE post_id=? AND user_id=?').bind(postId, row.id).run()
-  } else {
-    await c.env.DB.prepare('INSERT INTO likes(post_id,user_id,created_at) VALUES(?,?,datetime("now"))').bind(postId, row.id).run()
+  if (!Number.isInteger(postId)) return c.redirect('/')
+  // Bascule sans condition de course : on tente la suppression, sinon on insère (UNIQUE(post_id,user_id)).
+  const del = await c.env.DB.prepare('DELETE FROM likes WHERE post_id=? AND user_id=?').bind(postId, row.id).run()
+  if (!del.meta.changes) {
+    await c.env.DB.prepare('INSERT OR IGNORE INTO likes(post_id,user_id,created_at) SELECT ?,?,datetime("now") WHERE EXISTS(SELECT 1 FROM posts WHERE id=?)').bind(postId, row.id, postId).run()
   }
-  const ref = c.req.header('referer') || '/'
-  return c.redirect(ref)
+  return c.redirect(backTo(c))
 })
 
 app.post('/api/posts/:id/comment', async (c) => {
-  const sid = getCookie(c, 'sid')
-  if (!sid) return c.redirect('/auth')
-  const row = await c.env.DB.prepare(
-    'SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
-  ).bind(sid).first<{id:number}>()
-  if (!row) return c.redirect('/auth')
+  const row = { id: c.get('userId') }
 
   const postId = parseInt(c.req.param('id'))
   const body = await c.req.parseBody()
   const content = (body.content as string || '').trim()
-  if (!content) return c.redirect(c.req.header('referer') || '/')
+  if (!Number.isInteger(postId) || !content || content.length > 1000) return c.redirect(backTo(c))
 
-  await c.env.DB.prepare('INSERT INTO comments(post_id,user_id,content,created_at) VALUES(?,?,?,datetime("now"))').bind(postId, row.id, content).run()
-  return c.redirect(c.req.header('referer') || '/')
+  await c.env.DB.prepare('INSERT INTO comments(post_id,user_id,content,created_at) SELECT ?,?,?,datetime("now") WHERE EXISTS(SELECT 1 FROM posts WHERE id=?)').bind(postId, row.id, content, postId).run()
+  return c.redirect(backTo(c))
 })
 
 app.post('/api/posts/:id/delete', async (c) => {
-  const sid = getCookie(c, 'sid')
-  if (!sid) return c.redirect('/auth')
-  const row = await c.env.DB.prepare(
-    'SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
-  ).bind(sid).first<{id:number}>()
-  if (!row) return c.redirect('/auth')
+  const row = { id: c.get('userId') }
 
   const postId = parseInt(c.req.param('id'))
-  await c.env.DB.prepare('DELETE FROM posts WHERE id=? AND user_id=?').bind(postId, row.id).run()
-  await c.env.DB.prepare('DELETE FROM likes WHERE post_id=?').bind(postId).run()
-  await c.env.DB.prepare('DELETE FROM comments WHERE post_id=?').bind(postId).run()
+  // On ne touche aux likes/commentaires QUE si le post appartient à l'utilisateur
+  // (avant : n'importe qui pouvait effacer les likes/commentaires du post d'un autre).
+  const owned = await c.env.DB.prepare('SELECT 1 FROM posts WHERE id=? AND user_id=?').bind(postId, row.id).first()
+  if (owned) {
+    await c.env.DB.batch([
+      c.env.DB.prepare('DELETE FROM likes WHERE post_id=?').bind(postId),
+      c.env.DB.prepare('DELETE FROM comments WHERE post_id=?').bind(postId),
+      c.env.DB.prepare('DELETE FROM posts WHERE id=? AND user_id=?').bind(postId, row.id),
+    ])
+  }
   return c.redirect('/')
 })
 
@@ -435,9 +488,9 @@ app.get('/post/:id', async (c) => {
     SELECT p.*,u.username,u.display_name,u.avatar_url,
            (SELECT COUNT(*) FROM likes WHERE post_id=p.id) as likes_count,
            (SELECT COUNT(*) FROM comments WHERE post_id=p.id) as comments_count
-           ${user ? `,(SELECT 1 FROM likes WHERE post_id=p.id AND user_id=${user.id}) as liked_by_me` : ''}
+           ,(SELECT 1 FROM likes WHERE post_id=p.id AND user_id=?) as liked_by_me
     FROM posts p JOIN users u ON u.id=p.user_id WHERE p.id=?
-  `).bind(postId).first<any>()
+  `).bind(user ? user.id : -1, postId).first<any>()
 
   if (!post) return c.html(layout('Post introuvable', '<div class="container"><div class="card" style="text-align:center;padding:40px">Post introuvable</div></div>'))
 
@@ -597,12 +650,7 @@ app.get('/settings', async (c) => {
 })
 
 app.post('/api/settings', async (c) => {
-  const sid = getCookie(c, 'sid')
-  if (!sid) return c.redirect('/auth')
-  const row = await c.env.DB.prepare(
-    'SELECT u.id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
-  ).bind(sid).first<{id:number}>()
-  if (!row) return c.redirect('/auth')
+  const row = { id: c.get('userId') }
 
   const body = await c.req.parseBody()
   const displayName = (body.display_name as string || '').trim()
@@ -610,6 +658,8 @@ app.post('/api/settings', async (c) => {
   const avatarUrl = (body.avatar_url as string || '').trim()
 
   if (!displayName) return c.redirect('/settings?error=Le nom ne peut pas être vide')
+  if (displayName.length > 60 || bio.length > 300) return c.redirect('/settings?error=Nom (60) ou bio (300) trop long')
+  if (avatarUrl && (!isHttpUrl(avatarUrl) || avatarUrl.length > 500)) return c.redirect('/settings?error=URL d\'avatar invalide (http/https)')
 
   await c.env.DB.prepare('UPDATE users SET display_name=?,bio=?,avatar_url=? WHERE id=?').bind(displayName, bio, avatarUrl || null, row.id).run()
   return c.redirect('/settings?ok=1')
@@ -675,6 +725,178 @@ app.get('/notifications', async (c) => {
   </div>`
 
   return c.html(layout('Notifications', html, user))
+})
+
+// ─── Analytics (statistiques du créateur) ───────────────────────────────────
+
+app.get('/analytics', async (c) => {
+  const sid = getCookie(c, 'sid')
+  if (!sid) return c.redirect('/auth')
+  const row = await c.env.DB.prepare(
+    'SELECT u.id,u.username,u.display_name,u.avatar_url FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
+  ).bind(sid).first<any>()
+  if (!row) return c.redirect('/auth')
+  const user = { id: row.id, username: row.username, displayName: row.display_name, avatarUrl: row.avatar_url || '' }
+  const DB = c.env.DB
+
+  const [totals, last7, prev7, daily, top, fans] = await DB.batch([
+    // Totaux à vie
+    DB.prepare(`SELECT
+        (SELECT COUNT(*) FROM posts WHERE user_id=?1) AS posts,
+        (SELECT COUNT(*) FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=?1 AND l.user_id!=?1) AS likes,
+        (SELECT COUNT(*) FROM comments cm JOIN posts p ON p.id=cm.post_id WHERE p.user_id=?1 AND cm.user_id!=?1) AS comments,
+        (SELECT COUNT(DISTINCT x.uid) FROM (
+           SELECT l.user_id AS uid FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=?1
+           UNION SELECT cm.user_id FROM comments cm JOIN posts p ON p.id=cm.post_id WHERE p.user_id=?1
+         ) x WHERE x.uid!=?1) AS reach`).bind(user.id),
+    // Interactions reçues : 7 derniers jours vs 7 jours précédents
+    DB.prepare(`SELECT COUNT(*) AS n FROM (
+        SELECT l.created_at AS t FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=?1 AND l.user_id!=?1
+        UNION ALL SELECT cm.created_at FROM comments cm JOIN posts p ON p.id=cm.post_id WHERE p.user_id=?1 AND cm.user_id!=?1
+      ) WHERE t >= datetime('now','-7 days')`).bind(user.id),
+    DB.prepare(`SELECT COUNT(*) AS n FROM (
+        SELECT l.created_at AS t FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=?1 AND l.user_id!=?1
+        UNION ALL SELECT cm.created_at FROM comments cm JOIN posts p ON p.id=cm.post_id WHERE p.user_id=?1 AND cm.user_id!=?1
+      ) WHERE t >= datetime('now','-14 days') AND t < datetime('now','-7 days')`).bind(user.id),
+    // Interactions par jour sur 14 jours
+    DB.prepare(`SELECT date(t) AS d, COUNT(*) AS n FROM (
+        SELECT l.created_at AS t FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=?1 AND l.user_id!=?1
+        UNION ALL SELECT cm.created_at FROM comments cm JOIN posts p ON p.id=cm.post_id WHERE p.user_id=?1 AND cm.user_id!=?1
+      ) WHERE t >= date('now','-13 days') GROUP BY date(t)`).bind(user.id),
+    // Top publications par engagement (commentaire = 2 points, like = 1)
+    DB.prepare(`SELECT p.id, p.content, p.created_at,
+        (SELECT COUNT(*) FROM likes WHERE post_id=p.id AND user_id!=?1) AS likes,
+        (SELECT COUNT(*) FROM comments WHERE post_id=p.id AND user_id!=?1) AS comments
+      FROM posts p WHERE p.user_id=?1
+      ORDER BY (likes + 2*comments) DESC, p.created_at DESC LIMIT 5`).bind(user.id),
+    // Membres les plus engagés
+    DB.prepare(`SELECT u.username, u.display_name, u.avatar_url, COUNT(*) AS n FROM (
+        SELECT l.user_id AS uid FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=?1
+        UNION ALL SELECT cm.user_id FROM comments cm JOIN posts p ON p.id=cm.post_id WHERE p.user_id=?1
+      ) x JOIN users u ON u.id=x.uid WHERE x.uid!=?1
+      GROUP BY u.id ORDER BY n DESC LIMIT 5`).bind(user.id),
+  ])
+
+  const t: any = totals.results[0] || { posts: 0, likes: 0, comments: 0, reach: 0 }
+  const cur = (last7.results[0] as any)?.n || 0
+  const prev = (prev7.results[0] as any)?.n || 0
+  const perPost = t.posts ? ((t.likes + t.comments) / t.posts) : 0
+  const delta = prev ? Math.round((cur - prev) / prev * 100) : null
+
+  // Série journalière complète (jours sans activité = 0)
+  const byDay = new Map((daily.results as any[]).map(r => [r.d, r.n]))
+  const days: { d: string; n: number }[] = []
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10)
+    days.push({ d, n: byDay.get(d) || 0 })
+  }
+  const max = Math.max(1, ...days.map(x => x.n))
+  const fmtDay = (d: string) => new Date(d + 'T00:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+
+  const tile = (label: string, value: string, sub = '') => `
+    <div class="stat-tile">
+      <div class="stat-label">${label}</div>
+      <div class="stat-value">${value}</div>
+      ${sub ? `<div class="stat-sub">${sub}</div>` : ''}
+    </div>`
+
+  const trend = delta === null ? 'pas de période de comparaison'
+    : `${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)} % vs 7 jours précédents`
+
+  const bars = days.map(x => `
+      <div class="bar-col" tabindex="0" data-tip="${fmtDay(x.d)} : ${x.n} interaction${x.n > 1 ? 's' : ''}">
+        <div class="bar" style="height:${x.n ? Math.max(4, Math.round(x.n / max * 100)) : 0}%"></div>
+      </div>`).join('')
+
+  const topHtml = (top.results as any[]).length === 0
+    ? '<p class="muted">Publiez pour voir vos meilleures publications ici.</p>'
+    : (top.results as any[]).map((p, i) => `
+      <a href="/post/${p.id}" class="rank-row">
+        <span class="rank">${i + 1}</span>
+        <span class="rank-text">${esc(p.content.length > 80 ? p.content.slice(0, 80) + '…' : p.content)}</span>
+        <span class="rank-meta">${p.likes} ❤️ · ${p.comments} 💬</span>
+      </a>`).join('')
+
+  const fansHtml = (fans.results as any[]).length === 0
+    ? '<p class="muted">Aucune interaction pour l\'instant.</p>'
+    : (fans.results as any[]).map(f => `
+      <a href="/profile/${esc(f.username)}" class="rank-row">
+        ${avatar(f.avatar_url, f.display_name, 32)}
+        <span class="rank-text">${esc(f.display_name)}</span>
+        <span class="rank-meta">${f.n} interaction${f.n > 1 ? 's' : ''}</span>
+      </a>`).join('')
+
+  const html = `
+  <style>
+    .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:12px}
+    .stat-tile{background:#fff;border-radius:12px;padding:14px 16px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+    .stat-label{font-size:13px;color:#65676B}
+    .stat-value{font-size:28px;font-weight:800;color:#050505;margin-top:4px;font-variant-numeric:tabular-nums}
+    .stat-sub{font-size:12px;color:#65676B;margin-top:2px}
+    .chart{position:relative;display:flex;align-items:flex-end;gap:2px;height:160px;border-bottom:1px solid #e4e6eb;padding-top:8px}
+    .bar-col{flex:1;height:100%;display:flex;align-items:flex-end;cursor:default;outline:none}
+    .bar{width:100%;background:#1877F2;border-radius:4px 4px 0 0}
+    .bar-col:hover .bar,.bar-col:focus .bar{background:#0B5ED7}
+    .axis{display:flex;justify-content:space-between;font-size:11px;color:#65676B;margin-top:6px}
+    .tip{position:absolute;pointer-events:none;background:#050505;color:#fff;font-size:12px;padding:4px 8px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-120%);display:none}
+    .rank-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f0f2f5;color:#050505}
+    .rank-row:last-child{border-bottom:none}
+    .rank{width:22px;height:22px;border-radius:50%;background:#e7f3ff;color:#1877F2;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+    .rank-text{flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .rank-meta{font-size:12px;color:#65676B;white-space:nowrap}
+    .muted{color:#65676B;font-size:14px}
+    details summary{cursor:pointer;font-size:13px;color:#1877F2;margin-top:10px}
+    table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+    td,th{padding:4px 6px;text-align:left;border-bottom:1px solid #f0f2f5}
+    td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
+  </style>
+  <div class="container">
+    <h2 style="margin-bottom:16px">📊 Mes statistiques</h2>
+    <div class="stat-grid">
+      ${tile('Interactions (7 j)', String(cur), trend)}
+      ${tile('Publications', String(t.posts))}
+      ${tile('J\'aime reçus', String(t.likes))}
+      ${tile('Commentaires reçus', String(t.comments))}
+      ${tile('Engagement / post', perPost.toFixed(1), 'likes + commentaires')}
+      ${tile('Audience touchée', String(t.reach), 'membres uniques ayant interagi')}
+    </div>
+
+    <div class="card">
+      <h3 style="font-size:16px;margin-bottom:4px">Interactions reçues par jour</h3>
+      <p class="muted" style="font-size:13px;margin-bottom:8px">J'aime + commentaires sur vos publications, 14 derniers jours</p>
+      <div class="chart" id="chart">${bars}<div class="tip" id="tip"></div></div>
+      <div class="axis"><span>${fmtDay(days[0].d)}</span><span>${fmtDay(days[13].d)}</span></div>
+      <details>
+        <summary>Voir les données</summary>
+        <table><thead><tr><th>Jour</th><th>Interactions</th></tr></thead>
+        <tbody>${days.map(x => `<tr><td>${fmtDay(x.d)}</td><td>${x.n}</td></tr>`).join('')}</tbody></table>
+      </details>
+    </div>
+
+    <div class="card">
+      <h3 style="font-size:16px;margin-bottom:8px">🏆 Meilleures publications</h3>
+      ${topHtml}
+    </div>
+
+    <div class="card">
+      <h3 style="font-size:16px;margin-bottom:8px">🤝 Membres les plus engagés</h3>
+      ${fansHtml}
+    </div>
+  </div>
+  <script>
+    (function(){
+      var chart=document.getElementById('chart'),tip=document.getElementById('tip');
+      function show(el){var r=el.getBoundingClientRect(),cr=chart.getBoundingClientRect();
+        tip.textContent=el.dataset.tip;tip.style.display='block';var hw=tip.offsetWidth/2;tip.style.left=Math.min(Math.max(r.left-cr.left+r.width/2,hw),cr.width-hw)+'px';
+        tip.style.top=(el.querySelector('.bar').getBoundingClientRect().top-cr.top)+'px';tip.style.display='block'}
+      chart.querySelectorAll('.bar-col').forEach(function(el){
+        el.addEventListener('mouseenter',function(){show(el)});el.addEventListener('focus',function(){show(el)});
+        el.addEventListener('mouseleave',function(){tip.style.display='none'});el.addEventListener('blur',function(){tip.style.display='none'});
+      });
+    })();
+  </script>`
+
+  return c.html(layout('Statistiques', html, user))
 })
 
 // ─── Manifest PWA ───────────────────────────────────────────────────────────
