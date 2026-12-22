@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { serveStatic } from 'hono/cloudflare-workers'
+import { registerGroups } from './groups'
 
 type Bindings = { DB: D1Database }
 type Variables = { userId: number; username: string; displayName: string; avatarUrl: string }
@@ -73,6 +74,12 @@ function backTo(c: any, fallback = '/'): string {
   } catch { return fallback }
 }
 
+/** Chemin interne sûr pour la redirection après connexion (ex. lien d'invitation de groupe). */
+function safeNext(v: unknown): string {
+  const s = typeof v === 'string' ? v : ''
+  return s.startsWith('/') && !s.startsWith('//') && !s.startsWith('/\\') && s.length < 200 ? s : ''
+}
+
 function isHttpUrl(s: string): boolean {
   try { const u = new URL(s); return u.protocol === 'https:' || u.protocol === 'http:' } catch { return false }
 }
@@ -84,7 +91,7 @@ function genSid(): string {
 
 function ago(d: string): string {
   const s = Math.floor((Date.now() - new Date(d).getTime()) / 1000)
-  if (s < 60) return `${s}s`
+  if (s < 60) return 'à l\'instant'
   if (s < 3600) return `${Math.floor(s/60)}min`
   if (s < 86400) return `${Math.floor(s/3600)}h`
   return `${Math.floor(s/86400)}j`
@@ -135,6 +142,7 @@ function layout(title: string, body: string, user?: {username:string;displayName
   <nav style="background:#1877F2;padding:0 16px;height:56px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;box-shadow:0 2px 8px rgba(0,0,0,.2);">
     <a href="/" style="color:#fff;font-weight:900;font-size:20px;text-decoration:none;">📱 SocialFeed</a>
     <div style="display:flex;gap:8px;align-items:center;">
+      <a href="/groups" title="Groupes" style="position:relative;color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">👥<span id="nav-groups-badge" hidden style="position:absolute;top:-4px;right:-6px;background:#E41E3F;color:#fff;border-radius:10px;font-size:11px;font-weight:700;min-width:18px;height:18px;padding:0 5px;display:flex;align-items:center;justify-content:center;border:2px solid #1877F2"></span></a>
       <a href="/analytics" title="Statistiques" style="color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">📊</a>
       <a href="/notifications" style="color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">🔔</a>
       <a href="/profile/${esc(user.username)}" style="text-decoration:none;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.15);padding:4px 10px 4px 4px;border-radius:20px;">
@@ -158,8 +166,10 @@ function layout(title: string, body: string, user?: {username:string;displayName
 <title>${esc(title)} - SocialFeed</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+${user ? '<script src="/static/groups.js"></script>' : ''}
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f0f2f5;min-height:100vh}
 .container{max-width:680px;margin:0 auto;padding:16px}
 .card{background:#fff;border-radius:12px;padding:16px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
@@ -194,7 +204,7 @@ ${nav}
 ${body}
 <script>
 // Animations légères
-document.querySelectorAll('form').forEach(f=>{
+document.querySelectorAll('form:not([data-nospin])').forEach(f=>{
   f.addEventListener('submit',()=>{
     const btn=f.querySelector('button[type=submit]')
     if(btn){btn.disabled=true;btn.innerHTML='<span class="spinner"></span>'}
@@ -318,6 +328,8 @@ app.get('/auth', (c) => {
   const mode = c.req.query('mode') || 'login'
   const err = c.req.query('error') || ''
   const isReg = mode === 'register'
+  const next = safeNext(c.req.query('next'))
+  const nextQs = next ? `&next=${encodeURIComponent(next)}` : ''
 
   const html = `
   <div class="container" style="max-width:460px;padding-top:32px">
@@ -328,7 +340,9 @@ app.get('/auth', (c) => {
         <p style="color:#65676B;font-size:14px;margin-top:4px">${isReg ? 'Rejoignez SocialFeed' : 'Bienvenue sur SocialFeed'}</p>
       </div>
       ${err ? `<div class="error">${esc(err)}</div>` : ''}
+      ${next.startsWith('/g/') ? `<div class="success">👥 Connectez-vous ou créez un compte pour rejoindre le groupe.</div>` : ''}
       <form method="POST" action="/api/auth/${isReg ? 'register' : 'login'}">
+        ${next ? `<input type="hidden" name="next" value="${esc(next)}">` : ''}
         ${isReg ? `
         <div style="margin-bottom:12px">
           <input name="display_name" placeholder="Prénom et Nom" required autocomplete="name">
@@ -345,7 +359,7 @@ app.get('/auth', (c) => {
         <button type="submit" class="btn-primary">${isReg ? 'Créer mon compte' : 'Se connecter'}</button>
       </form>
       <hr class="divider" style="margin:20px 0">
-      <a href="/auth?mode=${isReg?'login':'register'}" style="display:block;text-align:center;background:${isReg?'#f0f2f5':'#42B72A'};color:${isReg?'#1877F2':'#fff'};padding:12px;border-radius:8px;font-weight:600">
+      <a href="/auth?mode=${isReg?'login':'register'}${nextQs}" style="display:block;text-align:center;background:${isReg?'#f0f2f5':'#42B72A'};color:${isReg?'#1877F2':'#fff'};padding:12px;border-radius:8px;font-weight:600">
         ${isReg ? 'Déjà un compte ? Se connecter' : 'Créer un nouveau compte'}
       </a>
     </div>
@@ -356,16 +370,18 @@ app.get('/auth', (c) => {
 
 app.post('/api/auth/login', async (c) => {
   const body = await c.req.parseBody()
+  const next = safeNext(body.next)
+  const nq = next ? `&next=${encodeURIComponent(next)}` : ''
   const email = (body.email as string || '').trim().toLowerCase()
   const password = body.password as string || ''
 
-  if (!email || !password) return c.redirect('/auth?error=Champs manquants')
+  if (!email || !password) return c.redirect(`/auth?error=Champs manquants${nq}`)
 
   const user = await c.env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first<any>()
-  if (!user) return c.redirect('/auth?error=Email ou mot de passe incorrect')
+  if (!user) return c.redirect(`/auth?error=Email ou mot de passe incorrect${nq}`)
 
   const { ok, needsRehash } = await verifyPwd(password, user.password_hash)
-  if (!ok) return c.redirect('/auth?error=Email ou mot de passe incorrect')
+  if (!ok) return c.redirect(`/auth?error=Email ou mot de passe incorrect${nq}`)
   if (needsRehash) {
     await c.env.DB.prepare('UPDATE users SET password_hash=? WHERE id=?').bind(await hashPwd(password), user.id).run()
   }
@@ -376,37 +392,39 @@ app.post('/api/auth/login', async (c) => {
   await c.env.DB.prepare('INSERT INTO sessions(id,user_id,expires_at) VALUES(?,?,datetime("now","+30 days"))').bind(sid, user.id).run()
 
   setSession(c, sid)
-  return c.redirect('/')
+  return c.redirect(next || '/')
 })
 
 app.post('/api/auth/register', async (c) => {
   const body = await c.req.parseBody()
+  const next = safeNext(body.next)
+  const nq = next ? `&next=${encodeURIComponent(next)}` : ''
   const displayName = (body.display_name as string || '').trim()
   const username = (body.username as string || '').trim().toLowerCase()
   const email = (body.email as string || '').trim().toLowerCase()
   const password = body.password as string || ''
 
-  if (!displayName || !username || !email || !password) return c.redirect('/auth?mode=register&error=Tous les champs sont requis')
-  if (!/^[a-zA-Z0-9_]+$/.test(username)) return c.redirect('/auth?mode=register&error=Nom d\'utilisateur invalide')
-  if (username.length < 3 || username.length > 30) return c.redirect('/auth?mode=register&error=Nom d\'utilisateur : 3 à 30 caractères')
-  if (displayName.length > 60) return c.redirect('/auth?mode=register&error=Nom trop long (60 max)')
-  if (password.length < 8) return c.redirect('/auth?mode=register&error=Mot de passe trop court (8 min)')
+  if (!displayName || !username || !email || !password) return c.redirect(`/auth?mode=register&error=Tous les champs sont requis${nq}`)
+  if (!/^[a-zA-Z0-9_]+$/.test(username)) return c.redirect(`/auth?mode=register&error=Nom d'utilisateur invalide${nq}`)
+  if (username.length < 3 || username.length > 30) return c.redirect(`/auth?mode=register&error=Nom d'utilisateur : 3 à 30 caractères${nq}`)
+  if (displayName.length > 60) return c.redirect(`/auth?mode=register&error=Nom trop long (60 max)${nq}`)
+  if (password.length < 8) return c.redirect(`/auth?mode=register&error=Mot de passe trop court (8 min)${nq}`)
 
   const existing = await c.env.DB.prepare('SELECT id FROM users WHERE email=? OR username=?').bind(email, username).first<any>()
-  if (existing) return c.redirect('/auth?mode=register&error=Email ou nom d\'utilisateur déjà utilisé')
+  if (existing) return c.redirect(`/auth?mode=register&error=Email ou nom d'utilisateur déjà utilisé${nq}`)
 
   const hash = await hashPwd(password)
   const result = await c.env.DB.prepare(
     'INSERT INTO users(username,display_name,email,password_hash,bio,avatar_url,created_at) VALUES(?,?,?,?,"","",datetime("now")) RETURNING id'
   ).bind(username, displayName, email, hash).first<{id:number}>()
 
-  if (!result) return c.redirect('/auth?mode=register&error=Erreur lors de l\'inscription')
+  if (!result) return c.redirect(`/auth?mode=register&error=Erreur lors de l'inscription${nq}`)
 
   const sid = genSid()
   await c.env.DB.prepare('INSERT INTO sessions(id,user_id,expires_at) VALUES(?,?,datetime("now","+30 days"))').bind(sid, result.id).run()
 
   setSession(c, sid)
-  return c.redirect('/')
+  return c.redirect(next || '/')
 })
 
 app.get('/logout', async (c) => {
@@ -898,6 +916,8 @@ app.get('/analytics', async (c) => {
 
   return c.html(layout('Statistiques', html, user))
 })
+
+registerGroups(app, { layout, esc, avatar, ago })
 
 // ─── Manifest PWA ───────────────────────────────────────────────────────────
 

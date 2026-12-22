@@ -11,6 +11,9 @@ Application Android de réseau social inspirée de Facebook, développée avec K
 - **Profils** : Création automatique du profil à l'inscription
 - **Notifications FCM** : Push notifications Firebase
 - **Navigation** : Barre de navigation inférieure
+- **Groupes (web)** : discussions de groupe rejoignables par simple lien (sans numéro de téléphone),
+  réponses citées, épinglage, mode annonces, rôles admin, compteurs de non-lus — voir `src/groups.ts`
+- **Statistiques (web)** : page `/analytics` (engagement, audience, top publications)
 
 ## 🔧 Stack technique
 
