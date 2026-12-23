@@ -238,8 +238,28 @@ object GroupRepository {
         batch.commit().await()
     }
 
+    private val markedUpTo = mutableMapOf<String, Timestamp?>()
+
+    /**
+     * Discussion ouverte : non-lus à zéro et heure de lecture (accusés « lu » chez les autres).
+     * Une seule écriture par nouveau message reçu.
+     */
     fun markRead(group: Group) {
-        if (group.unreadFor(uid) > 0) groupRef(group.id).update("unread.$uid", 0)
+        val last = group.lastMessage
+        val lastAt = last?.at
+        val mine = group.readAt[uid]
+        val behind = group.unreadFor(uid) > 0 ||
+            (last != null && last.senderId != uid && lastAt != null && (mine == null || mine < lastAt))
+        if (!behind || uid.isEmpty()) return
+        if (lastAt != null && markedUpTo[group.id] == lastAt) return
+        markedUpTo[group.id] = lastAt
+        groupRef(group.id).update(mapOf("readAt.$uid" to FieldValue.serverTimestamp(), "unread.$uid" to 0))
+    }
+
+    /** Pose, change ou retire (emoji = null) ma réaction à un message. */
+    suspend fun react(groupId: String, messageId: String, emoji: String?) {
+        messagesCol(groupId).document(messageId)
+            .update("reactions.$uid", emoji ?: FieldValue.delete()).await()
     }
 
     suspend fun deleteMessage(groupId: String, messageId: String) {

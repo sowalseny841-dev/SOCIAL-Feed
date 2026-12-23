@@ -198,6 +198,13 @@ service cloud.firestore {
           && next().mutedBy.toSet().difference(resource.data.get('mutedBy', []).toSet())
                .union(resource.data.get('mutedBy', []).toSet().difference(next().mutedBy.toSet()))
                == [uid()].toSet())
+        // 2c. Accusé de lecture : chacun ne marque « lu » que pour lui-même, à l'heure du serveur
+        || (isMember()
+          && changedKeys().hasOnly(['readAt', 'unread'])
+          && next().get('readAt', {}).diff(resource.data.get('readAt', {})).affectedKeys().hasOnly([uid()])
+          && next().readAt[uid()] == request.time
+          && next().get('unread', {}).diff(resource.data.get('unread', {})).affectedKeys().hasOnly([uid()])
+          && next().get('unread', {}).get(uid(), 0) == 0)
         // 3. Membre (non admin) qui quitte le groupe : il ne retire que lui-même.
         || (isMember() && !isDirect()
           && changedKeys().hasOnly(['memberIds', 'memberNames', 'unread', 'lastMessage', 'updatedAt', 'mutedBy'])
@@ -255,6 +262,18 @@ service cloud.firestore {
           && request.resource.data.get('mediaUrl', '') == ''
           && request.resource.data.get('mediaPath', '') == ''
           && (resource.data.senderId == uid() || uid() in before().adminIds);
+
+        // Réactions : chaque membre pose, change ou retire la sienne (une seule par message)
+        allow update: if signedIn()
+          && uid() in before().memberIds
+          && resource.data.system == false
+          && resource.data.deleted == false
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+          && request.resource.data.reactions is map
+          && request.resource.data.reactions.diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([uid()])
+          && (!(uid() in request.resource.data.reactions)
+              || request.resource.data.reactions[uid()] in ['👍', '❤️', '😂', '😮', '😢', '🙏'])
+          && (before().get('direct', false) == false || !blockedBy(otherOf(before().memberIds)));
 
         // Suppression physique : uniquement lors de la suppression du groupe
         allow delete: if signedIn()

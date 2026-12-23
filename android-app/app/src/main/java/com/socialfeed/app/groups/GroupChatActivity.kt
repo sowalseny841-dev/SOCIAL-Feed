@@ -15,6 +15,7 @@ import android.view.animation.Animation
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.SeekBar
+import android.widget.TextView
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
@@ -57,6 +58,14 @@ class MessageAdapter(
     private val onQuoteClick: (String) -> Unit,
     private val onImageClick: (String) -> Unit
 ) : ListAdapter<GroupMessage, MessageAdapter.VH>(DIFF) {
+
+    /** Discussion (pour les accusés de lecture de mes messages). */
+    var group: Group? = null
+        set(value) {
+            val changed = field?.readAt != value?.readAt || field?.memberIds != value?.memberIds
+            field = value
+            if (changed) notifyDataSetChanged()
+        }
 
     /** Personnes bloquées : leurs messages sont masqués. */
     var blocked: Set<String> = emptySet()
@@ -161,18 +170,24 @@ class MessageAdapter(
         if (hidden) {
             b.quote.visibility = View.GONE
             b.tvText.text = "Message masqué (personne bloquée)"
-            b.tvText.setTextColor(0xFF8696A0.toInt())
+            b.tvText.setTextColor(0xFF97958E.toInt())
             b.tvText.setTypeface(null, android.graphics.Typeface.ITALIC)
         } else if (m.deleted) {
             b.tvText.text = "Message supprimé"
-            b.tvText.setTextColor(0xFF8696A0.toInt())
+            b.tvText.setTextColor(0xFF97958E.toInt())
             b.tvText.setTypeface(null, android.graphics.Typeface.ITALIC)
         } else {
             b.tvText.text = m.text
-            b.tvText.setTextColor(0xFF050505.toInt())
+            b.tvText.setTextColor(0xFF1C1C1A.toInt())
             b.tvText.setTypeface(null, android.graphics.Typeface.NORMAL)
         }
-        b.tvTime.text = if (m.pending) "envoi…" else GroupUi.time(m.createdAt)
+        b.tvTime.text = timeWithReceipt(m)
+        // Réactions : « ❤️ 2  👍 1 »
+        val counts = if (hidden || m.deleted) emptyList() else m.reactionCounts()
+        b.tvReactions.visibility = if (counts.isEmpty()) View.GONE else View.VISIBLE
+        b.tvReactions.text = counts.joinToString("  ") { (e, n) -> if (n > 1) "$e $n" else e }
+        b.tvReactions.contentDescription = counts.joinToString(", ") { (e, n) -> "$n réaction${if (n > 1) "s" else ""} $e" }
+        b.tvReactions.setOnClickListener { onLongPress(m) }
 
         val longPress = View.OnLongClickListener {
             if (m.deleted || (m.senderId in blocked)) return@OnLongClickListener false
@@ -182,6 +197,25 @@ class MessageAdapter(
         b.bubble.setOnLongClickListener(longPress)
         b.tvText.setOnLongClickListener(longPress)
         b.ivImage.setOnLongClickListener(longPress)
+    }
+
+    /**
+     * Heure + accusé pour mes messages : ✓ envoyé, ✓✓ gris reçu par une partie du groupe, ✓✓ vert lu par tous.
+     * (Rien sur les messages des autres.)
+     */
+    private fun timeWithReceipt(m: GroupMessage): CharSequence {
+        if (m.pending) return "envoi…"
+        val time = GroupUi.time(m.createdAt)
+        val g = group
+        if (m.senderId != myUid || m.system || m.deleted || g == null) return time
+        val readers = g.readersOf(myUid, m.createdAt).size
+        val all = g.readByAll(myUid, m.createdAt)
+        val mark = if (readers == 0) "✓" else "✓✓"
+        val color = if (all) 0xFF0B6E55.toInt() else 0xFF97958E.toInt()
+        return android.text.SpannableString("$time  $mark").apply {
+            setSpan(android.text.style.ForegroundColorSpan(color), time.length + 2, length, 0)
+            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), time.length + 2, length, 0)
+        }
     }
 
     companion object {
@@ -289,6 +323,7 @@ class GroupChatActivity : AppCompatActivity() {
                         }
                         val created = group == null && intent.getBooleanExtra(EXTRA_JUST_CREATED, false)
                         group = g
+                        adapter.group = g
                         render(g)
                         GroupRepository.markRead(g)
                         if (created) {
@@ -528,6 +563,7 @@ class GroupChatActivity : AppCompatActivity() {
         if (g.canPost(me)) actions += act("Répondre") { startReply(m) }
         if (m.text.isNotBlank()) actions += act("Copier le texte") { GroupUi.copy(this, "Message", m.text) }
         if (m.isImage) actions += act("Voir la photo") { showFullImage(m.mediaUrl) }
+        if (m.senderId == me && !g.direct && !m.pending) actions += act("Lu par…") { showReaders(g, m) }
         if (g.isAdmin(me)) actions += act("Épingler en haut") {
             lifecycleScope.launch { runCatching { GroupRepository.pin(groupId, m) }.onFailure { GroupUi.toast(this@GroupChatActivity, GroupUi.errorText(it)) } }
         }
@@ -551,9 +587,58 @@ class GroupChatActivity : AppCompatActivity() {
                 SafetyUi.confirmBlock(this, lifecycleScope, m.senderId, m.senderName)
             }
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
-            .show()
+            .create()
+        // Ligne de réactions en haut du menu (comme sur WhatsApp) ; toucher sa réaction la retire
+        if (!m.system && !m.deleted && !m.pending) dialog.setCustomTitle(reactionRow(m) { dialog.dismiss() })
+        dialog.show()
+    }
+
+    private fun reactionRow(m: GroupMessage, done: () -> Unit): View {
+        val mine = m.reactions[GroupRepository.uid]
+        val row = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(GroupUi.dp(context, 12), GroupUi.dp(context, 14), GroupUi.dp(context, 12), GroupUi.dp(context, 6))
+        }
+        for (e in REACTIONS) {
+            row.addView(TextView(this).apply {
+                text = e
+                textSize = 26f
+                gravity = android.view.Gravity.CENTER
+                val size = GroupUi.dp(context, 46)
+                layoutParams = android.widget.LinearLayout.LayoutParams(size, size).apply { marginStart = GroupUi.dp(context, 2); marginEnd = GroupUi.dp(context, 2) }
+                if (e == mine) background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0xFFE3F0EA.toInt())
+                }
+                contentDescription = if (e == mine) "Retirer la réaction $e" else "Réagir $e"
+                setOnClickListener {
+                    done()
+                    lifecycleScope.launch {
+                        runCatching { GroupRepository.react(groupId, m.id, if (e == mine) null else e) }
+                            .onFailure { GroupUi.toast(this@GroupChatActivity, GroupUi.errorText(it)) }
+                    }
+                }
+            })
+        }
+        return row
+    }
+
+    /** Groupe : qui a lu mon message, qui ne l'a pas encore lu. */
+    private fun showReaders(g: Group, m: GroupMessage) {
+        val readers = g.readersOf(m.senderId, m.createdAt)
+        val others = g.memberIds.filter { it != m.senderId }
+        val notYet = others - readers.toSet()
+        val text = buildString {
+            append("Lu par (${readers.size}/${others.size})\n")
+            append(if (readers.isEmpty()) "personne pour l'instant" else readers.joinToString("\n") { "• " + g.nameOf(it) })
+            if (notYet.isNotEmpty()) {
+                append("\n\nPas encore lu\n")
+                append(notYet.joinToString("\n") { "• " + g.nameOf(it) })
+            }
+        }
+        AlertDialog.Builder(this).setMessage(text).setPositiveButton("OK", null).show()
     }
 
     private fun startReply(m: GroupMessage) {

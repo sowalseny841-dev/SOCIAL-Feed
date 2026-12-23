@@ -4,6 +4,9 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 
 /** Emojis proposés comme icône de groupe (même liste que la version web). */
+/** Réactions possibles (même liste que les règles Firestore) */
+val REACTIONS = listOf("👍", "❤️", "😂", "😮", "😢", "🙏")
+
 val GROUP_EMOJIS = listOf("💬", "👨‍👩‍👧", "⚽", "🎓", "💼", "🎉", "🙏", "🏘️", "🎮", "🎵", "🍲", "✈️")
 
 const val MAX_MESSAGE_LENGTH = 2000
@@ -41,8 +44,19 @@ data class Group(
     val unread: Map<String, Long>,
     val mutedBy: List<String> = emptyList(),
     /** Conversation privée à deux (id « dm_{uidA}_{uidB} », sans admin ni code d'invitation) */
-    val direct: Boolean = false
+    val direct: Boolean = false,
+    /** Dernière lecture de chaque membre (heure du serveur) : sert aux accusés de lecture */
+    val readAt: Map<String, Timestamp> = emptyMap()
 ) {
+    /** Membres (autres que l'auteur) qui ont lu un message envoyé à [at] */
+    fun readersOf(senderId: String, at: Timestamp?): List<String> {
+        if (at == null) return emptyList()
+        return memberIds.filter { it != senderId && (readAt[it]?.let { r -> r >= at } ?: false) }
+    }
+    /** Lu par tous les autres membres */
+    fun readByAll(senderId: String, at: Timestamp?): Boolean =
+        memberIds.size > 1 && readersOf(senderId, at).size == memberIds.size - 1
+
     /** L'autre personne d'une conversation privée */
     fun otherOf(uid: String) = memberIds.firstOrNull { it != uid } ?: uid
     /** Nom affiché : celui du groupe, ou celui de l'autre personne en privé */
@@ -83,7 +97,9 @@ data class Group(
                 mutedBy = (doc.get("mutedBy") as? List<String>) ?: emptyList(),
                 direct = doc.getBoolean("direct") ?: false,
                 unread = ((doc.get("unread") as? Map<String, Any?>) ?: emptyMap())
-                    .mapValues { (it.value as? Number)?.toLong() ?: 0L }
+                    .mapValues { (it.value as? Number)?.toLong() ?: 0L },
+                readAt = ((doc.get("readAt") as? Map<String, Any?>) ?: emptyMap())
+                    .mapNotNull { (k, v) -> (v as? Timestamp)?.let { k to it } }.toMap()
             )
         } catch (e: Exception) {
             null
@@ -107,8 +123,14 @@ data class GroupMessage(
     /** "text", "image" (photo, text = légende) ou "audio" (message vocal) */
     val type: String = TYPE_TEXT,
     val mediaUrl: String = "",
-    val durationMs: Long = 0
+    val durationMs: Long = 0,
+    /** Réactions : uid → emoji (une par personne) */
+    val reactions: Map<String, String> = emptyMap()
 ) {
+    /** Réactions regroupées, les plus fréquentes d'abord : [(❤️, 3), (👍, 1)] */
+    fun reactionCounts(): List<Pair<String, Int>> =
+        reactions.values.groupingBy { it }.eachCount().toList().sortedByDescending { it.second }
+
     val isImage get() = !deleted && type == TYPE_IMAGE && mediaUrl.isNotEmpty()
     val isAudio get() = !deleted && type == TYPE_AUDIO && mediaUrl.isNotEmpty()
 
@@ -135,7 +157,9 @@ data class GroupMessage(
                 pending = doc.metadata.hasPendingWrites(),
                 type = doc.getString("type") ?: TYPE_TEXT,
                 mediaUrl = doc.getString("mediaUrl") ?: "",
-                durationMs = doc.getLong("durationMs") ?: 0L
+                durationMs = doc.getLong("durationMs") ?: 0L,
+                reactions = ((doc.get("reactions") as? Map<String, Any?>) ?: emptyMap())
+                    .mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
             )
         } catch (e: Exception) {
             null
