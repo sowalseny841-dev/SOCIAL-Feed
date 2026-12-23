@@ -71,15 +71,16 @@ class GroupInfoActivity : AppCompatActivity() {
         binding.tvDescription.text = g.description
         binding.tvDescription.visibility = if (g.description.isEmpty()) View.GONE else View.VISIBLE
         val n = g.memberIds.size
-        binding.tvCount.text = "👥 $n membre${if (n > 1) "s" else ""}" + if (g.onlyAdminsPost) " · 📢 mode annonces" else ""
+        binding.tvCount.text = "$n membre${if (n > 1) "s" else ""}" + if (g.onlyAdminsPost) " · mode annonces" else ""
         binding.tvCode.text = InviteCodes.pretty(g.inviteCode)
         binding.tvCode.contentDescription = "Code d'invitation : " + g.inviteCode.toCharArray().joinToString(" ")
         binding.btnNewCode.visibility = if (admin) View.VISIBLE else View.GONE
         binding.btnSettings.visibility = if (admin) View.VISIBLE else View.GONE
         binding.btnDelete.visibility = if (g.ownerId == me) View.VISIBLE else View.GONE
         val muted = g.isMuted(me)
-        binding.btnMute.text = if (muted) "🔕  Notifications coupées · touchez pour réactiver"
-                               else "🔔  Notifications activées · touchez pour couper"
+        binding.btnMute.setCompoundDrawablesRelativeWithIntrinsicBounds(if (muted) com.socialfeed.app.R.drawable.ic_l_bell_off else com.socialfeed.app.R.drawable.ic_l_bell, 0, 0, 0)
+        binding.btnMute.text = if (muted) "Notifications coupées · touchez pour réactiver"
+                               else "Notifications activées · touchez pour couper"
         binding.tvMembersTitle.text = "Membres ($n)"
 
         // Admins d'abord, puis ordre alphabétique
@@ -125,8 +126,8 @@ class GroupInfoActivity : AppCompatActivity() {
                     .setNegativeButton("Annuler", null).show()
             }
         }
-        actions += act("🚩  Signaler $name") { SafetyUi.report(this, lifecycleScope, "user", uid, uid, name, groupId = g.id) }
-        actions += act("⛔  Bloquer $name") { SafetyUi.confirmBlock(this, lifecycleScope, uid, name) }
+        actions += act("Signaler $name") { SafetyUi.report(this, lifecycleScope, "user", uid, uid, name, groupId = g.id) }
+        actions += act("Bloquer $name") { SafetyUi.confirmBlock(this, lifecycleScope, uid, name) }
         AlertDialog.Builder(this).setTitle("$name · $role")
             .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
             .show()
@@ -137,7 +138,7 @@ class GroupInfoActivity : AppCompatActivity() {
         val mute = !g.isMuted(GroupRepository.uid)
         lifecycleScope.launch {
             runCatching { GroupRepository.setMuted(g.id, mute) }
-                .onSuccess { GroupUi.toast(this@GroupInfoActivity, if (mute) "🔕 Notifications coupées pour ce groupe" else "🔔 Notifications réactivées") }
+                .onSuccess { GroupUi.toast(this@GroupInfoActivity, if (mute) "Notifications coupées pour ce groupe" else "Notifications réactivées") }
                 .onFailure(::fail)
         }
     }
@@ -150,7 +151,7 @@ class GroupInfoActivity : AppCompatActivity() {
         val input = EditText(this).apply { hint = "Nom d'utilisateur (ex. : bob)"; isSingleLine = true }
         val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val tip = TextView(this).apply {
-            text = "💡 Plus simple : partagez le code d'invitation, chacun rejoint tout seul."
+            text = "Plus simple : partagez le code d'invitation, chacun rejoint tout seul."
             textSize = 13f
             setTextColor(0xFF65676B.toInt())
             setPadding(0, GroupUi.dp(this@GroupInfoActivity, 12), 0, 0)
@@ -176,7 +177,7 @@ class GroupInfoActivity : AppCompatActivity() {
                     users.forEach { u ->
                         val already = u.uid in (group?.memberIds ?: g.memberIds)
                         results.addView(TextView(this@GroupInfoActivity).apply {
-                            text = "${u.displayName}  @${u.username}" + if (already) "  ✓ déjà membre" else ""
+                            text = "${u.displayName}  @${u.username}" + if (already) " · déjà membre" else ""
                             textSize = 16f
                             setPadding(0, pad / 2, 0, pad / 2)
                             isEnabled = !already

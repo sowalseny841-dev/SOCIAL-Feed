@@ -24,7 +24,7 @@ class NotificationsActivity : AppCompatActivity() {
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        supportActionBar?.title = "🔔 Notifications"
+        supportActionBar?.title = "Notifications"
         binding.swipeRefresh.setOnRefreshListener { load() }
         binding.btnSuggestions.setOnClickListener { PostUi.suggestions(this) }
         load()
@@ -47,9 +47,9 @@ class NotificationsActivity : AppCompatActivity() {
                 row.tvInitials.text = GroupUi.initials(name)
                 row.tvInitials.background = GroupUi.circle(GroupUi.colorFor(n.actorId))
                 val what = when (n.kind) {
-                    "like" -> "❤️ $name a aimé votre publication"
-                    "comment" -> "💬 $name a commenté : « ${n.text.take(120)} »"
-                    else -> "👤 $name s'est abonné(e) à vous"
+                    "like" -> "$name a aimé votre publication"
+                    "comment" -> "$name a commenté : « ${n.text.take(120)} »"
+                    else -> "$name s'est abonné(e) à vous"
                 }
                 val time = n.at?.toDate()?.let {
                     DateUtils.getRelativeTimeSpanString(it.time, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)

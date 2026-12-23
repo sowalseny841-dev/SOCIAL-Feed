@@ -243,7 +243,7 @@ class CallActivity : AppCompatActivity() {
             video = c.video
             offerSdp = c.offerSdp
             showWho()
-            status(if (video) "📹 Appel vidéo entrant…" else "📞 Appel vocal entrant…")
+            status(if (video) "Appel vidéo entrant…" else "Appel vocal entrant…")
             b.incomingRow.visibility = View.VISIBLE
             watch(id)
             if (acceptNow) accept()
@@ -450,7 +450,7 @@ class CallActivity : AppCompatActivity() {
         val t = audioTrack ?: return
         muted = !muted
         t.setEnabled(!muted)
-        b.btnMute.text = if (muted) "🔇" else "🎙️"
+        b.btnMute.setImageResource(if (muted) com.socialfeed.app.R.drawable.ic_l_mic_off else com.socialfeed.app.R.drawable.ic_l_mic)
         b.btnMute.contentDescription = if (muted) "Réactiver le micro" else "Couper le micro"
         tint(b.btnMute, muted)
     }
@@ -459,7 +459,7 @@ class CallActivity : AppCompatActivity() {
     private fun setSpeaker(on: Boolean) {
         speaker = on
         audio.isSpeakerphoneOn = on
-        b.btnSpeaker.text = if (on) "🔊" else "🔈"
+        b.btnSpeaker.alpha = 1f
         b.btnSpeaker.contentDescription = if (on) "Haut-parleur activé" else "Haut-parleur"
         tint(b.btnSpeaker, on)
     }
@@ -559,13 +559,14 @@ class CallActivity : AppCompatActivity() {
 
     private fun styleButtons() {
         listOf(b.btnMute, b.btnSpeaker, b.btnCam, b.btnSwitch).forEach { tint(it, false) }
-        b.btnHangup.background = GroupUi.circle(0xFFE53935.toInt())
+        b.btnHangup.background = GroupUi.circle(0xFFC4342D.toInt())
         b.btnHangup.rotation = 135f
-        b.btnDecline.background = GroupUi.circle(0xFFE53935.toInt())
-        b.btnAccept.background = GroupUi.circle(0xFF25D366.toInt())
+        b.btnDecline.background = GroupUi.circle(0xFFC4342D.toInt())
+        b.btnAccept.background = GroupUi.circle(0xFF1F8A5B.toInt())
     }
 
-    private fun tint(v: TextView, on: Boolean) {
+    private fun tint(v: android.widget.ImageView, on: Boolean) {
+        v.imageTintList = android.content.res.ColorStateList.valueOf(if (on) 0xFF1C1C1A.toInt() else 0xFFFFFFFF.toInt())
         v.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(if (on) 0xFFFFFFFF.toInt() else 0x33FFFFFF)

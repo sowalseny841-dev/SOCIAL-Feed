@@ -30,12 +30,13 @@
             android:layout_height="52dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1.2"
-            android:text="✉️ Message"
+            android:text="Message"
             android:textAllCaps="false"
             android:textSize="14sp"
             android:paddingStart="4dp"
             android:paddingEnd="4dp"
-            app:cornerRadius="26dp" />
+            app:cornerRadius="26dp"
+            app:icon="@drawable/ic_l_compose" app:iconSize="18dp" app:iconPadding="8dp" app:iconGravity="textStart" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCreateGroup"
@@ -44,12 +45,13 @@
             android:layout_height="52dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
-            android:text="＋ Groupe"
+            android:text="Groupe"
             android:textAllCaps="false"
             android:textSize="14sp"
             android:paddingStart="4dp"
             android:paddingEnd="4dp"
-            app:cornerRadius="26dp" />
+            app:cornerRadius="26dp"
+            app:icon="@drawable/ic_l_plus" app:iconSize="18dp" app:iconPadding="8dp" app:iconGravity="textStart" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnJoinGroup"
@@ -58,13 +60,14 @@
             android:layout_height="52dp"
             android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:text="🔑 Code"
+            android:text="Code"
             android:contentDescription="Rejoindre un groupe avec un code"
             android:textAllCaps="false"
             android:textSize="14sp"
             android:paddingStart="4dp"
             android:paddingEnd="4dp"
-            app:cornerRadius="26dp" />
+            app:cornerRadius="26dp"
+            app:icon="@drawable/ic_l_key" app:iconSize="18dp" app:iconPadding="8dp" app:iconGravity="textStart" />
     </LinearLayout>
 
     <FrameLayout
@@ -89,11 +92,8 @@
             android:padding="32dp"
             android:visibility="gone">
 
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="👥"
-                android:textSize="64sp" />
+            <ImageView
+            android:layout_width="56dp" android:layout_height="56dp" app:tint="@color/text_hint" android:src="@drawable/ic_l_chat" android:scaleType="centerInside" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -109,9 +109,10 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:gravity="center"
-                android:text="Écrivez à quelqu&apos;un avec ✉️ Message, ou créez un groupe pour votre famille, vos amis ou votre équipe."
+                android:text="Écrivez à quelqu&apos;un avec « Message », ou créez un groupe pour votre famille, vos amis ou votre équipe."
                 android:textColor="@color/text_secondary"
-                android:textSize="15sp" />
+                android:textSize="15sp"
+             />
         </LinearLayout>
 
         <ProgressBar

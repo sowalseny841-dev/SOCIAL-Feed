@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Écran d'appel : vidéo de l'autre en plein écran, la sienne en vignette, gros boutons en bas -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0B141A"
+    android:background="#1C1C1A"
     android:keepScreenOn="true">
 
     <org.webrtc.SurfaceViewRenderer
@@ -63,7 +63,7 @@
             android:accessibilityLiveRegion="polite"
             android:shadowColor="#99000000"
             android:shadowRadius="6"
-            android:textColor="#D1D7DB"
+            android:textColor="#C9CCC5"
             android:textSize="17sp" />
     </LinearLayout>
 
@@ -78,11 +78,16 @@
         android:orientation="horizontal"
         android:visibility="gone">
 
-        <TextView android:id="@+id/btnMute" style="@style/CallButton" android:contentDescription="Couper le micro" android:text="🎙️" />
-        <TextView android:id="@+id/btnSpeaker" style="@style/CallButton" android:contentDescription="Haut-parleur" android:text="🔈" />
-        <TextView android:id="@+id/btnCam" style="@style/CallButton" android:contentDescription="Couper la caméra" android:text="📷" />
-        <TextView android:id="@+id/btnSwitch" style="@style/CallButton" android:contentDescription="Changer de caméra" android:text="🔄" />
-        <TextView android:id="@+id/btnHangup" style="@style/CallButton" android:contentDescription="Raccrocher" android:text="📞" />
+        <ImageView android:id="@+id/btnMute" style="@style/CallButton" android:contentDescription="Couper le micro"
+            android:padding="17dp" app:tint="#FFFFFF" android:src="@drawable/ic_l_mic" android:scaleType="centerInside" />
+        <ImageView android:id="@+id/btnSpeaker" style="@style/CallButton" android:contentDescription="Haut-parleur"
+            android:padding="17dp" app:tint="#FFFFFF" android:src="@drawable/ic_l_volume" android:scaleType="centerInside" />
+        <ImageView android:id="@+id/btnCam" style="@style/CallButton" android:contentDescription="Couper la caméra"
+            android:padding="17dp" app:tint="#FFFFFF" android:src="@drawable/ic_l_video" android:scaleType="centerInside" />
+        <ImageView android:id="@+id/btnSwitch" style="@style/CallButton" android:contentDescription="Changer de caméra"
+            android:padding="17dp" app:tint="#FFFFFF" android:src="@drawable/ic_l_switch" android:scaleType="centerInside" />
+        <ImageView android:id="@+id/btnHangup" style="@style/CallButton" android:contentDescription="Raccrocher"
+            android:padding="17dp" app:tint="#FFFFFF" android:src="@drawable/ic_l_phone" android:scaleType="centerInside" />
     </LinearLayout>
 
     <!-- Appel entrant -->
@@ -96,7 +101,9 @@
         android:orientation="horizontal"
         android:visibility="gone">
 
-        <TextView android:id="@+id/btnDecline" style="@style/CallButtonBig" android:layout_marginEnd="72dp" android:contentDescription="Refuser" android:text="✕" />
-        <TextView android:id="@+id/btnAccept" style="@style/CallButtonBig" android:contentDescription="Répondre" android:text="📞" />
+        <ImageView android:id="@+id/btnDecline" style="@style/CallButtonBig" android:layout_marginEnd="72dp" android:contentDescription="Refuser"
+            android:padding="17dp" app:tint="#FFFFFF" android:src="@drawable/ic_l_x" android:scaleType="centerInside" />
+        <ImageView android:id="@+id/btnAccept" style="@style/CallButtonBig" android:contentDescription="Répondre"
+            android:padding="17dp" app:tint="#FFFFFF" android:src="@drawable/ic_l_phone" android:scaleType="centerInside" />
     </LinearLayout>
 </FrameLayout>

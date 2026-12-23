@@ -73,7 +73,7 @@ object IncomingCalls {
         val n = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(name)
-            .setContentText(if (video) "📹 Appel vidéo entrant…" else "📞 Appel vocal entrant…")
+            .setContentText(if (video) "Appel vidéo entrant…" else "Appel vocal entrant…")
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -82,8 +82,8 @@ object IncomingCalls {
             .setTimeoutAfter(CALL_RING_MS)
             .setContentIntent(PendingIntent.getActivity(context, idFor(callId), ring, flags))
             .setFullScreenIntent(PendingIntent.getActivity(context, idFor(callId) + 1, ring, flags), true)
-            .addAction(0, "✕ Refuser", PendingIntent.getBroadcast(context, idFor(callId), decline, flags))
-            .addAction(0, if (video) "📹 Répondre" else "📞 Répondre", PendingIntent.getActivity(context, idFor(callId) + 2, accept, flags))
+            .addAction(0, "Refuser", PendingIntent.getBroadcast(context, idFor(callId), decline, flags))
+            .addAction(0, if (video) "Répondre" else "Répondre", PendingIntent.getActivity(context, idFor(callId) + 2, accept, flags))
             .build()
         n.flags = n.flags or android.app.Notification.FLAG_INSISTENT
         try {

@@ -160,11 +160,11 @@ class MessageAdapter(
         b.tvText.visibility = if (!hidden && !m.deleted && (m.isImage || m.isAudio) && m.text.isBlank()) View.GONE else View.VISIBLE
         if (hidden) {
             b.quote.visibility = View.GONE
-            b.tvText.text = "🙈 Message masqué (personne bloquée)"
+            b.tvText.text = "Message masqué (personne bloquée)"
             b.tvText.setTextColor(0xFF8696A0.toInt())
             b.tvText.setTypeface(null, android.graphics.Typeface.ITALIC)
         } else if (m.deleted) {
-            b.tvText.text = "🚫 Message supprimé"
+            b.tvText.text = "Message supprimé"
             b.tvText.setTextColor(0xFF8696A0.toInt())
             b.tvText.setTypeface(null, android.graphics.Typeface.ITALIC)
         } else {
@@ -172,7 +172,7 @@ class MessageAdapter(
             b.tvText.setTextColor(0xFF050505.toInt())
             b.tvText.setTypeface(null, android.graphics.Typeface.NORMAL)
         }
-        b.tvTime.text = if (m.pending) "🕓" else GroupUi.time(m.createdAt)
+        b.tvTime.text = if (m.pending) "envoi…" else GroupUi.time(m.createdAt)
 
         val longPress = View.OnLongClickListener {
             if (m.deleted || (m.senderId in blocked)) return@OnLongClickListener false
@@ -487,7 +487,7 @@ class GroupChatActivity : AppCompatActivity() {
         val result = recorder.stop()
         hideRecordBar()
         if (g == null) { result?.first?.delete(); return }
-        if (result == null) { GroupUi.toast(this, "Message trop court : touchez 🎤, parlez, puis touchez ➤"); return }
+        if (result == null) { GroupUi.toast(this, "Message trop court : touchez le micro, parlez, puis Envoyer"); return }
         val (file, duration) = result
         val bytes = file.readBytes()
         file.delete()
@@ -524,13 +524,13 @@ class GroupChatActivity : AppCompatActivity() {
         val me = GroupRepository.uid
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         fun act(label: String, f: () -> Unit) = Pair(label, f)
-        if (g.canPost(me)) actions += act("↩  Répondre") { startReply(m) }
-        if (m.text.isNotBlank()) actions += act("📋  Copier le texte") { GroupUi.copy(this, "Message", m.text) }
-        if (m.isImage) actions += act("🔍  Voir la photo") { showFullImage(m.mediaUrl) }
-        if (g.isAdmin(me)) actions += act("📌  Épingler en haut") {
+        if (g.canPost(me)) actions += act("Répondre") { startReply(m) }
+        if (m.text.isNotBlank()) actions += act("Copier le texte") { GroupUi.copy(this, "Message", m.text) }
+        if (m.isImage) actions += act("Voir la photo") { showFullImage(m.mediaUrl) }
+        if (g.isAdmin(me)) actions += act("Épingler en haut") {
             lifecycleScope.launch { runCatching { GroupRepository.pin(groupId, m) }.onFailure { GroupUi.toast(this@GroupChatActivity, GroupUi.errorText(it)) } }
         }
-        if (m.senderId == me || g.isAdmin(me)) actions += act("🗑  Supprimer pour tout le monde") {
+        if (m.senderId == me || g.isAdmin(me)) actions += act("Supprimer pour tout le monde") {
             AlertDialog.Builder(this)
                 .setMessage("Supprimer ce message pour tout le monde ?")
                 .setPositiveButton("Supprimer") { _, _ ->
@@ -543,10 +543,10 @@ class GroupChatActivity : AppCompatActivity() {
                 .show()
         }
         if (m.senderId != me && m.senderId.isNotEmpty()) {
-            actions += act("🚩  Signaler") {
+            actions += act("Signaler") {
                 SafetyUi.report(this, lifecycleScope, "message", m.id, m.senderId, m.senderName, m.preview(), groupId)
             }
-            actions += act("⛔  Bloquer ${m.senderName}") {
+            actions += act("Bloquer ${m.senderName}") {
                 SafetyUi.confirmBlock(this, lifecycleScope, m.senderId, m.senderName)
             }
         }
@@ -626,10 +626,10 @@ class GroupChatActivity : AppCompatActivity() {
 
     private fun showCreatedInvite(g: Group) {
         AlertDialog.Builder(this)
-            .setTitle("🎉 Groupe créé !")
+            .setTitle("Groupe créé")
             .setMessage("Invitez vos proches avec ce code :\n\n${InviteCodes.pretty(g.inviteCode)}\n\nIls touchent « Rejoindre » dans l'onglet Groupes et tapent le code.")
-            .setPositiveButton("📤 Partager") { _, _ -> GroupUi.shareInvite(this, g) }
-            .setNeutralButton("📋 Copier") { _, _ -> GroupUi.copy(this, "Invitation", GroupUi.inviteText(g)) }
+            .setPositiveButton("Partager") { _, _ -> GroupUi.shareInvite(this, g) }
+            .setNeutralButton("Copier") { _, _ -> GroupUi.copy(this, "Invitation", GroupUi.inviteText(g)) }
             .setNegativeButton("Plus tard", null)
             .show()
     }

@@ -61,10 +61,10 @@ class GroupAdapter(
             b.tvEmoji.textSize = 26f
             b.tvEmoji.background = androidx.core.content.ContextCompat.getDrawable(b.root.context, com.socialfeed.app.R.drawable.bg_emoji_circle)
         }
-        b.tvName.text = if (g.isMuted(myUid)) "$title 🔕" else title
+        b.tvName.text = if (g.isMuted(myUid)) "$title · silencieux" else title
         val lm = g.lastMessage
         b.tvPreview.text = when {
-            lm == null || lm.text.isEmpty() -> "Aucun message — dites bonjour 👋"
+            lm == null || lm.text.isEmpty() -> "Pas encore de message"
             lm.system -> lm.text
             lm.senderId == myUid -> "Vous : ${lm.text}"
             g.direct -> lm.text
@@ -161,7 +161,7 @@ class GroupsActivity : AppCompatActivity() {
             addView(input); addView(results)
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("✉️ Nouveau message")
+            .setTitle("Nouveau message")
             .setView(android.widget.ScrollView(this).apply { addView(box) })
             .setNegativeButton("Annuler", null)
             .create()

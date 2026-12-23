@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.cardview.widget.CardView
+<com.google.android.material.card.MaterialCardView
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -8,7 +8,7 @@
     android:layout_marginEnd="8dp"
     android:layout_marginBottom="8dp"
     app:cardCornerRadius="12dp"
-    app:cardElevation="2dp">
+    app:cardElevation="0dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -43,14 +43,14 @@
                     android:layout_height="wrap_content"
                     android:textStyle="bold"
                     android:textSize="15sp"
-                    android:textColor="#050505"/>
+                    android:textColor="#1C1C1A"/>
 
                 <TextView
                     android:id="@+id/tvTime"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:textSize="12sp"
-                    android:textColor="#65676B"/>
+                    android:textColor="#6A6963"/>
 
             </LinearLayout>
 
@@ -72,7 +72,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textSize="15sp"
-            android:textColor="#050505"
+            android:textColor="#1C1C1A"
             android:lineSpacingMultiplier="1.3"
             android:layout_marginBottom="10dp"/>
 
@@ -89,14 +89,15 @@
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="#E4E6EB"
+            android:background="#E5E2DA"
             android:layout_marginBottom="8dp"/>
 
-        <!-- Stats -->
+        <!-- Compteurs : affichés dans les boutons J'aime / Commenter (ligne gardée pour le code, masquée) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
+            android:visibility="gone"
             android:layout_marginBottom="8dp">
 
             <TextView
@@ -106,7 +107,7 @@
                 android:layout_weight="1"
                 android:text="0 J'aime"
                 android:textSize="13sp"
-                android:textColor="#65676B"/>
+                android:textColor="#6A6963"/>
 
             <TextView
                 android:id="@+id/tvCommentsCount"
@@ -114,7 +115,7 @@
                 android:layout_height="wrap_content"
                 android:text="0 commentaires"
                 android:textSize="13sp"
-                android:textColor="#65676B"/>
+                android:textColor="#6A6963"/>
 
         </LinearLayout>
 
@@ -124,14 +125,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textSize="12sp"
-            android:textColor="#65676B"
+            android:textColor="#6A6963"
             android:layout_marginBottom="8dp"/>
 
         <!-- Séparateur -->
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="#E4E6EB"
+            android:background="#E5E2DA"
             android:layout_marginBottom="4dp"/>
 
         <!-- Actions -->
@@ -145,29 +146,31 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:text="🤍 J'aime"
+                android:text="J&apos;aime"
                 android:textSize="13sp"
                 android:backgroundTint="#FFFFFF"
-                android:textColor="#65676B"
-                style="@style/Widget.MaterialComponents.Button.TextButton"/>
+                android:textColor="#6A6963"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+            app:icon="@drawable/ic_l_heart" app:iconSize="19dp" app:iconPadding="6dp" app:iconGravity="textStart" app:iconTint="@color/text_secondary" android:textAllCaps="false" />
 
             <View
                 android:layout_width="1dp"
                 android:layout_height="match_parent"
-                android:background="#E4E6EB"/>
+                android:background="#E5E2DA"/>
 
             <Button
                 android:id="@+id/btnComment"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:text="💬 Commenter"
+                android:text="Commenter"
                 android:textSize="13sp"
                 android:backgroundTint="#FFFFFF"
-                android:textColor="#65676B"
-                style="@style/Widget.MaterialComponents.Button.TextButton"/>
+                android:textColor="#6A6963"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+            app:icon="@drawable/ic_l_comment" app:iconSize="19dp" app:iconPadding="6dp" app:iconGravity="textStart" app:iconTint="@color/text_secondary" android:textAllCaps="false" />
 
         </LinearLayout>
 
     </LinearLayout>
-</androidx.cardview.widget.CardView>
+</com.google.android.material.card.MaterialCardView>

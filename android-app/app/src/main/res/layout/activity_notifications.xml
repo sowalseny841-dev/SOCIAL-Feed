@@ -42,9 +42,10 @@
                     android:id="@+id/btnSuggestions"
                     android:layout_width="match_parent"
                     android:layout_height="52dp"
-                    android:text="✨ Personnes à suivre"
+                    android:text="Personnes à suivre"
                     android:textAllCaps="false"
-                    android:visibility="gone" />
+                    android:visibility="gone"
+             />
 
                 <com.google.android.material.card.MaterialCardView
                     style="@style/GroupCard"

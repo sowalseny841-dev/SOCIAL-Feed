@@ -22,12 +22,12 @@ object PostUi {
         val name = post.displayName.ifEmpty { "@${post.username}" }
         val menu = androidx.appcompat.widget.PopupMenu(activity, anchor)
         if (activity !is ProfileActivity) {
-            menu.menu.add("👤  Voir le profil").setOnMenuItemClickListener {
+            menu.menu.add("Voir le profil").setOnMenuItemClickListener {
                 ProfileActivity.open(activity, post.userId); true
             }
         }
         if (post.userId == vm.currentUserId) {
-            menu.menu.add("🗑  Supprimer").setOnMenuItemClickListener {
+            menu.menu.add("Supprimer").setOnMenuItemClickListener {
                 AlertDialog.Builder(activity)
                     .setMessage("Supprimer cette publication ?")
                     .setPositiveButton("Supprimer") { _, _ ->
@@ -39,10 +39,10 @@ object PostUi {
                 true
             }
         } else {
-            menu.menu.add("🚩  Signaler la publication").setOnMenuItemClickListener {
+            menu.menu.add("Signaler la publication").setOnMenuItemClickListener {
                 SafetyUi.report(activity, activity.lifecycleScope, "post", post.id, post.userId, name, post.content); true
             }
-            menu.menu.add("⛔  Bloquer $name").setOnMenuItemClickListener {
+            menu.menu.add("Bloquer $name").setOnMenuItemClickListener {
                 SafetyUi.confirmBlock(activity, activity.lifecycleScope, post.userId, name); true
             }
         }
@@ -65,7 +65,7 @@ object PostUi {
                     vm.addComment(post, content) { success ->
                         activity.runOnUiThread {
                             if (success) Track.event(activity, "comment_post")
-                            Toast.makeText(activity, if (success) "💬 Commentaire ajouté" else "Erreur réseau", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(activity, if (success) "Commentaire ajouté" else "Erreur réseau", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -90,7 +90,7 @@ object PostUi {
                 setPadding(p, p, p, 0)
             }
             val dialog = AlertDialog.Builder(activity)
-                .setTitle("✨ Personnes à suivre")
+                .setTitle("Personnes à suivre")
                 .setView(android.widget.ScrollView(activity).apply { addView(box) })
                 .setPositiveButton("Fermer", null)
                 .create()
@@ -111,7 +111,7 @@ object PostUi {
                     row.tvRole.isEnabled = false
                     activity.lifecycleScope.launch {
                         runCatching { Social.follow(person) }
-                            .onSuccess { row.tvRole.text = "✓ Abonné"; Track.event(activity, "follow", "source" to "suggestions") }
+                            .onSuccess { row.tvRole.text = "Abonné"; Track.event(activity, "follow", "source" to "suggestions") }
                             .onFailure { row.tvRole.isEnabled = true; GroupUi.toast(activity, "Impossible de suivre ce membre") }
                     }
                 }

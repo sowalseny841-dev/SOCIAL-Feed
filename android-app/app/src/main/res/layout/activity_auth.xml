@@ -13,13 +13,7 @@
         android:gravity="center_horizontal"
         android:padding="24dp">
 
-        <!-- Logo -->
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="📱"
-            android:textSize="64sp"
-            android:layout_marginTop="40dp" />
+        <Space android:layout_width="1dp" android:layout_height="56dp" />
 
         <!-- Titre -->
         <TextView
@@ -44,11 +38,11 @@
             android:layout_marginBottom="32dp" />
 
         <!-- Carte -->
-        <androidx.cardview.widget.CardView
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             app:cardCornerRadius="16dp"
-            app:cardElevation="4dp">
+            app:cardElevation="0dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -126,8 +120,8 @@
                     android:id="@+id/tvError"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textColor="#CF222E"
-                    android:background="#FFEBE9"
+                    android:textColor="#B42318"
+                    android:background="#FDECEB"
                     android:padding="12dp"
                     android:textSize="14sp"
                     android:layout_marginBottom="12dp"
@@ -164,7 +158,7 @@
                     android:padding="8dp" />
 
             </LinearLayout>
-        </androidx.cardview.widget.CardView>
+        </com.google.android.material.card.MaterialCardView>
 
         <!-- Bouton toggle -->
         <com.google.android.material.button.MaterialButton

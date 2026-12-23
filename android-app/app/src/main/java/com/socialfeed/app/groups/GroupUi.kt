@@ -83,9 +83,9 @@ object GroupUi {
 
     // ── Invitation ───────────────────────────────────────────────────────────
     fun inviteText(group: Group) = buildString {
-        append("👥 Rejoins mon groupe « ${group.name} » sur SocialFeed !\n\n")
+        append("Rejoins mon groupe « ${group.name} » sur SocialFeed !\n\n")
         append("1. Ouvre l'appli SocialFeed\n")
-        append("2. Onglet Groupes → « Rejoindre »\n")
+        append("2. Onglet Discussions, puis « Code »\n")
         append("3. Code : ${InviteCodes.pretty(group.inviteCode)}\n\n")
         append("Astuce : copie ce message avant d'ouvrir l'appli, le code se remplit tout seul.")
     }
@@ -102,7 +102,7 @@ object GroupUi {
     fun copy(ctx: Context, label: String, text: String) {
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText(label, text))
-        toast(ctx, "Copié ✅")
+        toast(ctx, "Copié")
     }
 
     fun clipboardText(ctx: Context): String? = try {

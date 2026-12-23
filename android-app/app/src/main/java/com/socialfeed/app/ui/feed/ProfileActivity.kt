@@ -179,7 +179,7 @@ class ProfileActivity : AppCompatActivity() {
 
     private fun photoMenu() {
         val hasPhoto = person?.avatarUrl?.isNotEmpty() == true
-        val choices = if (hasPhoto) arrayOf("📷  Changer de photo", "🗑  Retirer la photo") else arrayOf("📷  Choisir une photo")
+        val choices = if (hasPhoto) arrayOf("Changer de photo", "Retirer la photo") else arrayOf("Choisir une photo")
         AlertDialog.Builder(this)
             .setTitle("Photo de profil")
             .setItems(choices) { _, i ->
@@ -201,7 +201,7 @@ class ProfileActivity : AppCompatActivity() {
                 person = person?.copy(avatarUrl = url)
                 showAvatar(url)
                 Track.event(this@ProfileActivity, "avatar_set")
-                GroupUi.toast(this@ProfileActivity, "✅ Photo de profil mise à jour")
+                GroupUi.toast(this@ProfileActivity, "Photo de profil mise à jour")
             }.onFailure {
                 GroupUi.toast(this@ProfileActivity, "La photo n'a pas pu être envoyée. Vérifiez votre connexion.")
             }
@@ -227,7 +227,7 @@ class ProfileActivity : AppCompatActivity() {
     }
 
     private fun renderFollow() {
-        header.btnFollow.text = if (following) "✓ Abonné" else "+ S'abonner"
+        header.btnFollow.text = if (following) "Abonné" else "S'abonner"
         header.btnFollow.setBackgroundColor(getColor(if (following) R.color.background else R.color.primary))
         header.btnFollow.setTextColor(getColor(if (following) R.color.text_primary else R.color.white))
         header.tvFollowers.text = count(followers, "abonné")

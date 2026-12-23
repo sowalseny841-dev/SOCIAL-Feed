@@ -8,6 +8,15 @@
         <item name="android:colorBackground">@color/background</item>
         <item name="android:statusBarColor">@color/primary</item>
         <item name="android:windowBackground">@color/background</item>
+        <item name="materialCardViewStyle">@style/SFCard</item>
+    </style>
+
+    <!-- Cartes plates à bordure fine (même style que le site) -->
+    <style name="SFCard" parent="Widget.MaterialComponents.CardView">
+        <item name="cardElevation">0dp</item>
+        <item name="strokeColor">@color/line</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="cardCornerRadius">14dp</item>
     </style>
 
     <style name="Theme.SocialFeed.Auth" parent="Theme.SocialFeed">
@@ -16,9 +25,7 @@
     </style>
 
     <!-- Groupes -->
-    <style name="GroupCard" parent="Widget.MaterialComponents.CardView">
-        <item name="cardCornerRadius">12dp</item>
-        <item name="cardElevation">1dp</item>
+    <style name="GroupCard" parent="SFCard">
         <item name="android:layout_marginBottom">12dp</item>
     </style>
 
@@ -57,8 +64,8 @@
     <!-- Écran d'appel -->
     <style name="Theme.SocialFeed.Call" parent="Theme.SocialFeed">
         <item name="android:windowBackground">@android:color/black</item>
-        <item name="android:statusBarColor">#0B141A</item>
-        <item name="android:navigationBarColor">#0B141A</item>
+        <item name="android:statusBarColor">#1C1C1A</item>
+        <item name="android:navigationBarColor">#1C1C1A</item>
     </style>
 
     <style name="CallButton">

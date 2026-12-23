@@ -86,7 +86,8 @@
                         style="@style/GroupCardTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="🔔 Notifications" />
+                        android:text="Notifications"
+            android:drawableStart="@drawable/ic_l_bell" android:drawableTint="@color/primary" android:drawablePadding="10dp" />
 
                     <TextView
                         android:id="@+id/tvNotifStatus"
@@ -132,7 +133,8 @@
                         style="@style/GroupCardTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="⛔ Personnes bloquées" />
+                        android:text="Personnes bloquées"
+            android:drawableStart="@drawable/ic_l_shield" android:drawableTint="@color/primary" android:drawablePadding="10dp" />
 
                     <TextView
                         android:id="@+id/tvBlockedEmpty"
@@ -167,15 +169,17 @@
                         android:id="@+id/btnLogout"
                         style="@style/GroupActionRow"
                         android:background="@drawable/bg_button_soft"
-                        android:text="🚪  Se déconnecter"
-                        android:textColor="@color/primary" />
+                        android:text="Se déconnecter"
+                        android:textColor="@color/primary"
+            android:drawableStart="@drawable/ic_l_logout" android:drawableTint="@color/text_secondary" android:drawablePadding="10dp" />
 
                     <TextView
                         android:id="@+id/btnDeleteAccount"
                         style="@style/GroupActionRow"
                         android:background="@drawable/bg_danger_soft"
-                        android:text="🗑  Supprimer mon compte"
-                        android:textColor="#C0392B" />
+                        android:text="Supprimer mon compte"
+                        android:textColor="#B42318"
+            android:drawableStart="@drawable/ic_l_trash" android:drawableTint="@color/red" android:drawablePadding="10dp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

@@ -35,9 +35,9 @@ object ActivityNotifications {
         ) return
         val name = data["actorName"].orEmpty().ifBlank { "Quelqu'un" }
         val (title, text) = when (data["kind"]) {
-            "like" -> "❤️ $name aime votre publication" to "Touchez pour voir vos notifications"
-            "comment" -> "💬 $name a commenté votre publication" to data["text"].orEmpty()
-            "follow" -> "👤 $name s'est abonné(e) à vous" to "Touchez pour voir son profil et vous abonner en retour"
+            "like" -> "$name aime votre publication" to "Touchez pour voir vos notifications"
+            "comment" -> "$name a commenté votre publication" to data["text"].orEmpty()
+            "follow" -> "$name s'est abonné(e) à vous" to "Touchez pour voir son profil et vous abonner en retour"
             else -> return
         }
         val pi = TaskStackBuilder.create(context)

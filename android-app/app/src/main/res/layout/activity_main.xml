@@ -54,7 +54,7 @@
                 android:layout_weight="1"
                 android:text="Quoi de neuf ?"
                 android:textColor="@color/text_secondary"
-                android:background="#F0F2F5"
+                android:background="#F6F5F1"
                 android:paddingStart="14dp"
                 android:paddingEnd="14dp"
                 android:gravity="center_vertical"
@@ -110,9 +110,10 @@
             android:layout_width="wrap_content"
             android:layout_height="52dp"
             android:layout_gravity="center_horizontal"
-            android:text="✨ Personnes à suivre"
+            android:text="Personnes à suivre"
             android:textAllCaps="false"
-            android:visibility="gone" />
+            android:visibility="gone"
+             />
 
         <!-- Feed + SwipeRefresh -->
         <androidx.swiperefreshlayout.widget.SwipeRefreshLayout

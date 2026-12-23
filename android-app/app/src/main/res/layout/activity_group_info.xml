@@ -88,7 +88,8 @@
                         style="@style/GroupCardTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="🔑 Code d'invitation" />
+                        android:text="Code d&apos;invitation"
+            android:drawableStart="@drawable/ic_l_key" android:drawableTint="@color/primary" android:drawablePadding="10dp" />
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -124,9 +125,10 @@
                             android:layout_height="48dp"
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:text="📤 Partager"
+                            android:text="Partager"
                             android:textAllCaps="false"
-                            app:cornerRadius="24dp" />
+                            app:cornerRadius="24dp"
+            app:icon="@drawable/ic_l_share" app:iconSize="18dp" app:iconPadding="8dp" app:iconGravity="textStart" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnCopy"
@@ -135,9 +137,10 @@
                             android:layout_height="48dp"
                             android:layout_marginStart="6dp"
                             android:layout_weight="1"
-                            android:text="📋 Copier"
+                            android:text="Copier"
                             android:textAllCaps="false"
-                            app:cornerRadius="24dp" />
+                            app:cornerRadius="24dp"
+            app:icon="@drawable/ic_l_copy" app:iconSize="18dp" app:iconPadding="8dp" app:iconGravity="textStart" />
                     </LinearLayout>
 
                     <TextView
@@ -147,10 +150,11 @@
                         android:layout_marginTop="4dp"
                         android:background="?attr/selectableItemBackground"
                         android:gravity="center_vertical"
-                        android:text="↻ Générer un nouveau code (désactive l'ancien)"
+                        android:text="Générer un nouveau code (désactive l&apos;ancien)"
                         android:textColor="@color/primary"
                         android:textSize="13sp"
-                        android:visibility="gone" />
+                        android:visibility="gone"
+             />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -187,9 +191,10 @@
                             android:gravity="center"
                             android:paddingStart="12dp"
                             android:paddingEnd="12dp"
-                            android:text="＋ Ajouter"
+                            android:text="Ajouter"
                             android:textColor="@color/primary"
-                            android:textStyle="bold" />
+                            android:textStyle="bold"
+            android:drawableStart="@drawable/ic_l_plus" android:drawableTint="@color/primary" android:drawablePadding="10dp" />
                     </LinearLayout>
 
                     <TextView
@@ -225,31 +230,35 @@
                         android:id="@+id/btnMute"
                         style="@style/GroupActionRow"
                         android:background="@drawable/bg_button_soft"
-                        android:text="🔔  Notifications activées"
-                        android:textColor="@color/primary" />
+                        android:text="Notifications activées"
+                        android:textColor="@color/primary"
+            android:drawableStart="@drawable/ic_l_bell" android:drawableTint="@color/text_secondary" android:drawablePadding="10dp" />
 
                     <TextView
                         android:id="@+id/btnSettings"
                         style="@style/GroupActionRow"
                         android:background="@drawable/bg_button_soft"
-                        android:text="⚙️  Modifier le groupe (nom, icône, mode annonces)"
+                        android:text="Modifier le groupe (nom, icône, mode annonces)"
                         android:textColor="@color/primary"
-                        android:visibility="gone" />
+                        android:visibility="gone"
+            android:drawableStart="@drawable/ic_l_edit" android:drawableTint="@color/text_secondary" android:drawablePadding="10dp" />
 
                     <TextView
                         android:id="@+id/btnLeave"
                         style="@style/GroupActionRow"
                         android:background="@drawable/bg_danger_soft"
-                        android:text="🚪  Quitter le groupe"
-                        android:textColor="#C0392B" />
+                        android:text="Quitter le groupe"
+                        android:textColor="#B42318"
+            android:drawableStart="@drawable/ic_l_logout" android:drawableTint="@color/red" android:drawablePadding="10dp" />
 
                     <TextView
                         android:id="@+id/btnDelete"
                         style="@style/GroupActionRow"
                         android:background="@drawable/bg_danger_soft"
-                        android:text="🗑️  Supprimer le groupe"
-                        android:textColor="#C0392B"
-                        android:visibility="gone" />
+                        android:text="Supprimer le groupe"
+                        android:textColor="#B42318"
+                        android:visibility="gone"
+            android:drawableStart="@drawable/ic_l_trash" android:drawableTint="@color/red" android:drawablePadding="10dp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
         </LinearLayout>

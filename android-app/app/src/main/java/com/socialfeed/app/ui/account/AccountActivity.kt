@@ -85,8 +85,8 @@ class AccountActivity : AppCompatActivity() {
         // Mis à jour au retour des réglages Android
         val enabled = NotificationManagerCompat.from(this).areNotificationsEnabled()
         binding.tvNotifStatus.text = if (enabled)
-            "✅ Activées. Pour couper un seul groupe : Infos du groupe → « Notifications »."
-        else "❌ Désactivées sur ce téléphone : vous ne serez pas prévenu(e) des nouveaux messages."
+            "Activées. Pour couper un seul groupe : Infos du groupe → « Notifications »."
+        else "Désactivées sur ce téléphone : vous ne serez pas prévenu(e) des nouveaux messages."
     }
 
     override fun onSupportNavigateUp(): Boolean { finish(); return true }
@@ -100,7 +100,7 @@ class AccountActivity : AppCompatActivity() {
     }
 
     private fun renderBlocked(list: List<BlockedUser>) {
-        binding.tvBlockedTitle.text = if (list.isEmpty()) "⛔ Personnes bloquées" else "⛔ Personnes bloquées (${list.size})"
+        binding.tvBlockedTitle.text = if (list.isEmpty()) "Personnes bloquées" else "Personnes bloquées (${list.size})"
         binding.tvBlockedEmpty.visibility = if (list.isEmpty()) View.VISIBLE else View.GONE
         binding.blockedContainer.removeAllViews()
         list.forEach { u ->

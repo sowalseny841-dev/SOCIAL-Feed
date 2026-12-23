@@ -336,6 +336,7 @@ class PostAdapter(
         b.tvContent.text = post.content
         b.tvLikesCount.text = "${post.likesCount} J'aime"
         b.tvCommentsCount.text = "${post.commentsCount} commentaires"
+        b.btnComment.text = if (post.commentsCount > 0) post.commentsCount.toString() else "Commenter"
         b.tvTime.text = post.createdAt?.toDate()?.let {
             android.text.format.DateUtils.getRelativeTimeSpanString(
                 it.time, System.currentTimeMillis(),
@@ -366,7 +367,12 @@ class PostAdapter(
             b.ivPostImage.visibility = View.GONE
         }
 
-        b.btnLike.text = if (post.isLikedByMe) "❤️ J'aime" else "🤍 J'aime"
+        b.btnLike.text = if (post.likesCount > 0) post.likesCount.toString() else "J'aime"
+        (b.btnLike as com.google.android.material.button.MaterialButton).apply {
+            setIconResource(if (post.isLikedByMe) com.socialfeed.app.R.drawable.ic_l_heart_filled else com.socialfeed.app.R.drawable.ic_l_heart)
+            iconTint = android.content.res.ColorStateList.valueOf(if (post.isLikedByMe) 0xFFC4342D.toInt() else 0xFF6A6963.toInt())
+            setTextColor(if (post.isLikedByMe) 0xFFC4342D.toInt() else 0xFF6A6963.toInt())
+        }
         b.btnLike.setOnClickListener { onLike(post) }
         b.btnComment.setOnClickListener { onComment(post) }
         b.btnMore.setOnClickListener { onMore(post, it) }
@@ -427,8 +433,8 @@ class MainActivity : AppCompatActivity() {
     /** Onglets « Pour vous » / « Abonnements ». */
     private fun setupTabs() {
         val tabs = binding.tabsFeed
-        tabs.addTab(tabs.newTab().setText("🌍 Pour vous"))
-        tabs.addTab(tabs.newTab().setText("👥 Abonnements"))
+        tabs.addTab(tabs.newTab().setText("Pour vous"))
+        tabs.addTab(tabs.newTab().setText("Abonnements"))
         if (viewModel.mode == FeedViewModel.MODE_FOLLOWING) tabs.getTabAt(1)?.select()
         tabs.addOnTabSelectedListener(object : com.google.android.material.tabs.TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: com.google.android.material.tabs.TabLayout.Tab) {
@@ -468,7 +474,7 @@ class MainActivity : AppCompatActivity() {
         prefs.edit().putBoolean("notif_asked", true).apply()
         // Explication simple avant la demande Android
         android.app.AlertDialog.Builder(this)
-            .setTitle("🔔 Activer les notifications ?")
+            .setTitle("Activer les notifications ?")
             .setMessage("Soyez prévenu(e) des messages de vos groupes, des « J'aime », " +
                     "des commentaires et de vos nouveaux abonnés. Réglable à tout moment.")
             .setPositiveButton("Activer") { _, _ ->
@@ -600,7 +606,7 @@ class MainActivity : AppCompatActivity() {
         }
         val photoBtn = com.google.android.material.button.MaterialButton(
             this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
-        ).apply { text = "📷 Ajouter une photo" }
+        ).apply { text = "Ajouter une photo" }
         photoBtn.setOnClickListener {
             onPostPhoto = { uri ->
                 photoBtn.isEnabled = false
@@ -611,10 +617,10 @@ class MainActivity : AppCompatActivity() {
                         photo = bytes
                         Glide.with(this@MainActivity).load(bytes).into(preview)
                         preview.visibility = View.VISIBLE
-                        photoBtn.text = "📷 Changer de photo"
+                        photoBtn.text = "Changer de photo"
                     } catch (e: Exception) {
                         Toast.makeText(this@MainActivity, "Impossible d'ouvrir cette photo", Toast.LENGTH_SHORT).show()
-                        photoBtn.text = "📷 Ajouter une photo"
+                        photoBtn.text = "Ajouter une photo"
                     }
                     photoBtn.isEnabled = true
                 }
@@ -639,10 +645,10 @@ class MainActivity : AppCompatActivity() {
                         runOnUiThread {
                             if (success) {
                                 Track.event(this, "post_created", "photo" to (image != null).toString())
-                                Toast.makeText(this, "✅ Publié !", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this, "Publié !", Toast.LENGTH_SHORT).show()
                             }
                             else
-                                Toast.makeText(this, "❌ Erreur de connexion", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this, "Erreur de connexion", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
