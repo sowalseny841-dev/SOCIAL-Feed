@@ -1,5 +1,6 @@
 rules_version = '2';
 // Règles Firebase Storage — SocialFeed (application Android ET site web)
+//  avatars/{uid}/{fichier}        photos de profil : lisibles par les membres connectés
 //  posts/{uid}/{fichier}          photos des publications : lisibles par les membres connectés
 //  groups/{gid}/{uid}/{fichier}   photos et messages vocaux d'un groupe : membres du groupe seulement
 // Les fichiers ne sont jamais modifiés ; ils sont supprimés par leur auteur ou par les
@@ -13,6 +14,13 @@ service firebase.storage {
     }
     function isImage() { return request.resource.contentType.matches('image/(jpeg|png|webp)'); }
     function isAudio() { return request.resource.contentType.matches('audio/(mp4|m4a|x-m4a|aac|mpeg|ogg|webm)'); }
+
+    match /avatars/{uid}/{file} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.size < 5 * 1024 * 1024 && isImage();
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
 
     match /posts/{uid}/{file} {
       allow read: if signedIn();

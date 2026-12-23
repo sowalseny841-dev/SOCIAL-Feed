@@ -9,7 +9,11 @@ import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import com.bumptech.glide.Glide
+import com.socialfeed.app.groups.Media
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
@@ -73,6 +77,11 @@ class ProfileActivity : AppCompatActivity() {
         binding.swipeRefresh.setOnRefreshListener { load(); vm.loadPosts() }
 
         val own = userId == Social.uid
+        if (own) {
+            header.tvEditPhoto.visibility = View.VISIBLE
+            header.avatarBox.contentDescription = "Changer ma photo de profil"
+            header.avatarBox.setOnClickListener { photoMenu() }
+        }
         header.btnAccount.visibility = if (own) View.VISIBLE else View.GONE
         header.btnAccount.setOnClickListener { startActivity(Intent(this, AccountActivity::class.java)) }
         header.btnFollow.setOnClickListener { toggleFollow() }
@@ -112,6 +121,7 @@ class ProfileActivity : AppCompatActivity() {
             header.tvBio.visibility = if (p.bio.isBlank()) View.GONE else View.VISIBLE
             header.tvInitials.text = GroupUi.initials(p.shownName)
             header.tvInitials.background = GroupUi.circle(GroupUi.colorFor(p.uid))
+            showAvatar(p.avatarUrl)
 
             val counts = Social.counts(userId)
             followers = counts.followers
@@ -124,6 +134,62 @@ class ProfileActivity : AppCompatActivity() {
                 renderFollow()
                 header.btnFollow.visibility = View.VISIBLE
             }
+        }
+    }
+
+    private fun showAvatar(url: String) {
+        if (url.isEmpty()) {
+            header.ivAvatar.visibility = View.GONE
+            Glide.with(this).clear(header.ivAvatar)
+            return
+        }
+        header.ivAvatar.visibility = View.VISIBLE
+        Glide.with(this).load(url).circleCrop().into(header.ivAvatar)
+    }
+
+    // ── Photo de profil (son propre profil) ──────────────────────────────────
+    private val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) uploadPhoto(uri)
+    }
+
+    private fun photoMenu() {
+        val hasPhoto = person?.avatarUrl?.isNotEmpty() == true
+        val choices = if (hasPhoto) arrayOf("📷  Changer de photo", "🗑  Retirer la photo") else arrayOf("📷  Choisir une photo")
+        AlertDialog.Builder(this)
+            .setTitle("Photo de profil")
+            .setItems(choices) { _, i ->
+                if (i == 0) pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                else removePhoto()
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
+    private fun uploadPhoto(uri: android.net.Uri) {
+        header.pbAvatar.visibility = View.VISIBLE
+        header.avatarBox.isEnabled = false
+        lifecycleScope.launch {
+            runCatching {
+                val jpeg = Media.compressAvatar(this@ProfileActivity, uri)
+                Social.setAvatar(jpeg)
+            }.onSuccess { url ->
+                person = person?.copy(avatarUrl = url)
+                showAvatar(url)
+                Track.event(this@ProfileActivity, "avatar_set")
+                GroupUi.toast(this@ProfileActivity, "✅ Photo de profil mise à jour")
+            }.onFailure {
+                GroupUi.toast(this@ProfileActivity, "La photo n'a pas pu être envoyée. Vérifiez votre connexion.")
+            }
+            header.pbAvatar.visibility = View.GONE
+            header.avatarBox.isEnabled = true
+        }
+    }
+
+    private fun removePhoto() {
+        lifecycleScope.launch {
+            runCatching { Social.removeAvatar() }
+                .onSuccess { person = person?.copy(avatarUrl = ""); showAvatar("") }
+                .onFailure { GroupUi.toast(this@ProfileActivity, GroupUi.errorText(it)) }
         }
     }
 

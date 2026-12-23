@@ -38,6 +38,16 @@ object Media {
         out.toByteArray()
     }
 
+    /** Photo de profil : recadrée au centre en carré de 512 px, JPEG. */
+    suspend fun compressAvatar(ctx: Context, uri: Uri): ByteArray = withContext(Dispatchers.IO) {
+        val bmp: Bitmap = Glide.with(ctx.applicationContext).asBitmap().load(uri)
+            .diskCacheStrategy(DiskCacheStrategy.NONE).skipMemoryCache(true)
+            .centerCrop().submit(512, 512).get()
+        val out = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        out.toByteArray()
+    }
+
     /** Envoie un fichier et renvoie son adresse de téléchargement. */
     suspend fun upload(path: String, bytes: ByteArray, contentType: String): String {
         val ref = FirebaseStorage.getInstance().reference.child(path)

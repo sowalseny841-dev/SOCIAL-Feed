@@ -20,7 +20,7 @@ const { getMessaging } = require('firebase-admin/messaging');
 const { getStorage } = require('firebase-admin/storage');
 const {
   sendGroupNotification, deleteUserData, cleanupDeletedPost, cleanupMessageMedia, cleanupDeletedGroup,
-  sendActivityNotification,
+  sendActivityNotification, syncAvatar,
 } = require('./src/logic');
 
 const REGION = 'europe-west1';
@@ -73,6 +73,15 @@ exports.cleanupMessageMedia = onDocumentUpdated('groups/{groupId}/messages/{mess
   const before = event.data && event.data.before.data();
   const after = event.data && event.data.after.data();
   await cleanupMessageMedia(getStorage().bucket(), before, after);
+});
+
+/** Photo de profil changée → mise à jour des publications et commentaires, ancienne photo effacée. */
+exports.syncAvatar = onDocumentUpdated('users/{userId}', async (event) => {
+  const before = event.data && event.data.before.data();
+  const after = event.data && event.data.after.data();
+  if (!after || (before && before.avatarUrl === after.avatarUrl)) return;
+  const r = await syncAvatar(getFirestore(), getStorage().bucket(), event.params.userId, before, after);
+  logger.info('photo de profil propagée', { uid: event.params.userId, ...r });
 });
 
 /** Groupe supprimé → tous ses fichiers (photos, vocaux) sont effacés. */

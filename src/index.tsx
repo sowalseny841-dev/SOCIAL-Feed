@@ -738,8 +738,32 @@ app.get('/settings', async (c) => {
   const db = c.get('db')
   const [profile, admin] = await Promise.all([db.get(`users/${user.uid}`).catch(() => null), isAdmin(db, user.uid)])
   const notifyActivity = profile?.data.notifyActivity !== false
+  const avatarErr = c.req.query('photo') === 'err'
   const html = `
   <div class="container" style="max-width:520px">
+    <div class="card" id="photo">
+      <h2 style="margin-bottom:14px">📷 Photo de profil</h2>
+      ${avatarErr ? '<div class="error">Cette photo n\'a pas pu être envoyée (JPEG, PNG ou WebP, 5 Mo maximum).</div>' : ''}
+      <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+        <div id="avatar-preview">${avatar(user.avatarUrl, user.displayName, 96)}</div>
+        <div style="display:flex;flex-direction:column;gap:8px;flex:1;min-width:180px">
+          <form method="POST" action="/api/settings/avatar" enctype="multipart/form-data" id="avatar-form">
+            <label class="btn-primary" style="display:block;text-align:center;cursor:pointer;padding:10px 16px;border-radius:8px">
+              <span id="avatar-label">${user.avatarUrl ? 'Changer de photo' : 'Choisir une photo'}</span>
+              <input type="file" name="photo" id="avatar-input" accept="image/jpeg,image/png,image/webp" hidden>
+            </label>
+          </form>
+          ${user.avatarUrl ? `<form method="POST" action="/api/settings/avatar" onsubmit="return confirm('Retirer votre photo de profil ?')">
+            <input type="hidden" name="action" value="remove">
+            <button type="submit" style="width:100%;background:#f0f2f5;color:#050505">Retirer la photo</button>
+          </form>` : ''}
+        </div>
+      </div>
+      <p style="font-size:13px;color:#65676B;margin-top:10px">Visible sur votre profil, vos publications et vos commentaires, sur le site et dans l'appli.</p>
+    </div>
+    <script src="/static/media.js"></script>
+    <script>SFMedia.avatarForm(document.getElementById('avatar-form'))</script>
+
     <div class="card">
       <h2 style="margin-bottom:20px">✏️ Modifier mon profil</h2>
       ${err ? `<div class="error">${esc(err)}</div>` : ''}
@@ -752,10 +776,6 @@ app.get('/settings', async (c) => {
         <div style="margin-bottom:12px">
           <label style="display:block;font-weight:600;margin-bottom:6px">Bio</label>
           <textarea name="bio" rows="3" maxlength="300" style="resize:none">${esc(user.bio)}</textarea>
-        </div>
-        <div style="margin-bottom:20px">
-          <label style="display:block;font-weight:600;margin-bottom:6px">URL avatar (image)</label>
-          <input name="avatar_url" type="url" value="${esc(user.avatarUrl)}" placeholder="https://...">
         </div>
         <label style="display:flex;gap:10px;align-items:flex-start;margin-bottom:20px;cursor:pointer">
           <input type="checkbox" name="notify_activity" value="1" ${notifyActivity ? 'checked' : ''} style="width:20px;height:20px;flex-shrink:0;margin-top:2px">
@@ -790,14 +810,41 @@ app.post('/api/settings', async (c) => {
   const body = await c.req.parseBody()
   const displayName = (body.display_name as string || '').trim()
   const bio = (body.bio as string || '').trim()
-  const avatarUrl = (body.avatar_url as string || '').trim()
 
   if (!displayName) return c.redirect('/settings?error=Le nom ne peut pas être vide')
   if (displayName.length > 60 || bio.length > 300) return c.redirect('/settings?error=Nom (60) ou bio (300) trop long')
-  if (avatarUrl && (!isHttpUrl(avatarUrl) || avatarUrl.length > 500)) return c.redirect('/settings?error=URL d\'avatar invalide (http/https)')
 
-  await db.commit([db.update(`users/${user.uid}`, { displayName, bio, avatarUrl, notifyActivity: body.notify_activity === '1' })])
+  await db.commit([db.update(`users/${user.uid}`, { displayName, bio, notifyActivity: body.notify_activity === '1' })])
   return c.redirect('/settings?ok=1')
+})
+
+// Photo de profil : avatars/{uid}/{horodatage}.jpg dans Storage (même emplacement que l'appli).
+// La fonction serveur syncAvatar la recopie sur les publications et efface l'ancienne.
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024
+app.post('/api/settings/avatar', async (c) => {
+  const user = c.get('user')!, db = c.get('db')
+  const body = await c.req.parseBody()
+  const json = (c.req.header('accept') || '').includes('application/json')
+  const fail = () => json ? c.json({ ok: false }, 400) : c.redirect('/settings?photo=err#photo')
+  if (body.action === 'remove') {
+    await db.commit([db.update(`users/${user.uid}`, { avatarUrl: '', avatarPath: '' })])
+    return json ? c.json({ ok: true, url: '' }) : c.redirect('/settings#photo')
+  }
+  const file = body.photo
+  if (!(file instanceof File) || !file.size) return fail()
+  const type = baseType(file.type), ext = MEDIA_TYPES[type]
+  if (!ext || !type.startsWith('image/') || file.size > MAX_AVATAR_BYTES) return fail()
+  const path = `avatars/${user.uid}/${Date.now()}.${ext}`
+  const storage = new Storage(c.env, c.get('idToken'))
+  let url: string
+  try { url = await storage.upload(path, await file.arrayBuffer(), type) } catch { return fail() }
+  try {
+    await db.commit([db.update(`users/${user.uid}`, { avatarUrl: url, avatarPath: path })])
+  } catch (e) {
+    await storage.remove(path)
+    throw e
+  }
+  return json ? c.json({ ok: true, url }) : c.redirect('/settings#photo')
 })
 
 app.post('/api/account/delete', async (c) => {

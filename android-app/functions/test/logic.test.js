@@ -8,7 +8,7 @@ const { getStorage } = require('firebase-admin/storage');
 const {
   buildGroupNotification, sendGroupNotification, deleteUserData, cleanupDeletedPost,
   buildActivityNotification, sendActivityNotification,
-  cleanupMessageMedia, cleanupDeletedGroup, previewText,
+  cleanupMessageMedia, cleanupDeletedGroup, syncAvatar, previewText,
 } = require('../src/logic');
 
 initializeApp({ projectId: 'socialfeed-functions-test', storageBucket: 'socialfeed-functions-test.appspot.com' });
@@ -240,6 +240,33 @@ test('suppression de compte : abonnements retirés chez les autres', async () =>
   assert.equal((await db.doc('users/bob/followers/alice').get()).exists, false);
   assert.equal((await db.doc('users/bob/following/alice').get()).exists, false);
   assert.equal((await db.doc('users/bob/following/charlie').get()).exists, true);
+});
+
+test('photo de profil : recopiée sur publications et commentaires, ancienne effacée', async () => {
+  await seed();
+  await db.doc('posts/pa').set({ userId: 'alice', content: 'a', userAvatarUrl: 'old' });
+  await db.doc('posts/pb').set({ userId: 'bob', content: 'b', userAvatarUrl: 'bob-url' });
+  await db.doc('posts/pb/comments/c1').set({ userId: 'alice', content: 'top', userAvatarUrl: 'old' });
+  await put('avatars/alice/1.jpg');
+  await put('avatars/alice/2.jpg');
+  const r = await syncAvatar(db, bucket, 'alice',
+    { avatarUrl: 'old', avatarPath: 'avatars/alice/1.jpg' },
+    { avatarUrl: 'new', avatarPath: 'avatars/alice/2.jpg' });
+  assert.deepEqual(r, { posts: 1, comments: 1 });
+  assert.equal((await db.doc('posts/pa').get()).get('userAvatarUrl'), 'new');
+  assert.equal((await db.doc('posts/pb/comments/c1').get()).get('userAvatarUrl'), 'new');
+  assert.equal((await db.doc('posts/pb').get()).get('userAvatarUrl'), 'bob-url');
+  assert.equal(await fileExists('avatars/alice/1.jpg'), false);
+  assert.equal(await fileExists('avatars/alice/2.jpg'), true);
+  // photo retirée
+  await syncAvatar(db, bucket, 'alice', { avatarUrl: 'new', avatarPath: 'avatars/alice/2.jpg' }, { avatarUrl: '', avatarPath: '' });
+  assert.equal((await db.doc('posts/pa').get()).get('userAvatarUrl'), '');
+  assert.equal(await fileExists('avatars/alice/2.jpg'), false);
+  // rien ne change si la photo est la même ; un chemin étranger n'est jamais effacé
+  await put('avatars/bob/x.jpg');
+  assert.deepEqual(await syncAvatar(db, bucket, 'alice', { avatarUrl: 'a' }, { avatarUrl: 'a' }), { posts: 0, comments: 0 });
+  await syncAvatar(db, bucket, 'alice', { avatarUrl: 'a', avatarPath: 'avatars/bob/x.jpg' }, { avatarUrl: 'b' });
+  assert.equal(await fileExists('avatars/bob/x.jpg'), true);
 });
 
 test.after(() => FieldValue && reset());

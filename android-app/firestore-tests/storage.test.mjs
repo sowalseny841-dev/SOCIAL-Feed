@@ -57,6 +57,13 @@ await ok('bob supprime son fichier', st('bob').ref('groups/g1/bob/old.jpg').dele
 await ok('publication : photo dans son dossier', put(st('bob'), 'posts/bob/p1.jpg', 'image/jpeg'));
 await ko('publication : pas dans le dossier d\'alice', put(st('bob'), 'posts/alice/p2.jpg', 'image/jpeg'));
 await ko('publication : pas de son', put(st('bob'), 'posts/bob/p3.m4a', 'audio/mp4'));
+await ok('photo de profil : dans son dossier', put(st('bob'), 'avatars/bob/1.jpg', 'image/jpeg'));
+await ko('photo de profil : pas dans le dossier d\'alice', put(st('bob'), 'avatars/alice/1.jpg', 'image/jpeg'));
+await ko('photo de profil : 5 Mo maximum', put(st('bob'), 'avatars/bob/2.jpg', 'image/jpeg', 5 * 1024 * 1024 + 1));
+await ko('photo de profil : image seulement', put(st('bob'), 'avatars/bob/3.m4a', 'audio/mp4'));
+await ok('photo de profil : visible par un membre connecté', st('charlie').ref('avatars/bob/1.jpg').getMetadata());
+await ko('photo de profil : alice ne supprime pas celle de bob', st('alice').ref('avatars/bob/1.jpg').delete());
+await ok('photo de profil : bob supprime la sienne', st('bob').ref('avatars/bob/1.jpg').delete());
 await ok('publication : visible par un membre connecté', st('charlie').ref('posts/alice/p.jpg').getMetadata());
 await ko('publication : invisible sans compte', st(null).ref('posts/alice/p.jpg').getMetadata());
 

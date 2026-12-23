@@ -37,6 +37,10 @@ sur le téléphone et sur le site.
   et listes d'abonnés, écran Notifications (J'aime, commentaires, nouveaux abonnés) avec pastille 🔔,
   notifications push d'activité désactivables (Mon compte / Paramètres) — `src/social.ts`,
   `android-app/.../social/`, fonctions `notifyLike`, `notifyComment`, `notifyFollow`
+- **Photo de profil (web + Android)** : choisie depuis le téléphone ou l'ordinateur, recadrée en carré
+  (512 px) avant l'envoi, affichée sur le profil, les publications et les commentaires (y compris les
+  anciens, grâce à la fonction `syncAvatar`), retirable à tout moment — Android : toucher sa photo sur
+  son profil ; site : Paramètres
 - **Tableau de bord administrateur (web, `/admin`)** : membres actifs par jour (DAU / WAU / MAU),
   fidélité DAU/MAU, rétention par semaine d'inscription (J1, semaines 1, 2 et 4), inscriptions,
   publications, traitement des signalements. Le contenu des groupes n'y est jamais visible
@@ -124,7 +128,6 @@ Le projet utilise GitHub Actions pour builder automatiquement l'APK et l'AAB à 
 
 ## 🚀 Prochaines étapes
 
-- [ ] Photo de profil (envoi depuis le téléphone)
 - [ ] Messagerie privée
 - [ ] Reels / vidéos courtes
 - [ ] Système de monétisation

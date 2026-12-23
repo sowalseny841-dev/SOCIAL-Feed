@@ -19,6 +19,47 @@
     return new File([blob], 'photo.jpg', { type: 'image/jpeg' })
   }
 
+  /** Photo de profil : recadrée au centre en carré de 512 px (JPEG), envoyée dès qu'elle est choisie. */
+  async function squareImage(file, size = 512) {
+    if (!file || !/^image\//.test(file.type)) return file
+    let bmp
+    try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }) } catch (e) { return file }
+    const side = Math.min(bmp.width, bmp.height)
+    const out = Math.min(size, side)
+    const canvas = document.createElement('canvas')
+    canvas.width = out; canvas.height = out
+    canvas.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, out, out)
+    bmp.close && bmp.close()
+    const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.85))
+    return blob ? new File([blob], 'avatar.jpg', { type: 'image/jpeg' }) : file
+  }
+
+  function avatarForm(form) {
+    if (!form) return
+    const input = form.querySelector('input[type=file]')
+    const label = document.getElementById('avatar-label')
+    const preview = document.getElementById('avatar-preview')
+    input.addEventListener('change', async () => {
+      const file = input.files && input.files[0]
+      if (!file) return
+      label.textContent = 'Envoi…'
+      input.disabled = true
+      try {
+        const photo = await squareImage(file)
+        const fd = new FormData(); fd.append('photo', photo)
+        const res = await fetch(form.action, { method: 'POST', body: fd, headers: { accept: 'application/json' } })
+        const d = await res.json().catch(() => ({}))
+        if (!res.ok || !d.ok) throw new Error()
+        const url = URL.createObjectURL(photo)
+        preview.innerHTML = '<img alt="Votre photo de profil" style="width:96px;height:96px;border-radius:50%;object-fit:cover">'
+        preview.firstChild.src = url
+        location.reload()
+      } catch (e) {
+        location.href = '/settings?photo=err#photo'
+      }
+    })
+  }
+
   /** Enregistreur vocal : formats lisibles par l'appli Android et les navigateurs. */
   function pickAudioType() {
     if (typeof MediaRecorder === 'undefined') return null
@@ -93,5 +134,5 @@
     })
   }
 
-  window.SFMedia = { resizeImage, startRecording, fmtDuration, postForm }
+  window.SFMedia = { resizeImage, squareImage, avatarForm, startRecording, fmtDuration, postForm }
 })()

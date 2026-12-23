@@ -4,6 +4,7 @@
 |---|---|---|
 | `notifyGroupMessage` | nouveau message dans `groups/{id}/messages` | Notification aux autres membres, sauf ceux qui ont coupé le groupe ou bloqué l'expéditeur. Supprime les appareils dont le token n'est plus valide. |
 | `notifyLike`, `notifyComment`, `notifyFollow` | J'aime, commentaire, nouvel abonné | Notification « Activité » à l'auteur de la publication (ou à la personne suivie), sauf à soi-même, si elle a coupé ces notifications (`users/{uid}.notifyActivity == false`) ou bloqué l'auteur. |
+| `syncAvatar` | photo de profil changée ou retirée (`users/{uid}.avatarUrl`) | Recopie la nouvelle photo sur les publications et commentaires du membre et efface l'ancienne de Storage. |
 | `cleanupDeletedUser` | compte supprimé dans Firebase Authentication | Supprime profil, publications (et leurs photos), commentaires, « J'aime », appareils, abonnements (y compris chez les autres membres) ; quitte les groupes (un admin est toujours conservé) ; efface le contenu des messages envoyés, photos et vocaux compris. |
 | `cleanupDeletedPost` | publication supprimée | Supprime ses commentaires, ses « J'aime » et sa photo. |
 | `cleanupMessageMedia` | message « supprimé pour tout le monde » | Supprime la photo ou le message vocal du stockage. |

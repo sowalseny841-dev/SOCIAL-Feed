@@ -79,6 +79,31 @@ async function cleanupMessageMedia(bucket, before, after) {
   return true;
 }
 
+/**
+ * Photo de profil changée (ou retirée) : elle est recopiée sur les publications et les
+ * commentaires du membre (affichés sans relire son profil), et l'ancienne photo est effacée.
+ */
+async function syncAvatar(db, bucket, uid, before, after) {
+  const oldUrl = (before && before.avatarUrl) || '';
+  const newUrl = (after && after.avatarUrl) || '';
+  if (!after || oldUrl === newUrl) return { posts: 0, comments: 0 };
+  const [posts, comments] = await Promise.all([
+    db.collection('posts').where('userId', '==', uid).get(),
+    db.collectionGroup('comments').where('userId', '==', uid).get(),
+  ]);
+  const refs = [...posts.docs, ...comments.docs].map((d) => d.ref);
+  for (let i = 0; i < refs.length; i += 400) {
+    const batch = db.batch();
+    refs.slice(i, i + 400).forEach((r) => batch.update(r, { userAvatarUrl: newUrl }));
+    await batch.commit();
+  }
+  const oldPath = (before && before.avatarPath) || '';
+  if (oldPath && oldPath !== after.avatarPath && oldPath.startsWith(`avatars/${uid}/`)) {
+    await deleteFile(bucket, oldPath);
+  }
+  return { posts: posts.size, comments: comments.size };
+}
+
 /** Groupe supprimé : tous ses fichiers partent avec lui. */
 async function cleanupDeletedGroup(bucket, groupId) {
   if (!bucket) return;
@@ -252,6 +277,7 @@ async function deleteUserData(db, uid, bucket = null) {
 
   // 6. Profil, appareils et liste de blocage
   if (bucket) await bucket.deleteFiles({ prefix: `posts/${uid}/` }).catch(() => {});
+  if (bucket) await bucket.deleteFiles({ prefix: `avatars/${uid}/` }).catch(() => {});
   await db.recursiveDelete(db.doc(`users/${uid}`));
   return report;
 }
@@ -267,5 +293,5 @@ async function cleanupDeletedPost(db, postId, data = null, bucket = null) {
 module.exports = {
   buildGroupNotification, sendGroupNotification, deleteUserData, cleanupDeletedPost,
   buildActivityNotification, sendActivityNotification,
-  cleanupMessageMedia, cleanupDeletedGroup, previewText,
+  cleanupMessageMedia, cleanupDeletedGroup, previewText, syncAvatar,
 };

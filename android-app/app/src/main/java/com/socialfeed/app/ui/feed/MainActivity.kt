@@ -409,6 +409,19 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         lifecycleScope.launch { Social.recordActive() }
         refreshNotifBadge()
+        showMyAvatar()
+    }
+
+    /** Ma photo à côté de « Quoi de neuf ? » (toucher : ouvrir mon profil). */
+    private fun showMyAvatar() {
+        binding.ivCurrentUserAvatar.setOnClickListener { ProfileActivity.open(this, viewModel.currentUserId) }
+        binding.ivCurrentUserAvatar.contentDescription = "Mon profil"
+        lifecycleScope.launch {
+            val url = runCatching { Social.profile(viewModel.currentUserId)?.avatarUrl }.getOrNull().orEmpty()
+            if (url.isNotEmpty()) Glide.with(this@MainActivity).load(url).circleCrop()
+                .placeholder(com.socialfeed.app.R.drawable.ic_default_avatar).into(binding.ivCurrentUserAvatar)
+            else binding.ivCurrentUserAvatar.setImageResource(com.socialfeed.app.R.drawable.ic_default_avatar)
+        }
     }
 
     /** Onglets « Pour vous » / « Abonnements ». */

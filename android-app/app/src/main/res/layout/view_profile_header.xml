@@ -8,15 +8,52 @@
     android:padding="20dp"
     android:layout_marginBottom="8dp">
 
-    <TextView
-        android:id="@+id/tvInitials"
-        android:layout_width="88dp"
-        android:layout_height="88dp"
-        android:gravity="center"
-        android:textColor="@color/white"
-        android:textSize="32sp"
-        android:textStyle="bold"
-        android:importantForAccessibility="no" />
+    <FrameLayout
+        android:id="@+id/avatarBox"
+        android:layout_width="96dp"
+        android:layout_height="96dp">
+
+        <TextView
+            android:id="@+id/tvInitials"
+            android:layout_width="88dp"
+            android:layout_height="88dp"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:textColor="@color/white"
+            android:textSize="32sp"
+            android:textStyle="bold"
+            android:importantForAccessibility="no" />
+
+        <ImageView
+            android:id="@+id/ivAvatar"
+            android:layout_width="88dp"
+            android:layout_height="88dp"
+            android:layout_gravity="center"
+            android:scaleType="centerCrop"
+            android:visibility="gone"
+            android:importantForAccessibility="no" />
+
+        <ProgressBar
+            android:id="@+id/pbAvatar"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_gravity="center"
+            android:visibility="gone" />
+
+        <!-- Pastille « appareil photo » : seulement sur son propre profil -->
+        <TextView
+            android:id="@+id/tvEditPhoto"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_gravity="bottom|end"
+            android:background="@drawable/bg_emoji_circle"
+            android:backgroundTint="@color/primary"
+            android:gravity="center"
+            android:text="📷"
+            android:textSize="15sp"
+            android:visibility="gone"
+            android:importantForAccessibility="no" />
+    </FrameLayout>
 
     <TextView
         android:id="@+id/tvName"

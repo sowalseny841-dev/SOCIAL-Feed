@@ -69,6 +69,26 @@ object Social {
         Counts(posts.await(), followers.await(), following.await())
     }
 
+    // ── Photo de profil : avatars/{uid}/{horodatage}.jpg (même emplacement que le site) ──
+    // La fonction serveur syncAvatar la recopie sur les publications et efface l'ancienne.
+    suspend fun setAvatar(jpeg: ByteArray): String {
+        val me = uid
+        require(me.isNotEmpty())
+        val path = "avatars/$me/${System.currentTimeMillis()}.jpg"
+        val url = com.socialfeed.app.groups.Media.upload(path, jpeg, "image/jpeg")
+        try {
+            user(me).update(mapOf("avatarUrl" to url, "avatarPath" to path)).await()
+        } catch (e: Exception) {
+            com.socialfeed.app.groups.Media.delete(path)
+            throw e
+        }
+        return url
+    }
+
+    suspend fun removeAvatar() {
+        user(uid).update(mapOf("avatarUrl" to "", "avatarPath" to "")).await()
+    }
+
     // ── Abonnements ──────────────────────────────────────────────────────────
     suspend fun isFollowing(other: String): Boolean =
         uid.isNotEmpty() && user(uid).collection("following").document(other).get().await().exists()
