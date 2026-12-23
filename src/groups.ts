@@ -8,6 +8,7 @@
 //   groups/{id}/messages/{id}  messages (texte ou système)
 //   invites/{code}             code d'invitation -> groupe (lisible seulement si on connaît le code)
 
+import { icon } from './ui'
 import type { Hono } from 'hono'
 import { Firestore, FieldValue, FirebaseError, Storage, MEDIA_TYPES, MAX_IMAGE_BYTES, MAX_AUDIO_BYTES, baseType, type Doc, type Write } from './firebase'
 
@@ -205,49 +206,52 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
       const lm = g.lastMessage
       const unread = Number(g.unread[user.uid] || 0)
       const who = !lm || lm.system ? '' : (lm.senderId === user.uid ? 'Vous : ' : (lm.senderName ? lm.senderName.split(' ')[0] + ' : ' : ''))
-      const preview = !lm ? 'Aucun message — dites bonjour 👋' : (g.direct && who !== 'Vous : ' ? '' : who) + (lm.text || 'Message supprimé')
+      const preview = !lm ? 'Pas encore de message' : (g.direct && who !== 'Vous : ' ? '' : who) + (lm.text || 'Message supprimé')
       const muted = g.mutedBy.includes(user.uid)
       const title = titleOf(g, user.uid)
       return `
       <a href="/groups/${g.id}" class="g-row" data-name="${esc(title.toLowerCase())}">
         ${g.direct ? `<div class="g-emoji g-dm">${avatar(null, title, 48)}</div>` : `<div class="g-emoji">${esc(g.emoji)}</div>`}
         <div class="g-main">
-          <div class="g-top"><span class="g-name">${esc(title)}${muted ? ' 🔕' : ''}</span><span class="g-time ${unread ? 'g-time-new' : ''}">${lm?.at ? ago(lm.at) : ''}</span></div>
+          <div class="g-top"><span class="g-name">${esc(title)}${muted ? ` <span class="g-muted" title="Notifications coupées">${icon('bell-off', 14)}</span>` : ''}</span><span class="g-time ${unread ? 'g-time-new' : ''}">${lm?.at ? ago(lm.at) : ''}</span></div>
           <div class="g-bottom"><span class="g-preview">${esc(preview.length > 70 ? preview.slice(0, 70) + '…' : preview)}</span>${unread ? `<span class="g-badge">${unread > 99 ? '99+' : unread}</span>` : ''}</div>
         </div>
       </a>`
     }).join('')
 
     const joinForm = `
-      <form method="POST" action="/api/groups/join" class="card" style="display:flex;gap:8px;align-items:center;padding:12px" data-nospin>
-        <span style="font-size:22px">🔑</span>
-        <input name="code" required placeholder="Code : ABCD-2345" autocomplete="off" class="code-input" style="flex:1;min-width:0;border-radius:20px" aria-label="Code d'invitation">
-        <button type="submit" class="btn-secondary" style="border-radius:20px">Rejoindre</button>
+      <form method="POST" action="/api/groups/join" class="join-form" data-nospin>
+        <label for="join-code">${icon('key', 17)} Rejoindre un groupe avec un code</label>
+        <div style="display:flex;gap:8px">
+          <input id="join-code" name="code" required placeholder="ABCD-2345" autocomplete="off" class="code-input" style="flex:1;min-width:0">
+          <button type="submit" class="btn-secondary">Rejoindre</button>
+        </div>
       </form>`
 
     const empty = `
-      <div class="card" style="text-align:center;padding:40px 20px">
-        <div style="font-size:56px">💬</div>
-        <h3 style="margin:12px 0 6px">Aucune discussion pour l'instant</h3>
-        <p style="color:#65676B;font-size:14px;margin-bottom:16px">Créez un groupe pour votre famille, vos amis ou votre équipe.<br>Invitez-les avec un code ou un lien, sans numéro de téléphone.</p>
-        <a href="/groups/new" class="g-cta">＋ Créer mon premier groupe</a>
-        <p style="margin-top:14px"><a href="/messages/new">✉️ Ou écrire à quelqu'un en privé</a></p>
+      <div class="card empty">
+        ${icon('chat', 36)}
+        <h3 style="margin:4px 0 6px;color:var(--ink)">Aucune discussion</h3>
+        <p style="font-size:14px;margin-bottom:18px">Écrivez à quelqu'un, ou créez un groupe pour la famille, les amis ou l'équipe. On invite avec un code ou un lien, sans numéro de téléphone.</p>
+        <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+          <a href="/messages/new" class="g-cta g-cta-soft">${icon('compose', 17)} Nouveau message</a>
+          <a href="/groups/new" class="g-cta">${icon('plus', 17)} Créer un groupe</a>
+        </div>
       </div>`
 
     const html = `
     ${GROUP_CSS}
     <div class="container">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-        <h2>💬 Discussions</h2>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
-          <a href="/messages/new" class="g-cta g-cta-soft">✉️ Message</a>
-          <a href="/groups/new" class="g-cta">＋ Groupe</a>
+      <div class="page-head">
+        <h1>Discussions</h1>
+        <div style="display:flex;gap:6px">
+          <a href="/messages/new" class="g-cta g-cta-soft" title="Nouveau message privé">${icon('compose', 17)}<span>Message</span></a>
+          <a href="/groups/new" class="g-cta" title="Créer un groupe">${icon('plus', 17)}<span>Groupe</span></a>
         </div>
       </div>
       ${err ? `<div class="error">${esc(err)}</div>` : ''}
-      ${joinForm}
       ${groups.length ? `
-      <input id="g-search" type="search" placeholder="🔍 Rechercher une discussion" style="margin-bottom:12px;border-radius:20px;background:#fff">
+      <div class="search-box">${icon('search', 18)}<input id="g-search" type="search" placeholder="Rechercher" aria-label="Rechercher une discussion"></div>
       <div class="card" style="padding:4px 0" id="g-list">${items}</div>
       <script>
         document.getElementById('g-search').addEventListener('input',function(e){
@@ -255,6 +259,7 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
           document.querySelectorAll('#g-list .g-row').forEach(function(r){r.style.display=r.dataset.name.indexOf(q)>=0?'':'none'});
         });
       </script>` : empty}
+      ${joinForm}
     </div>`
     return c.html(layout('Discussions', html, user))
   })
@@ -266,11 +271,11 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     const html = `
     ${GROUP_CSS}
     <div class="container" style="max-width:560px">
-      <a href="/groups" style="display:inline-block;margin-bottom:8px">← Discussions</a>
+      <a href="/groups" class="btn-ghost" style="margin:0 0 8px -8px">${icon('back', 18)} Discussions</a>
       <div class="card" style="padding:20px">
-        <h2 style="margin-bottom:6px">✉️ Nouveau message privé</h2>
-        <p style="color:#65676B;font-size:14px;margin-bottom:12px">Seule la personne choisie lira vos messages. Vous pourrez aussi l'appeler.</p>
-        <input id="dm-q" type="search" placeholder="Rechercher un @nom d'utilisateur" autocomplete="off" autofocus aria-label="Nom d'utilisateur">
+        <h2 style="margin-bottom:6px">Nouveau message</h2>
+        <p class="muted" style="font-size:14px;margin-bottom:12px">Conversation privée : seule cette personne lira vos messages. Vous pourrez aussi l'appeler.</p>
+        <input id="dm-q" type="search" placeholder="Nom d'utilisateur, ex. moussa" autocomplete="off" autocapitalize="none" autofocus aria-label="Nom d'utilisateur">
         <div id="dm-results" class="member-results" style="margin-top:8px"></div>
       </div>
     </div>
@@ -288,7 +293,8 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
             d.users.forEach(function(u){
               var f=document.createElement('form'); f.method='POST'; f.action='/api/dm/'+encodeURIComponent(u.id);
               var b=document.createElement('button'); b.type='submit'; b.className='member-result';
-              b.textContent=u.display_name+'  @'+u.username; f.appendChild(b); out.appendChild(f);
+              var n=document.createElement('b'); n.textContent=u.display_name; var h=document.createElement('small'); h.textContent='@'+u.username;
+              b.appendChild(n); b.appendChild(h); f.appendChild(b); out.appendChild(f);
             });
           });
         },200);
@@ -321,21 +327,22 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     const html = `
     ${GROUP_CSS}
     <div class="container" style="max-width:560px">
-      <a href="/groups" style="display:inline-block;margin-bottom:8px">← Groupes</a>
+      <a href="/groups" class="btn-ghost" style="margin:0 0 8px -8px">${icon('back', 18)} Discussions</a>
       <div class="card" style="padding:20px">
         <h2 style="margin-bottom:16px">Nouveau groupe</h2>
         ${err ? `<div class="error">${esc(err)}</div>` : ''}
         <form method="POST" action="/api/groups">
-          <label class="g-label">1. Choisissez une icône</label>
+          <label class="g-label" for="g-name">Nom du groupe</label>
+          <input id="g-name" name="name" required maxlength="50" placeholder="ex. Famille Diallo, Foot du dimanche" style="margin-bottom:14px" autofocus>
+          <label class="g-label">Icône</label>
           <div class="emoji-grid">${emojis}</div>
-          <label class="g-label" for="g-name">2. Donnez-lui un nom</label>
-          <input id="g-name" name="name" required maxlength="50" placeholder="Ex. : Famille Diallo, Foot du dimanche…" style="margin-bottom:12px" autofocus>
-          <input name="description" maxlength="200" placeholder="Description (facultatif)" style="margin-bottom:16px">
-          <label class="g-label">3. Ajoutez des membres <span style="font-weight:400;color:#65676B">(facultatif)</span></label>
+          <label class="g-label" for="g-desc">Description <span style="font-weight:400;color:var(--muted)">(facultatif)</span></label>
+          <input id="g-desc" name="description" maxlength="200" style="margin-bottom:16px">
+          <label class="g-label">Membres <span style="font-weight:400;color:var(--muted)">(facultatif)</span></label>
           <div id="chips" class="chips"></div>
-          <input id="member-q" type="search" placeholder="Rechercher un @nom d'utilisateur" autocomplete="off">
+          <input id="member-q" type="search" placeholder="Nom d'utilisateur" autocomplete="off" autocapitalize="none" aria-label="Ajouter un membre par nom d'utilisateur">
           <div id="member-results" class="member-results"></div>
-          <p style="font-size:13px;color:#65676B;margin:10px 0 20px">💡 Vous recevrez aussi un <b>code et un lien d'invitation</b> à partager sur WhatsApp, SMS ou e-mail. Le code marche aussi dans l'application Android.</p>
+          <p style="font-size:13px;color:var(--muted);margin:10px 0 20px">Après la création, vous aurez un code et un lien d'invitation à envoyer par WhatsApp, SMS ou e-mail. Le code marche aussi dans l'application Android.</p>
           <button type="submit" class="btn-primary">Créer le groupe</button>
         </form>
       </div>
@@ -401,17 +408,17 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     if (!user) return needLogin(c, `/g/${code || ''}`)
     const db: Firestore = c.get('db')
     const inv = code ? await db.get(`invites/${code}`) : null
-    if (!inv) return c.html(layout('Lien invalide', `<div class="container" style="text-align:center;padding-top:60px"><div style="font-size:56px">🔗</div><h2 style="margin:12px 0">Ce lien d'invitation n'est plus valide</h2><p style="color:#65676B">Demandez un nouveau code à un membre du groupe.</p></div>`, user), 404)
+    if (!inv) return c.html(layout('Lien invalide', `<div class="container empty" style="padding-top:72px">${icon('link', 36)}<h2 style="margin:4px 0 8px;color:var(--ink)">Ce lien d'invitation n'est plus valide</h2><p>Demandez un nouveau code à un membre du groupe.</p></div>`, user), 404)
     const gid = String(inv.data.groupId || '')
     if (await loadGroup(db, gid, user.uid)) return c.redirect(`/groups/${gid}`)
 
     const html = `
     <div class="container" style="max-width:420px;padding-top:40px">
       <div class="card" style="text-align:center;padding:32px 24px">
-        <div style="font-size:64px;line-height:1">${esc(inv.data.emoji || '💬')}</div>
-        <p style="color:#65676B;font-size:14px;margin-top:12px">Vous êtes invité(e) à rejoindre</p>
+        <div class="g-emoji" style="margin:0 auto;width:72px;height:72px;font-size:36px">${esc(inv.data.emoji || '💬')}</div>
+        <p style="color:var(--muted);font-size:14px;margin-top:12px">Vous êtes invité(e) à rejoindre</p>
         <h2 style="margin:4px 0 6px">${esc(inv.data.name || 'Groupe')}</h2>
-        <p style="color:#65676B;font-size:13px;margin-bottom:24px">Code ${esc(prettyCode(code!))}</p>
+        <p style="color:var(--muted);font-size:13px;margin-bottom:24px">Code ${esc(prettyCode(code!))}</p>
         <form method="POST" action="/api/groups/join"><input type="hidden" name="code" value="${esc(code!)}"><button class="btn-primary" type="submit">Rejoindre le groupe</button></form>
       </div>
     </div>`
@@ -460,64 +467,64 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     const composer = canPost(g, user.uid) ? `
       <div id="reply-bar" class="reply-bar" hidden>
         <div class="reply-quote"><b id="reply-name"></b><span id="reply-text"></span></div>
-        <button type="button" id="reply-cancel" aria-label="Annuler la réponse">✕</button>
+        <button type="button" id="reply-cancel" aria-label="Annuler la réponse">${icon('x', 18)}</button>
       </div>
       <div id="upload-status" class="upload-status" hidden></div>
       <div id="rec-bar" class="rec-bar" hidden>
-        <button type="button" id="rec-cancel" class="rec-cancel" aria-label="Annuler l'enregistrement">🗑</button>
+        <button type="button" id="rec-cancel" class="rec-cancel" aria-label="Annuler l'enregistrement">${icon('trash', 20)}</button>
         <span class="rec-dot" aria-hidden="true"></span><b id="rec-time">0:00</b>
-        <span class="rec-hint">Enregistrement… touchez ➤ pour envoyer</span>
-        <button type="button" id="rec-send" class="rec-send" aria-label="Envoyer le message vocal">➤</button>
+        <span class="rec-hint">Enregistrement en cours</span>
+        <button type="button" id="rec-send" class="rec-send" aria-label="Envoyer le message vocal">${icon('send', 20)}</button>
       </div>
       <form id="composer" class="composer" data-nospin>
-        <label class="c-icon" title="Envoyer une photo" aria-label="Envoyer une photo">📷<input type="file" id="photo-input" accept="image/*" hidden></label>
+        <label class="c-icon" title="Envoyer une photo" aria-label="Envoyer une photo">${icon('image', 22)}<input type="file" id="photo-input" accept="image/*" hidden></label>
         <textarea id="msg-input" rows="1" maxlength="${MAX_MSG}" placeholder="Écrire un message…" aria-label="Message"></textarea>
-        <button type="button" id="mic-btn" aria-label="Enregistrer un message vocal" title="Message vocal">🎤</button>
-        <button type="submit" id="send-btn" aria-label="Envoyer" hidden>➤</button>
+        <button type="button" id="mic-btn" aria-label="Enregistrer un message vocal" title="Message vocal">${icon('mic', 21)}</button>
+        <button type="submit" id="send-btn" aria-label="Envoyer" hidden>${icon('send', 20)}</button>
       </form>
       <div id="photo-modal" class="photo-modal" hidden role="dialog" aria-label="Envoyer une photo">
         <div class="photo-box">
           <img id="photo-preview" alt="Photo à envoyer">
           <div class="photo-row">
             <input id="photo-caption" maxlength="${MAX_MSG}" placeholder="Ajouter une légende…" aria-label="Légende">
-            <button type="button" id="photo-send" aria-label="Envoyer la photo">➤</button>
+            <button type="button" id="photo-send" aria-label="Envoyer la photo">${icon('send', 20)}</button>
           </div>
-          <button type="button" id="photo-cancel" class="photo-cancel" aria-label="Annuler">✕</button>
+          <button type="button" id="photo-cancel" class="photo-cancel" aria-label="Annuler">${icon('x', 18)}</button>
         </div>
       </div>`
-      : `<div class="composer-locked">📢 Seuls les administrateurs peuvent écrire dans ce groupe</div>`
+      : `<div class="composer-locked">${icon('lock', 15)} Seuls les administrateurs peuvent écrire dans ce groupe</div>`
 
     const title = titleOf(g, user.uid)
     const head = g.direct ? `
       <header class="chat-head">
-        <a href="/groups" class="chat-back" aria-label="Retour">←</a>
+        <a href="/groups" class="chat-back" aria-label="Retour aux discussions">${icon('back', 24)}</a>
         <a href="/groups/${g.id}/info" class="chat-title">
           <span class="g-emoji g-emoji-sm g-dm">${avatar(null, title, 36)}</span>
-          <span><b>${esc(title)}</b><small>Message privé · voir le profil</small></span>
+          <span><b>${esc(title)}</b><small>Voir le profil</small></span>
         </a>
-        <a href="/call/new?dm=${g.id}&video=0" class="chat-call" title="Appel vocal" aria-label="Appel vocal">📞</a>
-        <a href="/call/new?dm=${g.id}&video=1" class="chat-call" title="Appel vidéo" aria-label="Appel vidéo">📹</a>
+        <a href="/call/new?dm=${g.id}&video=0" class="chat-call" title="Appel vocal" aria-label="Appel vocal">${icon('phone', 20)}</a>
+        <a href="/call/new?dm=${g.id}&video=1" class="chat-call" title="Appel vidéo" aria-label="Appel vidéo">${icon('video', 21)}</a>
       </header>` : `
       <header class="chat-head">
-        <a href="/groups" class="chat-back" aria-label="Retour">←</a>
+        <a href="/groups" class="chat-back" aria-label="Retour aux discussions">${icon('back', 24)}</a>
         <a href="/groups/${g.id}/info" class="chat-title">
           <span class="g-emoji g-emoji-sm">${esc(g.emoji)}</span>
-          <span><b>${esc(g.name)}</b><small>${n} membre${n > 1 ? 's' : ''} · touchez pour les infos</small></span>
+          <span><b>${esc(g.name)}</b><small>${n} membre${n > 1 ? 's' : ''}</small></span>
         </a>
-        <button type="button" class="chat-invite" id="invite-btn" data-link="/g/${esc(g.inviteCode)}" title="Inviter">＋👤</button>
+        <button type="button" class="chat-invite" id="invite-btn" data-link="/g/${esc(g.inviteCode)}" title="Inviter des personnes" aria-label="Inviter des personnes">${icon('user-plus', 20)}</button>
       </header>`
     const html = `
     ${GROUP_CSS}
     <div class="chat" id="chat" data-group="${g.id}" data-me="${esc(user.uid)}" data-admin="${admin ? 1 : 0}">
       ${head}
       <div id="pinned" class="pinned" hidden>
-        <span>📌</span><button type="button" id="pinned-text" class="pinned-text"></button>
-        ${admin ? '<button type="button" id="unpin" aria-label="Désépingler">✕</button>' : ''}
+        ${icon('pin', 16)}<button type="button" id="pinned-text" class="pinned-text"></button>
+        ${admin ? `<button type="button" id="unpin" aria-label="Désépingler">${icon('x', 16)}</button>` : ''}
       </div>
       <div id="msgs" class="msgs" aria-live="polite">
         <button type="button" id="load-older" class="load-older" hidden>Charger les messages précédents</button>
       </div>
-      <button type="button" id="to-bottom" class="to-bottom" hidden>↓ Nouveaux messages</button>
+      <button type="button" id="to-bottom" class="to-bottom" hidden>Nouveaux messages</button>
       ${composer}
     </div>
     <script src="/static/media.js"></script>
@@ -681,7 +688,7 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     })).sort((a, b) => Number(b.admin) - Number(a.admin) || a.name.localeCompare(b.name, 'fr'))
     const link = new URL(`/g/${g.inviteCode}`, c.req.url).toString()
     const code = prettyCode(g.inviteCode)
-    const inviteText = `Rejoins le groupe « ${g.name} » sur SocialFeed 👥\nSur le site : ${link}\nDans l'appli Android : Groupes → Rejoindre → code ${code}`
+    const inviteText = `Rejoins le groupe « ${g.name} » sur SocialFeed\nSur le site : ${link}\nDans l'appli Android : Groupes → Rejoindre → code ${code}`
     const created = c.req.query('created') === '1'
     const err = c.req.query('error') || ''
     const muted = g.mutedBy.includes(user.uid)
@@ -690,15 +697,15 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
       <div class="m-row">
         <a href="${m.username ? `/profile/${esc(m.username)}` : '#'}">${avatar(m.avatarUrl || null, m.name, 40)}</a>
         <div style="flex:1;min-width:0">
-          <div style="font-weight:600">${esc(m.name)}${m.uid === user.uid ? ' <span style="color:#65676B;font-weight:400">(vous)</span>' : ''}</div>
-          <div style="font-size:12px;color:#65676B">${m.username ? '@' + esc(m.username) : ''}</div>
+          <div style="font-weight:600">${esc(m.name)}${m.uid === user.uid ? ' <span style="color:var(--muted);font-weight:400">(vous)</span>' : ''}</div>
+          <div style="font-size:12px;color:var(--muted)">${m.username ? '@' + esc(m.username) : ''}</div>
         </div>
         ${m.uid === g.ownerId ? '<span class="role-tag">Créateur</span>' : m.admin ? '<span class="role-tag">Admin</span>' : ''}
         ${admin && m.uid !== user.uid && m.uid !== g.ownerId ? `
-        <details class="m-menu"><summary aria-label="Actions">⋯</summary>
+        <details class="m-menu"><summary aria-label="Actions">${icon('more', 20)}</summary>
           <div>
             <form method="POST" action="/api/groups/${g.id}/members/${esc(m.uid)}/role"><button type="submit">${m.admin ? 'Retirer les droits admin' : 'Nommer administrateur'}</button></form>
-            <form method="POST" action="/api/groups/${g.id}/members/${esc(m.uid)}/remove" onsubmit="return confirm('Retirer ce membre du groupe ?')"><button type="submit" style="color:#c0392b">Retirer du groupe</button></form>
+            <form method="POST" action="/api/groups/${g.id}/members/${esc(m.uid)}/remove" onsubmit="return confirm('Retirer ce membre du groupe ?')"><button type="submit" style="color:var(--danger)">Retirer du groupe</button></form>
           </div>
         </details>` : ''}
       </div>`).join('')
@@ -708,27 +715,27 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     const html = `
     ${GROUP_CSS}
     <div class="container" style="max-width:600px">
-      <a href="/groups/${g.id}" style="display:inline-block;margin-bottom:8px">← Retour à la discussion</a>
-      ${created ? `<div class="success">🎉 Groupe créé ! Partagez le code ou le lien ci-dessous pour inviter vos proches.</div>` : ''}
+      <a href="/groups/${g.id}" class="btn-ghost" style="margin:0 0 8px -8px">${icon('back', 18)} Discussion</a>
+      ${created ? `<div class="success">Groupe créé. Envoyez le code ou le lien ci-dessous à vos proches pour les inviter.</div>` : ''}
       ${err ? `<div class="error">${esc(err)}</div>` : ''}
       <div class="card" style="text-align:center;padding:24px">
-        <div style="font-size:64px;line-height:1">${esc(g.emoji)}</div>
-        <h2 style="margin-top:8px">${esc(g.name)}</h2>
-        ${g.description ? `<p style="color:#65676B;margin-top:4px">${esc(g.description)}</p>` : ''}
-        <p style="color:#65676B;font-size:13px;margin-top:4px">👥 ${members.length} membre${members.length > 1 ? 's' : ''}${g.onlyAdminsPost ? ' · 📢 mode annonces' : ''}</p>
+        <div class="g-emoji" style="margin:0 auto;width:80px;height:80px;font-size:40px">${esc(g.emoji)}</div>
+        <h1 style="margin-top:12px;font-size:22px">${esc(g.name)}</h1>
+        ${g.description ? `<p style="color:var(--muted);margin-top:4px">${esc(g.description)}</p>` : ''}
+        <p style="color:var(--muted);font-size:13px;margin-top:4px">${members.length} membre${members.length > 1 ? 's' : ''}${g.onlyAdminsPost ? ' · mode annonces' : ''}</p>
       </div>
 
       <div class="card">
-        <h3 class="g-h3">🔗 Inviter</h3>
-        <p style="font-size:13px;color:#65676B;margin-bottom:10px">Partagez le lien (site) ou le code (application Android). La personne rejoint en un clic.</p>
-        <div style="text-align:center;font-size:30px;font-weight:800;letter-spacing:4px;background:#f0f2f5;border-radius:12px;padding:12px;margin-bottom:10px;font-family:monospace" aria-label="Code d'invitation">${esc(code)}</div>
+        <h3 class="g-h3">Inviter</h3>
+        <p style="font-size:13px;color:var(--muted);margin-bottom:10px">Partagez le lien (site) ou le code (application Android). La personne rejoint en un clic.</p>
+        <div style="text-align:center;font-size:28px;font-weight:700;letter-spacing:4px;background:var(--bg-soft);border-radius:12px;padding:12px;margin-bottom:10px;font-family:ui-monospace,Menlo,Consolas,monospace" aria-label="Code d'invitation">${esc(code)}</div>
         <div class="invite-box"><input id="invite-link" readonly value="${esc(link)}" aria-label="Lien d'invitation"></div>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-          <button type="button" class="btn-secondary" style="flex:1" id="copy-invite">📋 Copier l'invitation</button>
-          <button type="button" class="btn-secondary" style="flex:1" id="share-invite">📤 Partager</button>
-          <a class="btn-secondary" style="flex:1;text-align:center;padding:10px;border-radius:8px;font-weight:600" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(inviteText)}">WhatsApp</a>
+          <button type="button" class="btn-secondary" style="flex:1" id="copy-invite">${icon('copy', 17)} Copier</button>
+          <button type="button" class="btn-secondary" style="flex:1" id="share-invite">${icon('share', 17)} Partager</button>
+          <a class="btn-secondary" style="flex:1;text-align:center" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(inviteText)}">WhatsApp</a>
         </div>
-        ${admin ? `<form method="POST" action="/api/groups/${g.id}/invite/reset" onsubmit="return confirm('L\\'ancien code et l\\'ancien lien ne fonctionneront plus. Continuer ?')" style="margin-top:10px"><button type="submit" class="link-btn">↻ Générer un nouveau code (désactive l'ancien)</button></form>` : ''}
+        ${admin ? `<form method="POST" action="/api/groups/${g.id}/invite/reset" onsubmit="return confirm('L\\'ancien code et l\\'ancien lien ne fonctionneront plus. Continuer ?')" style="margin-top:10px"><button type="submit" class="link-btn">Générer un nouveau code (désactive l'ancien)</button></form>` : ''}
       </div>
       <script>
         (function(){var t=${JSON.stringify(inviteText).replace(/</g, '\\u003c')},l=${JSON.stringify(link).replace(/</g, '\\u003c')},n=${JSON.stringify(g.name).replace(/</g, '\\u003c')};
@@ -739,43 +746,43 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
       <div class="card">
         <form method="POST" action="/api/groups/${g.id}/mute">
           <input type="hidden" name="muted" value="${muted ? '0' : '1'}">
-          <button type="submit" class="btn-secondary" style="width:100%">${muted ? '🔕 Notifications coupées (appli Android) · Réactiver' : '🔔 Notifications activées (appli Android) · Couper'}</button>
+          <button type="submit" class="btn-secondary" style="width:100%">${muted ? `${icon('bell-off', 17)} Notifications coupées sur Android · Réactiver` : `${icon('bell', 17)} Notifications activées sur Android · Couper`}</button>
         </form>
       </div>
 
       <div class="card">
-        <h3 class="g-h3">➕ Ajouter un membre</h3>
+        <h3 class="g-h3">Ajouter un membre</h3>
         <form method="POST" action="/api/groups/${g.id}/members/add">
           <div id="chips" class="chips"></div>
-          <input id="member-q" type="search" placeholder="Rechercher un @nom d'utilisateur" autocomplete="off">
+          <input id="member-q" type="search" placeholder="Nom d'utilisateur" autocomplete="off" autocapitalize="none" aria-label="Ajouter un membre par nom d'utilisateur">
           <div id="member-results" class="member-results"></div>
           <button type="submit" class="btn-primary" style="margin-top:10px">Ajouter</button>
         </form>
       </div>
 
       <div class="card">
-        <h3 class="g-h3">👥 Membres (${members.length})</h3>
+        <h3 class="g-h3">Membres <span class="muted" style="font-weight:500">${members.length}</span></h3>
         ${memberRows}
       </div>
 
       ${admin ? `
       <div class="card">
-        <h3 class="g-h3">⚙️ Paramètres du groupe</h3>
+        <h3 class="g-h3">Paramètres du groupe</h3>
         <form method="POST" action="/api/groups/${g.id}/settings">
           <div class="emoji-grid">${emojis}</div>
           <input name="name" required maxlength="50" value="${esc(g.name)}" style="margin-bottom:10px">
           <input name="description" maxlength="200" value="${esc(g.description)}" placeholder="Description" style="margin-bottom:10px">
-          <label class="toggle"><input type="checkbox" name="only_admins_post" value="1" ${g.onlyAdminsPost ? 'checked' : ''}> 📢 Mode annonces : seuls les admins peuvent écrire</label>
+          <label class="toggle"><input type="checkbox" name="only_admins_post" value="1" ${g.onlyAdminsPost ? 'checked' : ''}> Mode annonces : seuls les admins peuvent écrire</label>
           <button type="submit" class="btn-primary" style="margin-top:12px">Enregistrer</button>
         </form>
       </div>` : ''}
 
       <div class="card">
         <form method="POST" action="/api/groups/${g.id}/leave" onsubmit="return confirm('Quitter ce groupe ?')">
-          <button type="submit" class="danger-btn">🚪 Quitter le groupe</button>
+          <button type="submit" class="danger-btn">${icon('logout', 17)} Quitter le groupe</button>
         </form>
         ${owner ? `<form method="POST" action="/api/groups/${g.id}/delete" onsubmit="return confirm('Supprimer définitivement le groupe et tous ses messages ?')" style="margin-top:8px">
-          <button type="submit" class="danger-btn">🗑️ Supprimer le groupe</button>
+          <button type="submit" class="danger-btn">${icon('trash', 17)} Supprimer le groupe</button>
         </form>` : ''}
       </div>
     </div>
@@ -891,116 +898,128 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
 }
 
 const GROUP_CSS = `<style>
-.g-cta{background:#1877F2;color:#fff;padding:9px 16px;border-radius:20px;font-weight:700;font-size:14px;display:inline-block}
-.g-cta:hover{text-decoration:none;background:#166FE5}
-.g-row{display:flex;align-items:center;gap:12px;padding:10px 14px;color:#050505;border-bottom:1px solid #f0f2f5}
+.g-cta{background:var(--accent);color:#fff;padding:8px 14px;border-radius:999px;font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:6px}
+.g-cta-soft{background:#fff;color:var(--ink);border:1px solid var(--line)}
+.g-cta-soft:hover{background:var(--bg-soft)!important}
+@media(max-width:420px){.page-head .g-cta span{display:none}.page-head .g-cta{padding:9px}}
+.search-box{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:0 12px;margin-bottom:12px;color:var(--faint)}
+.search-box input{border:none;padding:11px 0;background:none;box-shadow:none!important}
+.join-form{margin-top:16px;padding:14px 16px;border:1px dashed var(--line);border-radius:var(--radius)}
+.join-form label{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600;color:var(--muted);margin-bottom:8px}
+.g-muted{color:var(--faint);display:inline-flex;vertical-align:-2px}
+.g-cta:hover{text-decoration:none;background:var(--accent-strong)}
+.g-row{display:flex;align-items:center;gap:12px;padding:10px 14px;color:var(--ink);border-bottom:1px solid var(--bg-soft)}
 .g-row:last-child{border-bottom:none}
-.g-row:hover{background:#f7f8fa;text-decoration:none}
-.g-emoji{width:52px;height:52px;border-radius:50%;background:#e7f3ff;display:flex;align-items:center;justify-content:center;font-size:26px;flex-shrink:0}
+.g-row:hover{background:var(--bg);text-decoration:none}
+.g-emoji{width:52px;height:52px;border-radius:16px;background:var(--bg-soft);display:flex;align-items:center;justify-content:center;font-size:26px;flex-shrink:0}
 .g-emoji-sm{width:38px;height:38px;font-size:20px}
 .g-main{flex:1;min-width:0}
 .g-top,.g-bottom{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.g-name{font-weight:700;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.g-time{font-size:12px;color:#65676B;flex-shrink:0}
-.g-time-new{color:#1877F2;font-weight:700}
-.g-preview{font-size:14px;color:#65676B;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
-.g-badge{background:#1877F2;color:#fff;border-radius:12px;min-width:22px;height:22px;padding:0 7px;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.g-name{font-weight:650;font-size:15.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.g-time{font-size:12px;color:var(--muted);flex-shrink:0}
+.g-time-new{color:var(--accent);font-weight:700}
+.g-preview{font-size:14px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px}
+.g-badge{background:var(--accent);color:#fff;border-radius:12px;min-width:22px;height:22px;padding:0 7px;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .g-label{display:block;font-weight:700;font-size:14px;margin:4px 0 8px}
 .g-h3{font-size:16px;margin-bottom:10px}
 .emoji-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:16px}
 .emoji-pick{position:relative}
 .emoji-pick input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;pointer-events:none}
-.emoji-pick span{display:flex;align-items:center;justify-content:center;height:48px;font-size:26px;border-radius:12px;background:#f0f2f5;cursor:pointer;border:2px solid transparent}
-.emoji-pick input:checked+span{border-color:#1877F2;background:#e7f3ff}
-.emoji-pick input:focus-visible+span{outline:2px solid #1877F2}
+.emoji-pick span{display:flex;align-items:center;justify-content:center;height:48px;font-size:26px;border-radius:12px;background:var(--bg-soft);cursor:pointer;border:2px solid transparent}
+.emoji-pick input:checked+span{border-color:var(--accent);background:var(--accent-soft)}
+.emoji-pick input:focus-visible+span{outline:2px solid var(--accent)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
-.chip{background:#e7f3ff;color:#1877F2;border-radius:16px;padding:4px 6px 4px 12px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:4px}
-.chip button{background:none;padding:0 6px;color:#1877F2;font-size:14px}
+.chip{background:var(--accent-soft);color:var(--accent);border-radius:16px;padding:4px 6px 4px 12px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:4px}
+.chip button{background:none;padding:0 4px;color:var(--accent);display:flex}
 .member-results{border-radius:8px;overflow:hidden}
-.member-results button{display:block;width:100%;text-align:left;background:#fff;border-bottom:1px solid #f0f2f5;border-radius:0;padding:10px 12px;font-weight:400}
-.member-results button:hover{background:#f0f2f5}
-.m-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f0f2f5}
+.member-results button{display:block;width:100%;text-align:left;background:#fff;border-bottom:1px solid var(--bg-soft);border-radius:0;padding:10px 12px;font-weight:400}
+.member-results button b{font-weight:600;margin-right:6px}.member-results button small{color:var(--muted)}
+.member-results button:hover{background:var(--bg-soft)}
+.m-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--bg-soft)}
 .m-row:last-child{border-bottom:none}
-.role-tag{font-size:11px;font-weight:700;color:#1877F2;background:#e7f3ff;padding:2px 8px;border-radius:10px}
+.role-tag{font-size:11px;font-weight:700;color:var(--accent);background:var(--accent-soft);padding:2px 8px;border-radius:10px}
 .m-menu{position:relative}
-.m-menu summary{list-style:none;cursor:pointer;font-size:20px;padding:0 8px;color:#65676B}
+.m-menu summary{list-style:none;cursor:pointer;padding:4px 6px;color:var(--muted);display:flex}
 .m-menu summary::-webkit-details-marker{display:none}
-.m-menu>div{position:absolute;right:0;top:28px;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.15);border-radius:8px;z-index:5;min-width:200px;overflow:hidden}
+.m-menu>div{position:absolute;right:0;top:32px;background:#fff;border:1px solid var(--line);box-shadow:0 8px 24px rgba(28,28,26,.12);border-radius:10px;z-index:5;min-width:200px;overflow:hidden}
 .m-menu>div button{display:block;width:100%;text-align:left;background:#fff;border-radius:0;font-weight:500;font-size:14px}
-.m-menu>div button:hover{background:#f0f2f5}
-.invite-box input{background:#f0f2f5;font-size:14px}
+.m-menu>div button:hover{background:var(--bg-soft)}
+.invite-box input{background:var(--bg-soft);font-size:14px}
 .code-input{text-transform:uppercase;letter-spacing:1px}
 .code-input::placeholder{text-transform:none;letter-spacing:0}
-.link-btn{background:none;color:#1877F2;padding:4px 0;font-size:13px}
-.danger-btn{background:#fff5f5;color:#c0392b;width:100%}
+.link-btn{background:none;color:var(--accent);padding:4px 0;font-size:13px}
+.danger-btn{background:var(--danger-soft);color:var(--danger);width:100%;display:flex;align-items:center;justify-content:center;gap:8px}
+.card .btn-secondary{display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .toggle{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer}
 .toggle input{width:auto}
 /* Discussion */
-.chat{max-width:760px;margin:0 auto;height:calc(100vh - 56px);height:calc(100dvh - 56px);display:flex;flex-direction:column;background:#efeae2;position:relative}
-.chat-head{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#fff;border-bottom:1px solid #e4e6eb}
-.chat-back{font-size:22px;padding:4px 8px;color:#050505}
-.chat-title{flex:1;display:flex;align-items:center;gap:10px;color:#050505;min-width:0}
+.chat{max-width:760px;margin:0 auto;height:calc(100vh - 57px);height:calc(100dvh - 57px);display:flex;flex-direction:column;background:var(--bg);position:relative;border-left:1px solid var(--line);border-right:1px solid var(--line)}
+.chat-head{display:flex;align-items:center;gap:8px;padding:8px 10px;background:#fff;border-bottom:1px solid var(--line)}
+.chat-back{display:flex;padding:6px;border-radius:50%;color:var(--ink)}
+.chat-back:hover{background:var(--bg-soft)}
+.chat-title{flex:1;display:flex;align-items:center;gap:10px;color:var(--ink);min-width:0}
 .chat-title:hover{text-decoration:none}
-.chat-title b{display:block;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.chat-title small{display:block;font-size:12px;color:#65676B}
-.chat-invite{background:#e7f3ff;color:#1877F2;padding:8px 10px;font-size:14px;border-radius:20px}
-.chat-call{display:flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:50%;background:#e7f3ff;font-size:19px;flex-shrink:0;margin-left:4px}
-.chat-call:hover{text-decoration:none;background:#d8e9ff}
-.g-cta-soft{background:#e7f3ff;color:#1877F2}
+.chat-title b{display:block;font-size:16px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-title small{display:block;font-size:12px;color:var(--muted)}
+.chat-invite,.chat-call{display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:none;color:var(--ink);padding:0;flex-shrink:0}
+.chat-invite:hover,.chat-call:hover{text-decoration:none;background:var(--bg-soft)}
 .g-dm{background:none!important;padding:0!important}
-.pinned{display:flex;align-items:center;gap:8px;background:#fff;padding:8px 14px;border-bottom:1px solid #e4e6eb;font-size:14px}
-.pinned-text{flex:1;text-align:left;background:none;padding:0;font-weight:400;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#050505}
-.pinned button:last-child{background:none;padding:0 4px;color:#65676B}
+.pinned{display:flex;align-items:center;gap:8px;background:#fff;color:var(--muted);padding:8px 14px;border-bottom:1px solid var(--line);font-size:14px}
+.pinned-text{flex:1;text-align:left;background:none;padding:0;font-weight:400;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.pinned button:last-child{background:none;padding:0 4px;color:var(--muted);display:flex}
 .msgs{flex:1;overflow-y:auto;padding:12px 10px;display:flex;flex-direction:column;gap:2px}
-.load-older{align-self:center;background:#fff;color:#1877F2;font-size:13px;padding:6px 14px;border-radius:16px;margin-bottom:8px}
-.day-sep{align-self:center;background:#fff;color:#54656f;font-size:12px;padding:4px 12px;border-radius:8px;margin:10px 0 6px;box-shadow:0 1px 1px rgba(0,0,0,.06)}
-.sys{align-self:center;background:#fff7d6;color:#54656f;font-size:12.5px;padding:5px 12px;border-radius:8px;margin:4px 0;text-align:center;max-width:85%}
-.msg{max-width:78%;padding:6px 10px 4px;border-radius:10px;background:#fff;align-self:flex-start;box-shadow:0 1px 1px rgba(0,0,0,.08);position:relative;margin-top:2px}
-.msg.mine{align-self:flex-end;background:#d9fdd3}
+.load-older{align-self:center;background:#fff;color:var(--accent);font-size:13px;padding:6px 14px;border-radius:16px;margin-bottom:8px}
+.day-sep{align-self:center;color:var(--faint);font-size:12px;font-weight:600;padding:4px 12px;margin:12px 0 6px}
+.sys{align-self:center;background:var(--bg-soft);color:var(--muted);font-size:12.5px;padding:5px 12px;border-radius:8px;margin:4px 0;text-align:center;max-width:85%}
+.msg{max-width:78%;padding:7px 11px 5px;border-radius:14px;background:#fff;align-self:flex-start;border:1px solid var(--line);position:relative;margin-top:2px}
+.msg.mine{align-self:flex-end;background:var(--accent-soft);border-color:#cfe3d9}
 .msg.first{margin-top:8px}
-.msg .who{font-size:13px;font-weight:700;margin-bottom:2px}
+.msg .who{font-size:13px;font-weight:650;margin-bottom:2px}
 .msg .txt{font-size:15px;line-height:1.4;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere}
-.msg .txt.del{color:#8696a0;font-style:italic}
-.msg .meta{display:flex;justify-content:flex-end;align-items:center;gap:6px;font-size:11px;color:#667781;margin-top:2px}
+.msg .txt.del{color:var(--faint);font-style:italic}
+.msg .meta{display:flex;justify-content:flex-end;align-items:center;gap:6px;font-size:11px;color:var(--muted);margin-top:2px}
 .msg .acts{display:none;gap:2px}
 .msg:hover .acts,.msg:focus-within .acts,.msg.show-acts .acts{display:flex}
-.msg .acts button{background:none;padding:0 4px;font-size:13px;color:#667781}
-.msg .quote{background:rgba(0,0,0,.05);border-left:3px solid #1877F2;border-radius:6px;padding:4px 8px;margin-bottom:4px;font-size:13px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
-.msg .quote b{display:block;color:#1877F2;font-size:12px}
+.msg .acts button{background:none;padding:2px 4px;color:var(--muted);display:flex}
+.msg .acts button:hover{color:var(--ink)}
+.msg .quote{background:rgba(0,0,0,.05);border-left:3px solid var(--accent);border-radius:6px;padding:4px 8px;margin-bottom:4px;font-size:13px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.msg .quote b{display:block;color:var(--accent);font-size:12px}
 .msg.flash{animation:flash 1.2s}
 @keyframes flash{0%,40%{background:#fff3b0}}
-.to-bottom{position:absolute;right:16px;bottom:76px;background:#1877F2;color:#fff;border-radius:20px;padding:8px 14px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.2)}
-.reply-bar{display:flex;align-items:center;gap:8px;background:#f0f2f5;padding:8px 12px;border-top:1px solid #e4e6eb}
-.reply-quote{flex:1;border-left:3px solid #1877F2;padding-left:8px;font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.reply-quote b{display:block;color:#1877F2;font-size:12px}
-.reply-bar button{background:none;padding:4px 8px;color:#65676B}
-.composer{display:flex;gap:8px;align-items:flex-end;padding:8px 10px;background:#f0f2f5}
-.composer textarea{flex:1;resize:none;border-radius:22px;padding:11px 16px;max-height:140px;background:#fff;border:none;font-size:16px;line-height:1.35}
-.composer button{width:46px;height:46px;border-radius:50%;background:#1877F2;color:#fff;font-size:18px;padding:0;flex-shrink:0}
-.composer button:disabled{background:#9ec3f7}
-.composer .c-icon,.composer #mic-btn{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;cursor:pointer;flex-shrink:0;background:transparent;color:inherit}
-.composer #mic-btn{background:#1877F2;font-size:20px}
-.upload-status{padding:6px 14px;font-size:13px;color:#54656f;background:#f0f2f5}
-.rec-bar{display:flex;align-items:center;gap:10px;padding:8px 10px;background:#f0f2f5}
+.to-bottom{position:absolute;right:16px;bottom:76px;background:var(--accent);color:#fff;border-radius:20px;padding:8px 14px;font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.reply-bar{display:flex;align-items:center;gap:8px;background:var(--bg-soft);padding:8px 12px;border-top:1px solid var(--line)}
+.reply-quote{flex:1;border-left:3px solid var(--accent);padding-left:8px;font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.reply-quote b{display:block;color:var(--accent);font-size:12px}
+.reply-bar button{background:none;padding:4px 8px;color:var(--muted);display:flex}
+.composer{display:flex;gap:6px;align-items:flex-end;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid var(--line)}
+.composer textarea{flex:1;resize:none;border-radius:22px;padding:11px 16px;max-height:140px;background:var(--bg-soft);border:1px solid transparent;font-size:16px;line-height:1.35}
+.composer textarea:focus{background:#fff;border-color:var(--line)}
+.composer button{width:44px;height:44px;border-radius:50%;background:var(--accent);color:#fff;padding:0;flex-shrink:0;display:flex;align-items:center;justify-content:center}
+.composer button[hidden]{display:none}
+.composer button:disabled{background:#9cc5b6}
+.composer .c-icon{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;color:var(--muted)}
+.composer .c-icon:hover{background:var(--bg-soft);color:var(--ink)}
+.upload-status{padding:6px 14px;font-size:13px;color:var(--muted);background:var(--bg-soft)}
+.rec-bar{display:flex;align-items:center;gap:10px;padding:8px 10px;background:#fff;border-top:1px solid var(--line)}
 .rec-bar b{font-variant-numeric:tabular-nums;font-size:16px}
-.rec-hint{flex:1;font-size:13px;color:#54656f;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.rec-dot{width:12px;height:12px;border-radius:50%;background:#e41e3f;animation:recblink 1s infinite}
+.rec-hint{flex:1;font-size:13px;color:var(--muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rec-dot{width:12px;height:12px;border-radius:50%;background:var(--badge);animation:recblink 1s infinite}
 @keyframes recblink{50%{opacity:.25}}
-.rec-cancel{background:#fff;width:46px;height:46px;border-radius:50%;font-size:20px;padding:0}
-.rec-send{background:#1877F2;color:#fff;width:46px;height:46px;border-radius:50%;font-size:18px;padding:0}
-.m-img{display:block;max-width:100%;width:260px;max-height:320px;object-fit:cover;border-radius:8px;cursor:zoom-in;background:#ddd;margin:2px 0 4px}
-.m-audio{display:flex;align-items:center;gap:6px;margin:2px 0}
+.rec-cancel{background:var(--bg-soft);color:var(--danger);width:44px;height:44px;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center}
+.rec-send{background:var(--accent);color:#fff;width:44px;height:44px;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center}
+.m-img{display:block;max-width:100%;width:260px;max-height:320px;object-fit:cover;border-radius:8px;cursor:zoom-in;background:var(--line);margin:2px 0 4px}
+.m-audio{display:flex;align-items:center;gap:6px;margin:2px 0;color:var(--muted)}
 .m-audio audio{width:230px;max-width:100%;height:40px}
-.m-audio small{color:#667781;font-size:12px}
+.m-audio small{color:var(--muted);font-size:12px}
 .photo-modal,.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px}
 .photo-modal[hidden]{display:none}
 .photo-box{position:relative;width:100%;max-width:520px}
 .photo-box img{display:block;width:100%;max-height:65vh;object-fit:contain;border-radius:8px}
 .photo-row{display:flex;gap:8px;margin-top:10px}
 .photo-row input{flex:1;border-radius:22px;border:none;padding:12px 16px;font-size:16px}
-.photo-row button{width:48px;height:48px;border-radius:50%;background:#1877F2;color:#fff;font-size:18px;padding:0}
-.photo-cancel{position:absolute;top:-6px;right:-6px;width:38px;height:38px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;padding:0;font-size:16px}
+.photo-row button{width:48px;height:48px;border-radius:50%;background:var(--accent);color:#fff;padding:0;display:flex;align-items:center;justify-content:center}
+.photo-cancel{position:absolute;top:-6px;right:-6px;width:38px;height:38px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;padding:0;display:flex;align-items:center;justify-content:center}
 .lightbox img{max-width:100%;max-height:100%;object-fit:contain}
-.composer-locked{padding:14px;text-align:center;font-size:14px;color:#54656f;background:#f0f2f5}
-@media(max-width:680px){.chat{max-width:none}.msg{max-width:86%}}
+.composer-locked{padding:14px;text-align:center;font-size:14px;color:var(--muted);background:#fff;border-top:1px solid var(--line);display:flex;gap:6px;align-items:center;justify-content:center}
+@media(max-width:680px){.chat{max-width:none;border:none}.msg{max-width:86%}}
 </style>`

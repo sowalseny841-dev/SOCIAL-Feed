@@ -144,7 +144,7 @@
     var t = local.getAudioTracks()[0]; if (!t) return;
     t.enabled = !t.enabled;
     muteBtn.setAttribute('aria-pressed', String(!t.enabled));
-    muteBtn.firstChild.textContent = t.enabled ? '🎙️' : '🔇';
+    if (window.SF_ICON) muteBtn.firstChild.innerHTML = SF_ICON(t.enabled ? 'mic' : 'mic-off', 26);
   };
   var camBtn = document.getElementById('cam');
   if (camBtn) camBtn.onclick = function () {
@@ -153,6 +153,7 @@
     t.enabled = !t.enabled;
     camBtn.setAttribute('aria-pressed', String(!t.enabled));
     localEl.style.visibility = t.enabled ? 'visible' : 'hidden';
+    if (window.SF_ICON) camBtn.firstChild.innerHTML = SF_ICON(t.enabled ? 'video' : 'video-off', 26);
   };
   // Fermeture de l'onglet : l'autre personne est prévenue
   window.addEventListener('pagehide', function () {

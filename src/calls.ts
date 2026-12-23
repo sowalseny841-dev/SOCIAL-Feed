@@ -9,6 +9,7 @@
 import type { Hono } from 'hono'
 import { Firestore, FieldValue, FirebaseError, type Doc, type FirebaseEnv } from './firebase'
 import { otherOf } from './groups'
+import { icon } from './ui'
 
 type U = { uid: string; username: string; displayName: string; avatarUrl: string }
 type Deps = {
@@ -87,9 +88,9 @@ export function registerCalls(app: Hono<any>, { layout, esc, avatar }: Deps) {
         </div>
         <video id="local" class="call-local" autoplay playsinline muted ${video ? '' : 'hidden'}></video>
         <div class="call-bar">
-          <button type="button" id="mute" class="call-btn" aria-pressed="false" aria-label="Couper le micro">🎙️<small>Micro</small></button>
-          ${video ? '<button type="button" id="cam" class="call-btn" aria-pressed="false" aria-label="Couper la caméra">📷<small>Caméra</small></button>' : ''}
-          <button type="button" id="hangup" class="call-btn call-end" aria-label="Raccrocher">📞<small>Raccrocher</small></button>
+          <button type="button" id="mute" class="call-btn" aria-pressed="false" aria-label="Couper le micro"><span class="ci">${icon('mic', 26)}</span><small>Micro</small></button>
+          ${video ? `<button type="button" id="cam" class="call-btn" aria-pressed="false" aria-label="Couper la caméra"><span class="ci">${icon('video', 26)}</span><small>Caméra</small></button>` : ''}
+          <button type="button" id="hangup" class="call-btn call-end" aria-label="Raccrocher"><span class="ci" style="transform:rotate(135deg)">${icon('phone', 26)}</span><small>Raccrocher</small></button>
         </div>
       </div>
       <script src="/static/call.js"></script>`, user))
@@ -189,20 +190,21 @@ export function registerCalls(app: Hono<any>, { layout, esc, avatar }: Deps) {
 }
 
 const CALL_CSS = `<style>
-.call{position:fixed;inset:0;z-index:1000;background:#0b141a;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.call{position:fixed;inset:0;z-index:1000;background:#1c1c1a;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center}
 .call-remote{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
 .call-who{position:relative;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px;padding:24px;text-shadow:0 1px 4px rgba(0,0,0,.6)}
 .call-who h2{font-size:26px;margin-top:8px}
-.call-who p{color:#d1d7db;font-size:16px;font-variant-numeric:tabular-nums}
+.call-who p{color:#c9ccc5;font-size:16px;font-variant-numeric:tabular-nums}
 .call.connected.video .call-who{position:absolute;top:16px;left:0;right:0;padding:8px}
 .call.connected.video .call-who > :first-child{display:none!important}
 .call-local{position:absolute;right:12px;bottom:120px;width:110px;height:160px;object-fit:cover;border-radius:12px;background:#222;border:2px solid rgba(255,255,255,.4);transform:scaleX(-1)}
 .call-bar{position:absolute;bottom:0;left:0;right:0;display:flex;justify-content:center;gap:22px;padding:20px 16px calc(20px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(0,0,0,.7))}
-.call-btn{width:68px;height:68px;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;font-size:24px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:none;cursor:pointer}
+.call-btn{width:68px;height:68px;border-radius:50%;background:rgba(255,255,255,.18);color:#fff;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:none;cursor:pointer}
+.call-btn .ci{display:flex}
 .call-btn small{font-size:10px;font-weight:600}
-.call-btn[aria-pressed=true]{background:#fff;color:#0b141a}
-.call-end{background:#e53935}
-.call-end:hover{background:#c62828}
+.call-btn[aria-pressed=true]{background:#fff;color:#1c1c1a}
+.call-end{background:#c4342d}
+.call-end:hover{background:#a52a24}
 .incoming{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:1100;width:min(94vw,420px);background:#0b141a;color:#fff;border-radius:18px;padding:16px;box-shadow:0 8px 30px rgba(0,0,0,.4);display:flex;align-items:center;gap:12px}
 .incoming .in-text{flex:1;min-width:0}
 .incoming b{display:block;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

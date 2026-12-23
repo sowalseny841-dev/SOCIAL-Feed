@@ -6,6 +6,7 @@
 //   admins/{uid}                    créé à la main dans la console Firebase
 import type { Hono } from 'hono'
 import { Firestore, FieldValue, FirebaseError, type Doc, type Write } from './firebase'
+import { icon } from './ui'
 
 type U = { uid: string; username: string; displayName: string; avatarUrl: string }
 type Deps = {
@@ -128,15 +129,15 @@ export function registerSocial(app: Hono<any>, { layout, esc, avatar, ago }: Dep
         const btn = d.id === viewer.uid ? '' : followButton(d.id, mineIds.has(d.id), true)
         return `<div class="card person-row">
           <a href="/profile/${esc(String(x.username || ''))}">${avatar(null, name, 44)}</a>
-          <div style="flex:1;min-width:0"><a href="/profile/${esc(String(x.username || ''))}" style="font-weight:700;color:#050505">${esc(name)}</a>
-          <div style="font-size:13px;color:#65676B">@${esc(String(x.username || ''))} · depuis ${ago(x.createdAt)}</div></div>${btn}</div>`
+          <div style="flex:1;min-width:0"><a href="/profile/${esc(String(x.username || ''))}" class="post-author">${esc(name)}</a>
+          <div style="font-size:13px;color:var(--muted)">@${esc(String(x.username || ''))} · depuis ${ago(x.createdAt)}</div></div>${btn}</div>`
       }).join('')
       const name = String(owner.data.displayName || owner.data.username)
       return c.html(layout(`${title} de ${name}`, `${SOCIAL_CSS}
         <div class="container" style="max-width:600px">
-          <a href="/profile/${esc(username)}" style="display:inline-block;margin-bottom:12px">← ${esc(name)}</a>
+          <a href="/profile/${esc(username)}" class="btn-ghost" style="margin:0 0 8px -8px">${icon('back', 18)} ${esc(name)}</a>
           <h2 style="margin-bottom:12px">${title} (${docs.length})</h2>
-          ${rows || `<div class="card" style="text-align:center;padding:32px;color:#65676B">${sub === 'followers' ? 'Aucun abonné pour l\'instant' : 'Aucun abonnement pour l\'instant'}</div>`}
+          ${rows || `<div class="card empty">${sub === 'followers' ? 'Aucun abonné pour l\'instant' : 'Aucun abonnement pour l\'instant'}</div>`}
         </div>`, viewer))
     })
   }
@@ -161,8 +162,8 @@ export function registerSocial(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     const db: Firestore = c.get('db')
     if (!(await isAdmin(db, me.uid))) {
       return c.html(layout('Accès réservé', `<div class="container"><div class="card" style="text-align:center;padding:40px">
-        <div style="font-size:40px">🔒</div><h2 style="margin:8px 0">Accès réservé aux administrateurs</h2>
-        <p style="color:#65676B">Pour devenir administrateur : Console Firebase → Firestore → collection <code>admins</code>,
+        <h2 style="margin:8px 0">Accès réservé aux administrateurs</h2>
+        <p style="color:var(--muted)">Pour devenir administrateur : Console Firebase → Firestore → collection <code>admins</code>,
         document dont l'identifiant est votre UID (Authentication → Utilisateurs).</p></div></div>`, me), 403)
     }
     const now = Date.now()
@@ -193,13 +194,13 @@ export function registerSocial(app: Hono<any>, { layout, esc, avatar, ago }: Dep
         ${x.excerpt ? `<div class="excerpt">« ${esc(String(x.excerpt))} »</div>` : ''}
         <div class="muted">Membre visé : <code>${esc(String(x.targetUserId || ''))}</code></div></div>
         <form method="POST" action="/api/admin/reports/${r.id}" class="report-actions">
-          <button name="status" value="resolved" class="btn-ok">✅ Traité</button>
+          <button name="status" value="resolved" class="btn-ok">Traité</button>
           <button name="status" value="dismissed" class="btn-no">Rejeter</button></form></div>`
     }).join('')
 
     return c.html(layout('Administration', `${SOCIAL_CSS}
       <div class="container" style="max-width:860px">
-        <h2 style="margin-bottom:4px">🛡️ Administration</h2>
+        <h2 style="margin-bottom:4px">Administration</h2>
         <p class="muted" style="margin-bottom:14px">Actif = a ouvert l'appli ou le site ce jour-là. Les contenus des groupes restent privés et ne sont pas comptés ici.</p>
         <div class="stat-grid">
           ${tile('Actifs aujourd\'hui', String(stats.dau), 'DAU')}
@@ -222,9 +223,9 @@ export function registerSocial(app: Hono<any>, { layout, esc, avatar, ago }: Dep
           <div style="overflow-x:auto"><table class="cohorts"><thead><tr><th>Inscrits</th><th>Membres</th><th>J1</th><th>Sem. 1</th><th>Sem. 2</th><th>Sem. 4</th></tr></thead>
           <tbody>${cohortRows}</tbody></table></div>
         </div>
-        <h3 style="margin:16px 0 8px">🚩 Signalements à traiter (${reports.length})</h3>
-        ${reportRows || '<div class="card muted" style="text-align:center;padding:24px">Aucun signalement en attente 🎉</div>'}
-        ${activity.length >= 20000 ? '<p class="muted">⚠️ Plus de 20 000 jours d\'activité : chiffres partiels. Au-delà, exporter vers BigQuery.</p>' : ''}
+        <h3 style="margin:16px 0 8px">Signalements à traiter (${reports.length})</h3>
+        ${reportRows || '<div class="card muted" style="text-align:center;padding:24px">Aucun signalement en attente.</div>'}
+        ${activity.length >= 20000 ? '<p class="muted">Attention : plus de 20 000 jours d\'activité : chiffres partiels. Au-delà, exporter vers BigQuery.</p>' : ''}
       </div>`, me))
   })
 
@@ -244,7 +245,7 @@ export function registerSocial(app: Hono<any>, { layout, esc, avatar, ago }: Dep
 export function followButton(uid: string, following: boolean, small = false) {
   return `<form method="POST" action="/api/users/${uid}/follow" class="follow-form">
     <input type="hidden" name="action" value="${following ? 'unfollow' : 'follow'}">
-    <button type="submit" class="btn-follow${following ? ' on' : ''}${small ? ' sm' : ''}" aria-pressed="${following}">${following ? '✓ Abonné' : '+ S\'abonner'}</button>
+    <button type="submit" class="btn-follow${following ? ' on' : ''}${small ? ' sm' : ''}" aria-pressed="${following}">${following ? 'Abonné' : 'S\'abonner'}</button>
   </form>`
 }
 
@@ -305,43 +306,47 @@ export function computeAdminStats(now: number, activity: { uid: string; day: str
 }
 
 export const SOCIAL_CSS = `<style>
-.btn-follow{background:#1877F2;color:#fff;border-radius:20px;padding:8px 18px;font-size:14px;white-space:nowrap}
-.btn-follow.on{background:#e4e6eb;color:#050505}
-.btn-msg{background:#e7f3ff;color:#1877F2;border-radius:20px;padding:8px 18px;font-size:14px;white-space:nowrap}
-.btn-follow.sm{padding:6px 14px;font-size:13px}
+.btn-follow{background:var(--accent);color:#fff;border-radius:999px;padding:8px 18px;font-size:14px;white-space:nowrap;border:1px solid var(--accent)}
+.btn-follow:hover{background:var(--accent-strong)}
+.btn-follow.on{background:#fff;color:var(--ink);border-color:var(--line)}
+.btn-follow.on:hover{background:var(--bg-soft)}
+.btn-msg{display:inline-flex;align-items:center;gap:6px;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 16px;font-size:14px;white-space:nowrap}
+.btn-msg:hover{background:var(--bg-soft)}
+.btn-follow.sm{padding:5px 13px;font-size:13px}
 .follow-form{display:inline}
 .person-row{display:flex;align-items:center;gap:12px;padding:12px 16px}
-.counts{display:flex;gap:20px;margin-top:10px;font-size:14px}
-.counts a,.counts span{color:#050505}
+.counts{display:flex;gap:20px;margin-top:14px;font-size:14px;color:var(--muted)}
+.counts a,.counts span{color:var(--muted)}
+.counts b{color:var(--ink)}
 .counts b{font-size:16px}
-.tabs{display:flex;background:#fff;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.1);margin-bottom:12px;overflow:hidden}
-.tabs a{flex:1;text-align:center;padding:12px;font-weight:600;color:#65676B;border-bottom:3px solid transparent}
-.tabs a.on{color:#1877F2;border-bottom-color:#1877F2}
-.tabs a:hover{text-decoration:none;background:#f0f2f5}
+.tabs{display:flex;gap:4px;margin:4px 0 12px;padding:4px;background:var(--bg-soft);border-radius:12px}
+.tabs a{flex:1;text-align:center;padding:8px;font-weight:600;font-size:14px;color:var(--muted);border-radius:9px}
+.tabs a.on{color:var(--ink);background:#fff;box-shadow:0 1px 2px rgba(28,28,26,.08)}
+.tabs a:hover{text-decoration:none;color:var(--ink)}
 .sugg h3{font-size:15px;margin-bottom:8px}
-.sugg-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f0f2f5}
+.sugg-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--bg-soft)}
 .sugg-row:last-child{border-bottom:none}
-.sugg-row small{display:block;color:#65676B;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sugg-row small{display:block;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:12px}
-.stat-tile{background:#fff;border-radius:12px;padding:14px 16px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
-.stat-label{font-size:13px;color:#65676B}
-.stat-value{font-size:28px;font-weight:800;margin-top:4px;font-variant-numeric:tabular-nums}
-.stat-sub{font-size:12px;color:#65676B;margin-top:2px}
-.chart{display:flex;align-items:flex-end;gap:2px;height:150px;border-bottom:1px solid #e4e6eb}
+.stat-tile{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+.stat-label{font-size:13px;color:var(--muted)}
+.stat-value{font-size:26px;font-weight:700;letter-spacing:-.02em;margin-top:4px;font-variant-numeric:tabular-nums}
+.stat-sub{font-size:12px;color:var(--muted);margin-top:2px}
+.chart{display:flex;align-items:flex-end;gap:2px;height:150px;border-bottom:1px solid var(--line)}
 .bar-col{flex:1;height:100%;display:flex;align-items:flex-end}
-.bar{width:100%;background:#1877F2;border-radius:3px 3px 0 0}
-.bar-col:hover .bar{background:#0B5ED7}
-.axis{display:flex;justify-content:space-between;font-size:11px;color:#65676B;margin-top:6px}
-.muted{color:#65676B;font-size:13px}
+.bar{width:100%;background:var(--accent);border-radius:3px 3px 0 0}
+.bar-col:hover .bar{background:var(--accent-strong)}
+.axis{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:6px}
+.muted{color:var(--muted);font-size:13px}
 table.cohorts{width:100%;border-collapse:collapse;font-size:13px}
-.cohorts th,.cohorts td{padding:6px 8px;text-align:center;border-bottom:1px solid #f0f2f5;white-space:nowrap}
+.cohorts th,.cohorts td{padding:6px 8px;text-align:center;border-bottom:1px solid var(--bg-soft);white-space:nowrap}
 .cohorts th:first-child,.cohorts td:first-child{text-align:left}
 .heat{display:inline-block;min-width:52px;padding:3px 6px;border-radius:6px;font-variant-numeric:tabular-nums;
-  background:color-mix(in srgb,#1877F2 calc(var(--p) * .55%),#f0f2f5);color:#050505}
+  background:color-mix(in srgb,var(--accent) calc(var(--p) * .55%),var(--bg-soft));color:var(--ink)}
 .na{color:#bcc0c4}
 .report{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
 .report .excerpt{font-style:italic;color:#444;margin:4px 0}
 .report-actions{display:flex;gap:6px}
-.btn-ok{background:#e7f3ff;color:#1877F2;padding:8px 12px}
-.btn-no{background:#f0f2f5;color:#050505;padding:8px 12px}
+.btn-ok{background:var(--accent-soft);color:var(--accent);padding:8px 12px}
+.btn-no{background:var(--bg-soft);color:var(--ink);padding:8px 12px}
 </style>`

@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { registerGroups, leaveAllGroups } from './groups'
 import { registerCalls } from './calls'
+import { icon, BASE_CSS, ICONS_SCRIPT } from './ui'
 import { registerSocial, activityWrite, dayOf, followingIds, followCounts, followingFeed, suggestions, followButton, isAdmin, SOCIAL_CSS } from './social'
 import { Auth, Firestore, FieldValue, FirebaseError, Storage, MEDIA_TYPES, MAX_IMAGE_BYTES, baseType, verifyIdToken, authMessage, type FirebaseEnv, type Doc } from './firebase'
 
@@ -68,7 +69,7 @@ function initials(name: string): string {
 }
 
 function colorFor(s: string): string {
-  const colors = ['#1877F2','#E91E63','#9C27B0','#FF5722','#4CAF50','#00BCD4','#FF9800','#3F51B5']
+  const colors = ['#2f6f5e','#8a5a44','#4f6390','#9a6b2f','#6d5a8a','#2f7486','#a14d5a','#5f7a3a']
   let h = 0; for (const c of s) h = (h*31 + c.charCodeAt(0)) & 0xffffffff
   return colors[Math.abs(h) % colors.length]
 }
@@ -154,71 +155,47 @@ function needLogin(c: any) {
 
 function layout(title: string, body: string, user?: {username:string;displayName:string;avatarUrl:string}): string {
   const nav = user ? `
-  <nav style="background:#1877F2;padding:0 16px;height:56px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;box-shadow:0 2px 8px rgba(0,0,0,.2);">
-    <a href="/" style="color:#fff;font-weight:900;font-size:20px;text-decoration:none;">📱 SocialFeed</a>
-    <div style="display:flex;gap:8px;align-items:center;">
-      <a href="/groups" title="Discussions" aria-label="Discussions" style="position:relative;color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">💬<span id="nav-groups-badge" hidden style="position:absolute;top:-4px;right:-6px;background:#E41E3F;color:#fff;border-radius:10px;font-size:11px;font-weight:700;min-width:18px;height:18px;padding:0 5px;display:flex;align-items:center;justify-content:center;border:2px solid #1877F2"></span></a>
-      <a href="/analytics" title="Statistiques" style="color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">📊</a>
-      <a href="/notifications" title="Notifications" style="position:relative;color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">🔔<span id="nav-notif-badge" hidden style="position:absolute;top:-4px;right:-6px;background:#E41E3F;color:#fff;border-radius:10px;font-size:11px;font-weight:700;min-width:18px;height:18px;padding:0 5px;display:flex;align-items:center;justify-content:center;border:2px solid #1877F2"></span></a>
-      <a href="/profile/${esc(user.username)}" style="text-decoration:none;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.15);padding:4px 10px 4px 4px;border-radius:20px;">
-        ${avatar(user.avatarUrl||null, user.displayName, 28)}
-        <span style="color:#fff;font-weight:600;font-size:14px;">${esc(user.displayName)}</span>
-      </a>
-      <a href="/logout" style="color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);" title="Déconnexion">🚪</a>
-    </div>
-  </nav>` : `
-  <nav style="background:#1877F2;padding:0 16px;height:56px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;">
-    <span style="color:#fff;font-weight:900;font-size:20px;">📱 SocialFeed</span>
-    <a href="/auth" style="color:#fff;text-decoration:none;font-weight:600;">Connexion</a>
-  </nav>`
+  <header class="topbar"><div class="topbar-in">
+    <a href="/" class="brand">Social<span>Feed</span></a>
+    <nav class="nav-links" aria-label="Navigation principale">
+      <a href="/">${icon('home', 22)}<span>Accueil</span></a>
+      <a href="/groups">${icon('chat', 22)}<span>Discussions</span><span id="nav-groups-badge" class="nav-badge" hidden></span></a>
+      <a href="/notifications">${icon('bell', 22)}<span>Notifications</span><span id="nav-notif-badge" class="nav-badge" hidden></span></a>
+      <a href="/analytics">${icon('chart', 22)}<span>Statistiques</span></a>
+      <a href="/profile/${esc(user.username)}" class="nav-profile">${icon('user', 22)}<span>Profil</span></a>
+    </nav>
+    <a href="/profile/${esc(user.username)}" class="nav-me" title="Mon profil">${avatar(user.avatarUrl||null, user.displayName, 32)}</a>
+    <a href="/logout" class="nav-out" title="Se déconnecter" aria-label="Se déconnecter">${icon('logout', 20)}</a>
+  </div></header>` : `
+  <header class="topbar"><div class="topbar-in">
+    <a href="/" class="brand">Social<span>Feed</span></a>
+    <a href="/auth" class="nav-login">Se connecter</a>
+  </div></header>`
 
   return `<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<meta name="theme-color" content="#1877F2">
-<title>${esc(title)} - SocialFeed</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>${esc(title)} · SocialFeed</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="icon" href="/favicon.ico" type="image/svg+xml">
-${user ? '<script src="/static/groups.js"></script>' : ''}
-<style>
-*{box-sizing:border-box;margin:0;padding:0}
-[hidden]{display:none!important}
-body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#f0f2f5;min-height:100vh}
-.container{max-width:680px;margin:0 auto;padding:16px}
-.card{background:#fff;border-radius:12px;padding:16px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
-input,textarea{width:100%;padding:12px;border:1.5px solid #ddd;border-radius:8px;font-size:15px;font-family:inherit;outline:none;transition:border .2s}
-input:focus,textarea:focus{border-color:#1877F2}
-button{cursor:pointer;border:none;border-radius:8px;padding:10px 20px;font-size:15px;font-weight:600;transition:all .15s}
-.btn-primary{background:#1877F2;color:#fff;width:100%;padding:14px}
-.btn-primary:hover{background:#166FE5}
-.btn-secondary{background:#e7f3ff;color:#1877F2}
-.btn-like{background:none;border:none;cursor:pointer;font-size:14px;color:#65676B;padding:6px 12px;border-radius:6px;}
-.btn-like:hover,.btn-like.liked{color:#1877F2;background:#e7f3ff}
-.btn-comment{background:none;border:none;cursor:pointer;font-size:14px;color:#65676B;padding:6px 12px;border-radius:6px;}
-.btn-comment:hover{color:#1877F2;background:#e7f3ff}
-.btn-delete{background:none;border:none;cursor:pointer;color:#c0392b;font-size:13px;padding:4px 8px}
-a{color:#1877F2;text-decoration:none}
-a:hover{text-decoration:underline}
-.error{background:#fff5f5;border:1px solid #f87171;color:#c0392b;padding:12px;border-radius:8px;margin-bottom:12px}
-.success{background:#f0fff4;border:1px solid #86efac;color:#166534;padding:12px;border-radius:8px;margin-bottom:12px}
-.spinner{display:inline-block;width:20px;height:20px;border:3px solid #e7f3ff;border-top:3px solid #1877F2;border-radius:50%;animation:spin .8s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-.divider{border:none;border-top:1px solid #e4e6eb;margin:8px 0}
-@media(max-width:680px){.container{padding:8px}}
-.post-header{display:flex;align-items:center;gap:10px;margin-bottom:10px}
-.post-actions{display:flex;gap:4px;border-top:1px solid #e4e6eb;padding-top:8px;margin-top:8px}
-.post-stats{display:flex;justify-content:space-between;font-size:13px;color:#65676B;padding:4px 0}
-.comment-item{display:flex;gap:8px;margin-bottom:10px;align-items:flex-start}
-.comment-bubble{background:#f0f2f5;border-radius:12px;padding:8px 12px;flex:1}
-</style>
+${user ? ICONS_SCRIPT + '<script src="/static/groups.js"></script>' : ''}
+${BASE_CSS}
 </head>
-<body>
-${nav}
-${body}
+<body${user ? ' class="tabs-bottom"' : ''}>
 <script>
-// Animations légères
+// Onglet actif ; pas de barre d'onglets en bas dans une discussion ou un appel (place pour écrire)
+(function(){var p=location.pathname;
+if(/^\\/groups\\/(?!new$)[^\\/]+$/.test(p)||/^\\/call\\//.test(p))document.body.classList.add('no-tabs');
+document.addEventListener('DOMContentLoaded',function(){document.querySelectorAll('.nav-links a').forEach(function(a){var h=a.getAttribute('href');if(h==='/'?p==='/':p.indexOf(h)===0)a.setAttribute('aria-current','page')})})})()
+</script>
+${nav}
+<main>
+${body}
+</main>
+<script>
 document.querySelectorAll('form:not([data-nospin])').forEach(f=>{
   f.addEventListener('submit',()=>{
     const btn=f.querySelector('button[type=submit]')
@@ -259,14 +236,11 @@ app.get('/', async (c) => {
   const user = c.get('user')
   if (!user) {
     return c.html(layout('Accueil', `
-    <div class="container" style="max-width:480px;padding-top:40px">
-      <div class="card" style="text-align:center;padding:40px 24px">
-        <div style="font-size:64px;margin-bottom:16px">📱</div>
-        <h1 style="color:#1877F2;font-size:28px;margin-bottom:8px">SocialFeed</h1>
-        <p style="color:#65676B;margin-bottom:24px">Rejoignez la communauté. Partagez, aimez, commentez.<br>Le même compte sur le site et sur l'application Android.</p>
-        <a href="/auth" style="display:block;background:#1877F2;color:#fff;padding:14px;border-radius:8px;font-weight:700;font-size:16px;margin-bottom:12px">Se connecter</a>
-        <a href="/auth?mode=register" style="display:block;background:#42B72A;color:#fff;padding:14px;border-radius:8px;font-weight:700;font-size:16px">Créer un compte</a>
-      </div>
+    <div class="container" style="max-width:440px;padding-top:56px">
+      <h1 style="font-size:30px;letter-spacing:-.03em;margin-bottom:10px">Les nouvelles de vos proches, au même endroit.</h1>
+      <p class="muted" style="font-size:16px;margin-bottom:28px">Publications, groupes de famille ou de quartier, messages et appels. Un seul compte pour le site et l'application Android.</p>
+      <a href="/auth?mode=register" class="btn-primary" style="display:block;text-align:center;border-radius:10px;font-weight:600;margin-bottom:10px">Créer un compte</a>
+      <a href="/auth" class="btn-outline">J'ai déjà un compte</a>
     </div>`))
   }
 
@@ -285,13 +259,13 @@ app.get('/', async (c) => {
 
   const postsHtml = posts.length === 0
     ? (tab === 'abonnements'
-      ? `<div class="card" style="text-align:center;padding:40px;color:#65676B">
-        <div style="font-size:40px;margin-bottom:12px">👋</div>
+      ? `<div class="card empty">
+        ${icon('users', 36)}
         <p>${following.length ? 'Les personnes que vous suivez n\'ont rien publié pour l\'instant.' : 'Vous ne suivez encore personne.'}<br>Abonnez-vous à des membres pour voir leurs publications ici.</p>
        </div>`
-      : `<div class="card" style="text-align:center;padding:40px;color:#65676B">
-        <div style="font-size:40px;margin-bottom:12px">🌟</div>
-        <p>Aucune publication pour l'instant.<br>Soyez le premier à publier !</p>
+      : `<div class="card empty">
+        ${icon('edit', 36)}
+        <p>Rien de publié pour l'instant. Écrivez la première publication.</p>
        </div>`)
     : posts.map((p, i) => {
       const likedByMe = !!liked[i]
@@ -300,35 +274,31 @@ app.get('/', async (c) => {
       <div class="post-header">
         <a href="/profile/${esc(p.username)}">${avatar(p.avatarUrl, p.displayName)}</a>
         <div style="flex:1">
-          <a href="/profile/${esc(p.username)}" style="font-weight:700;color:#050505">${esc(p.displayName)}</a>
-          <div style="font-size:12px;color:#65676B">@${esc(p.username)} · ${ago(p.createdAt)}</div>
+          <a href="/profile/${esc(p.username)}" class="post-author">${esc(p.displayName)}</a>
+          <div class="post-sub">@${esc(p.username)} · ${ago(p.createdAt)}</div>
         </div>
-        ${p.userId === user.uid ? `<form method="POST" action="/api/posts/${p.id}/delete" style="display:inline" onsubmit="return confirm('Supprimer ?')"><button class="btn-delete" type="submit" aria-label="Supprimer">🗑️</button></form>` : (followSet.has(p.userId) ? '' : followButton(p.userId, false, true))}
+        ${p.userId === user.uid ? `<form method="POST" action="/api/posts/${p.id}/delete" style="display:inline" onsubmit="return confirm('Supprimer cette publication ?')" data-nospin><button class="btn-delete" type="submit" aria-label="Supprimer la publication" title="Supprimer">${icon('trash', 18)}</button></form>` : (followSet.has(p.userId) ? '' : followButton(p.userId, false, true))}
       </div>
-      <p style="font-size:15px;line-height:1.5;white-space:pre-wrap;margin-bottom:10px">${esc(p.content)}</p>
-      ${p.imageUrl && isHttpUrl(p.imageUrl) ? `<img src="${esc(p.imageUrl)}" style="width:100%;border-radius:8px;margin-bottom:10px;max-height:400px;object-fit:cover;" loading="lazy" alt="">` : ''}
-      <div class="post-stats">
-        <span>${p.likesCount} J'aime</span>
-        <span>${p.commentsCount} commentaire${p.commentsCount>1?'s':''}</span>
-      </div>
+      ${p.content ? `<p class="post-text">${esc(p.content)}</p>` : ''}
+      ${p.imageUrl && isHttpUrl(p.imageUrl) ? `<img src="${esc(p.imageUrl)}" class="post-img" loading="lazy" alt="">` : ''}
       <div class="post-actions">
-        <form method="POST" action="/api/posts/${p.id}/like" style="flex:1">
-          <button class="btn-like ${likedByMe?'liked':''}" type="submit" style="width:100%">
-            ${likedByMe ? '❤️' : '🤍'} J'aime
+        <form method="POST" action="/api/posts/${p.id}/like" data-nospin>
+          <button class="btn-like ${likedByMe?'liked':''}" type="submit" aria-pressed="${likedByMe}" aria-label="J'aime${p.likesCount ? ` (${p.likesCount})` : ''}">
+            ${icon('heart', 19)}<span>${p.likesCount || 'J\'aime'}</span>
           </button>
         </form>
-        <button class="btn-comment" onclick="toggleComments('${p.id}')" style="flex:1">
-          💬 Commenter
+        <button class="btn-comment" type="button" onclick="toggleComments('${p.id}')" aria-label="Commentaires${p.commentsCount ? ` (${p.commentsCount})` : ''}">
+          ${icon('comment', 19)}<span>${p.commentsCount || 'Commenter'}</span>
         </button>
       </div>
       <div id="comments-${p.id}" style="display:none;margin-top:12px">
         <form method="POST" action="/api/posts/${p.id}/comment" style="display:flex;gap:8px;margin-bottom:12px">
           ${avatar(user.avatarUrl||null, user.displayName, 32)}
-          <input name="content" placeholder="Écrire un commentaire…" required maxlength="1000" style="flex:1;padding:8px 12px;border-radius:20px;border:1.5px solid #ddd">
-          <button type="submit" style="background:#1877F2;color:#fff;border:none;border-radius:20px;padding:8px 16px;cursor:pointer" aria-label="Envoyer">→</button>
+          <input name="content" placeholder="Écrire un commentaire…" required maxlength="1000" style="flex:1;padding:8px 14px;border-radius:999px">
+          <button type="submit" style="background:var(--accent);color:#fff;border-radius:999px;padding:0 14px;display:flex;align-items:center" aria-label="Envoyer le commentaire">${icon('send', 18)}</button>
         </form>
         <div id="comments-list-${p.id}">
-          <a href="/post/${p.id}" style="font-size:13px;color:#65676B">Voir les ${p.commentsCount} commentaire${p.commentsCount>1?'s':''}…</a>
+          ${p.commentsCount ? `<a href="/post/${p.id}" style="font-size:13px;color:var(--muted)">Voir ${p.commentsCount > 1 ? `les ${p.commentsCount} commentaires` : 'le commentaire'}</a>` : ''}
         </div>
       </div>
     </div>`}).join('')
@@ -341,31 +311,31 @@ app.get('/', async (c) => {
         ${avatar(user.avatarUrl||null, user.displayName)}
         <div style="flex:1">
           <form method="POST" action="/api/posts" enctype="multipart/form-data" id="post-form">
-            <textarea name="content" placeholder="Quoi de neuf, ${esc(user.displayName)} ?" rows="3" maxlength="2000" style="resize:none;border-radius:20px;background:#f0f2f5;border:1.5px solid #e4e6eb;padding:10px 16px;font-size:15px"></textarea>
+            <textarea name="content" placeholder="Quoi de neuf, ${esc(user.displayName.split(' ')[0])} ?" aria-label="Nouvelle publication" rows="2" maxlength="2000" style="resize:none;border:none;padding:8px 2px;font-size:16px;box-shadow:none"></textarea>
             <div id="post-preview" hidden style="position:relative;margin-top:8px">
               <img alt="Photo choisie" style="width:100%;max-height:300px;object-fit:cover;border-radius:12px">
-              <button type="button" id="post-photo-remove" aria-label="Retirer la photo" style="position:absolute;top:8px;right:8px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;font-size:16px">✕</button>
+              <button type="button" id="post-photo-remove" aria-label="Retirer la photo" style="position:absolute;top:8px;right:8px;background:rgba(0,0,0,.6);color:#fff;border-radius:50%;width:32px;height:32px;padding:0;display:flex;align-items:center;justify-content:center">${icon('x', 18)}</button>
             </div>
             ${c.req.query('err') === 'photo' ? '<div class="error" style="margin-top:8px">Cette photo n\'a pas pu être envoyée (format JPEG, PNG ou WebP, 10 Mo maximum).</div>' : ''}
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
-              <label style="cursor:pointer;color:#45bd62;font-weight:600;padding:8px 12px;border-radius:20px;background:#f0f2f5">📷 Photo
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:10px;border-top:1px solid var(--line)">
+              <label class="btn-ghost" style="cursor:pointer">${icon('image', 19)} Photo
                 <input type="file" name="image" accept="image/jpeg,image/png,image/webp" id="post-photo" hidden>
               </label>
-              <button type="submit" id="post-submit" style="background:#1877F2;color:#fff;border:none;border-radius:20px;padding:8px 20px;font-weight:600;cursor:pointer">Publier</button>
+              <button type="submit" id="post-submit" style="background:var(--accent);color:#fff;border-radius:999px;padding:8px 20px">Publier</button>
             </div>
           </form>
         </div>
       </div>
     </div>
     <nav class="tabs" aria-label="Fil">
-      <a href="/" class="${tab === 'tous' ? 'on' : ''}" ${tab === 'tous' ? 'aria-current="page"' : ''}>🌍 Pour vous</a>
-      <a href="/?tab=abonnements" class="${tab === 'abonnements' ? 'on' : ''}" ${tab === 'abonnements' ? 'aria-current="page"' : ''}>👥 Abonnements${following.length ? ` (${following.length})` : ''}</a>
+      <a href="/" class="${tab === 'tous' ? 'on' : ''}" ${tab === 'tous' ? 'aria-current="page"' : ''}>Pour vous</a>
+      <a href="/?tab=abonnements" class="${tab === 'abonnements' ? 'on' : ''}" ${tab === 'abonnements' ? 'aria-current="page"' : ''}>Abonnements${following.length ? ` (${following.length})` : ''}</a>
     </nav>
     ${sugg.length ? `<div class="card sugg">
-      <h3>✨ Personnes à suivre</h3>
+      <h3>Personnes à suivre</h3>
       ${sugg.map(s => `<div class="sugg-row">
         <a href="/profile/${esc(s.username)}">${avatar(s.avatarUrl, s.displayName, 40)}</a>
-        <div style="flex:1;min-width:0"><a href="/profile/${esc(s.username)}" style="font-weight:700;color:#050505">${esc(s.displayName)}</a><small>${esc(s.reason)}</small></div>
+        <div style="flex:1;min-width:0"><a href="/profile/${esc(s.username)}" class="post-author">${esc(s.displayName)}</a><small>${esc(s.reason)}</small></div>
         ${followButton(s.uid, false, true)}
       </div>`).join('')}
     </div>` : ''}
@@ -395,38 +365,32 @@ app.get('/auth', (c) => {
   const nextQs = next ? `&next=${encodeURIComponent(next)}` : ''
 
   const html = `
-  <div class="container" style="max-width:460px;padding-top:32px">
-    <div class="card" style="padding:32px">
-      <div style="text-align:center;margin-bottom:24px">
-        <div style="font-size:48px">📱</div>
-        <h1 style="color:#1877F2;font-size:24px;margin-top:8px">${isReg ? 'Créer un compte' : 'Connexion'}</h1>
-        <p style="color:#65676B;font-size:14px;margin-top:4px">${isReg ? 'Rejoignez SocialFeed' : 'Bienvenue sur SocialFeed'}</p>
-        <p style="color:#65676B;font-size:13px;margin-top:4px">Le même compte fonctionne sur le site et sur l'application Android.</p>
+  <div class="container" style="max-width:420px;padding-top:40px">
+    <div class="card" style="padding:28px 24px">
+      <div style="margin-bottom:22px">
+        <h1 style="font-size:24px">${isReg ? 'Créer un compte' : 'Se connecter'}</h1>
+        <p class="muted" style="font-size:14px;margin-top:4px">Le même compte sert sur le site et dans l'application Android.</p>
       </div>
       ${deleted ? `<div class="success">Votre compte a été supprimé. Au revoir !</div>` : ''}
       ${err ? `<div class="error">${esc(err)}</div>` : ''}
-      ${next.startsWith('/g/') ? `<div class="success">👥 Connectez-vous ou créez un compte pour rejoindre le groupe.</div>` : ''}
+      ${next.startsWith('/g/') ? `<div class="success">Connectez-vous ou créez un compte pour rejoindre le groupe.</div>` : ''}
       <form method="POST" action="/api/auth/${isReg ? 'register' : 'login'}">
         ${next ? `<input type="hidden" name="next" value="${esc(next)}">` : ''}
         ${isReg ? `
-        <div style="margin-bottom:12px">
-          <input name="display_name" placeholder="Prénom et Nom" required maxlength="60" autocomplete="name">
-        </div>
-        <div style="margin-bottom:12px">
-          <input name="username" placeholder="Nom d'utilisateur (sans espaces)" required pattern="[a-zA-Z0-9_]{3,30}" title="3 à 30 lettres, chiffres ou _" autocomplete="username">
-        </div>` : ''}
-        <div style="margin-bottom:12px">
-          <input name="email" type="email" placeholder="Adresse email" required autocomplete="email">
-        </div>
-        <div style="margin-bottom:20px">
-          <input name="password" type="password" placeholder="Mot de passe" required minlength="8" autocomplete="${isReg?'new-password':'current-password'}">
-        </div>
+        <label class="field"><span>Prénom et nom</span>
+          <input name="display_name" required maxlength="60" autocomplete="name"></label>
+        <label class="field"><span>Nom d'utilisateur</span>
+          <input name="username" placeholder="ex. aissatou_sow" required pattern="[a-zA-Z0-9_]{3,30}" title="3 à 30 lettres, chiffres ou _" autocomplete="username" autocapitalize="none"></label>` : ''}
+        <label class="field"><span>Adresse e-mail</span>
+          <input name="email" type="email" required autocomplete="email" autocapitalize="none"></label>
+        <label class="field" style="margin-bottom:20px"><span>Mot de passe${isReg ? ' <small class="muted">(8 caractères minimum)</small>' : ''}</span>
+          <input name="password" type="password" required minlength="8" autocomplete="${isReg?'new-password':'current-password'}"></label>
         <button type="submit" class="btn-primary">${isReg ? 'Créer mon compte' : 'Se connecter'}</button>
       </form>
-      <hr class="divider" style="margin:20px 0">
-      <a href="/auth?mode=${isReg?'login':'register'}${nextQs}" style="display:block;text-align:center;background:${isReg?'#f0f2f5':'#42B72A'};color:${isReg?'#1877F2':'#fff'};padding:12px;border-radius:8px;font-weight:600">
-        ${isReg ? 'Déjà un compte ? Se connecter' : 'Créer un nouveau compte'}
-      </a>
+      <p style="text-align:center;margin-top:18px;font-size:14px" class="muted">
+        ${isReg ? 'Déjà inscrit(e) ?' : 'Pas encore de compte ?'}
+        <a href="/auth?mode=${isReg?'login':'register'}${nextQs}" style="font-weight:600">${isReg ? 'Se connecter' : 'Créer un compte'}</a>
+      </p>
     </div>
   </div>`
 
@@ -619,43 +583,39 @@ app.get('/post/:id', async (c) => {
     <div class="comment-item">
       <a href="/profile/${esc(cm.username)}">${avatar(cm.userAvatarUrl, cm.displayName || 'Utilisateur', 32)}</a>
       <div class="comment-bubble">
-        <div style="font-weight:700;font-size:13px">${esc(cm.displayName || 'Utilisateur')} <span style="font-weight:400;color:#65676B">· ${ago(cm.createdAt)}</span></div>
+        <div style="font-weight:700;font-size:13px">${esc(cm.displayName || 'Utilisateur')} <span style="font-weight:400;color:var(--muted)">· ${ago(cm.createdAt)}</span></div>
         <div style="font-size:14px;margin-top:2px;white-space:pre-wrap">${esc(cm.content)}</div>
       </div>
     </div>`).join('')
 
   const html = `
   <div class="container" style="max-width:600px">
-    <a href="/" style="display:inline-flex;align-items:center;gap:4px;margin-bottom:12px;color:#65676B">← Retour</a>
+    <a href="/" class="btn-ghost" style="margin:0 0 8px -8px">${icon('back', 18)} Retour</a>
     <div class="card">
       <div class="post-header">
         <a href="/profile/${esc(post.username)}">${avatar(post.avatarUrl, post.displayName)}</a>
         <div>
-          <a href="/profile/${esc(post.username)}" style="font-weight:700;color:#050505">${esc(post.displayName)}</a>
-          <div style="font-size:12px;color:#65676B">@${esc(post.username)} · ${ago(post.createdAt)}</div>
+          <a href="/profile/${esc(post.username)}" class="post-author">${esc(post.displayName)}</a>
+          <div class="post-sub">@${esc(post.username)} · ${ago(post.createdAt)}</div>
         </div>
       </div>
-      <p style="font-size:16px;line-height:1.6;white-space:pre-wrap">${esc(post.content)}</p>
-      ${post.imageUrl && isHttpUrl(post.imageUrl) ? `<img src="${esc(post.imageUrl)}" style="width:100%;border-radius:8px;margin-top:12px" alt="">` : ''}
-      <div class="post-stats" style="margin-top:12px">
-        <span>${post.likesCount} J'aime</span>
-        <span>${post.commentsCount} commentaire${post.commentsCount>1?'s':''}</span>
-      </div>
+      <p class="post-text" style="font-size:16px">${esc(post.content)}</p>
+      ${post.imageUrl && isHttpUrl(post.imageUrl) ? `<img src="${esc(post.imageUrl)}" class="post-img" style="max-height:none" alt="">` : ''}
       <div class="post-actions">
-        <form method="POST" action="/api/posts/${post.id}/like" style="flex:1">
-          <button class="btn-like ${likedDoc?'liked':''}" type="submit" style="width:100%">${likedDoc?'❤️':'🤍'} J'aime</button>
+        <form method="POST" action="/api/posts/${post.id}/like" data-nospin>
+          <button class="btn-like ${likedDoc?'liked':''}" type="submit" aria-pressed="${!!likedDoc}">${icon('heart', 19)}<span>${post.likesCount || 'J\'aime'}</span></button>
         </form>
       </div>
     </div>
 
     <div class="card">
-      <h3 style="margin-bottom:16px;font-size:16px">💬 Commentaires (${post.commentsCount})</h3>
-      ${commentsHtml || '<p style="color:#65676B;text-align:center;padding:20px 0">Aucun commentaire. Soyez le premier !</p>'}
+      <h3 style="margin-bottom:14px">Commentaires${post.commentsCount ? ` <span class="muted" style="font-weight:500">${post.commentsCount}</span>` : ''}</h3>
+      ${commentsHtml || '<p class="muted" style="padding:6px 0 4px">Pas encore de commentaire.</p>'}
       <hr class="divider" style="margin:16px 0">
       <form method="POST" action="/api/posts/${post.id}/comment" style="display:flex;gap:8px;align-items:center">
         ${avatar(user.avatarUrl||null, user.displayName, 36)}
-        <input name="content" placeholder="Écrire un commentaire…" required maxlength="1000" style="flex:1;border-radius:20px;padding:10px 16px">
-        <button type="submit" style="background:#1877F2;color:#fff;border:none;border-radius:20px;padding:10px 18px;cursor:pointer;font-weight:600">Envoyer</button>
+        <input name="content" placeholder="Écrire un commentaire…" required maxlength="1000" style="flex:1;border-radius:999px;padding:10px 16px">
+        <button type="submit" style="background:var(--accent);color:#fff;border-radius:999px;padding:10px 18px">Envoyer</button>
       </form>
     </div>
   </div>`
@@ -672,7 +632,7 @@ app.get('/profile/:username', async (c) => {
   const username = c.req.param('username').toLowerCase()
   const found = /^[a-z0-9_]{1,30}$/.test(username)
     ? await db.query({ collection: 'users', where: [['username', '==', username]], limit: 1 }) : []
-  if (!found.length) return c.html(layout('Profil introuvable', '<div class="container"><div class="card" style="padding:40px;text-align:center">Profil introuvable</div></div>', viewer), 404)
+  if (!found.length) return c.html(layout('Profil introuvable', '<div class="container"><div class="card empty">Ce profil n\'existe pas ou a été supprimé.</div></div>', viewer), 404)
   const profileUser = toUser(found[0].id, found[0].data)
   const createdAt: Date | null = found[0].data.createdAt instanceof Date ? found[0].data.createdAt : null
 
@@ -689,10 +649,10 @@ app.get('/profile/:username', async (c) => {
   const postsHtml = userPosts.map(p => `
     <a href="/post/${p.id}" style="display:block;text-decoration:none;color:inherit">
       <div class="card" style="margin-bottom:8px">
-        <p style="font-size:15px;line-height:1.4;margin-bottom:8px;white-space:pre-wrap">${esc(p.content)}</p>
-        <div style="font-size:13px;color:#65676B;display:flex;gap:16px">
-          <span>❤️ ${p.likesCount}</span>
-          <span>💬 ${p.commentsCount}</span>
+        <p class="post-text" style="margin-bottom:8px">${esc(p.content)}</p>
+        <div class="post-sub" style="display:flex;gap:14px;align-items:center">
+          <span style="display:inline-flex;gap:4px;align-items:center">${icon('heart', 15)} ${p.likesCount}</span>
+          <span style="display:inline-flex;gap:4px;align-items:center">${icon('comment', 15)} ${p.commentsCount}</span>
           <span>${ago(p.createdAt)}</span>
         </div>
       </div>
@@ -700,30 +660,31 @@ app.get('/profile/:username', async (c) => {
 
   const html = `
   <div class="container" style="max-width:600px">
-    <div class="card" style="padding:0;overflow:hidden">
-      <div style="background:linear-gradient(135deg,#1877F2,#42B72A);height:120px;position:relative">
-        <div style="position:absolute;bottom:-30px;left:20px">
-          ${avatar(profileUser.avatarUrl, profileUser.displayName, 80)}
+    <div class="card" style="padding:22px 20px">
+      <div style="display:flex;align-items:center;gap:16px">
+        ${avatar(profileUser.avatarUrl, profileUser.displayName, 76)}
+        <div style="flex:1;min-width:0">
+          <h1 style="font-size:22px;overflow-wrap:anywhere">${esc(profileUser.displayName)}</h1>
+          <p class="muted">@${esc(profileUser.username)}</p>
         </div>
-        ${isOwn ? `<a href="/settings" style="position:absolute;top:12px;right:12px;background:rgba(255,255,255,.9);color:#050505;padding:6px 12px;border-radius:20px;font-size:13px;font-weight:600">✏️ Modifier</a>` : ''}
+        ${isOwn ? `<a href="/settings" class="btn-ghost" style="border:1px solid var(--line)">${icon('edit', 16)} Modifier</a>` : ''}
       </div>
-      <div style="padding:48px 20px 20px">
-        <h2 style="font-size:20px;font-weight:800">${esc(profileUser.displayName)}</h2>
-        <p style="color:#65676B;margin-bottom:4px">@${esc(profileUser.username)}</p>
+      <div>
         ${profileUser.bio ? `<p style="margin-top:8px;font-size:14px">${esc(profileUser.bio)}</p>` : ''}
-        ${createdAt ? `<p style="margin-top:8px;font-size:13px;color:#65676B">Membre depuis ${createdAt.toLocaleDateString('fr-FR')}</p>` : ''}
+        ${createdAt ? `<p style="margin-top:8px;font-size:13px;color:var(--muted)">Membre depuis ${createdAt.toLocaleDateString('fr-FR')}</p>` : ''}
         <div class="counts">
           <span><b>${totalPosts}</b> publication${totalPosts > 1 ? 's' : ''}</span>
           <a href="/profile/${esc(profileUser.username)}/abonnes"><b>${counts.followers}</b> abonné${counts.followers > 1 ? 's' : ''}</a>
           <a href="/profile/${esc(profileUser.username)}/abonnements"><b>${counts.following}</b> abonnement${counts.following > 1 ? 's' : ''}</a>
         </div>
         ${isOwn ? '' : `<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${followButton(profileUser.uid, !!followsThem)}
-          <form method="POST" action="/api/dm/${profileUser.uid}" style="display:inline"><button type="submit" class="btn-msg">💬 Message</button></form></div>`}
+          <form method="POST" action="/api/dm/${profileUser.uid}" style="display:inline"><button type="submit" class="btn-msg">${icon('chat', 17)} Message</button></form></div>`}
+        ${isOwn ? `<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap"><a href="/analytics" class="btn-ghost" style="border:1px solid var(--line)">${icon('chart', 16)} Mes statistiques</a><a href="/logout" class="btn-ghost" style="border:1px solid var(--line)">${icon('logout', 16)} Se déconnecter</a></div>` : ''}
       </div>
     </div>
     ${SOCIAL_CSS}
-    <h3 style="margin:16px 0 8px;font-size:16px">Publications (${totalPosts})</h3>
-    ${postsHtml || '<div class="card" style="text-align:center;padding:32px;color:#65676B">Aucune publication</div>'}
+    <h3 style="margin:20px 2px 10px">Publications</h3>
+    ${postsHtml || '<div class="card empty">Aucune publication pour l\'instant.</div>'}
   </div>`
 
   return c.html(layout(`Profil de ${profileUser.displayName}`, html, viewer))
@@ -744,32 +705,32 @@ app.get('/settings', async (c) => {
   const html = `
   <div class="container" style="max-width:520px">
     <div class="card" id="photo">
-      <h2 style="margin-bottom:14px">📷 Photo de profil</h2>
+      <h2 style="margin-bottom:14px">Photo de profil</h2>
       ${avatarErr ? '<div class="error">Cette photo n\'a pas pu être envoyée (JPEG, PNG ou WebP, 5 Mo maximum).</div>' : ''}
       <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
         <div id="avatar-preview">${avatar(user.avatarUrl, user.displayName, 96)}</div>
         <div style="display:flex;flex-direction:column;gap:8px;flex:1;min-width:180px">
           <form method="POST" action="/api/settings/avatar" enctype="multipart/form-data" id="avatar-form">
-            <label class="btn-primary" style="display:block;text-align:center;cursor:pointer;padding:10px 16px;border-radius:8px">
+            <label class="btn-primary" style="display:block;text-align:center;cursor:pointer;padding:10px 16px;border-radius:10px;font-weight:600">
               <span id="avatar-label">${user.avatarUrl ? 'Changer de photo' : 'Choisir une photo'}</span>
               <input type="file" name="photo" id="avatar-input" accept="image/jpeg,image/png,image/webp" hidden>
             </label>
           </form>
           ${user.avatarUrl ? `<form method="POST" action="/api/settings/avatar" onsubmit="return confirm('Retirer votre photo de profil ?')">
             <input type="hidden" name="action" value="remove">
-            <button type="submit" style="width:100%;background:#f0f2f5;color:#050505">Retirer la photo</button>
+            <button type="submit" style="width:100%;background:var(--bg-soft);color:var(--ink)">Retirer la photo</button>
           </form>` : ''}
         </div>
       </div>
-      <p style="font-size:13px;color:#65676B;margin-top:10px">Visible sur votre profil, vos publications et vos commentaires, sur le site et dans l'appli.</p>
+      <p style="font-size:13px;color:var(--muted);margin-top:10px">Visible sur votre profil, vos publications et vos commentaires, sur le site et dans l'appli.</p>
     </div>
     <script src="/static/media.js"></script>
     <script>SFMedia.avatarForm(document.getElementById('avatar-form'))</script>
 
     <div class="card">
-      <h2 style="margin-bottom:20px">✏️ Modifier mon profil</h2>
+      <h2 style="margin-bottom:18px">Mon profil</h2>
       ${err ? `<div class="error">${esc(err)}</div>` : ''}
-      ${ok ? `<div class="success">✅ Profil mis à jour !</div>` : ''}
+      ${ok ? `<div class="success">Profil enregistré.</div>` : ''}
       <form method="POST" action="/api/settings">
         <div style="margin-bottom:12px">
           <label style="display:block;font-weight:600;margin-bottom:6px">Nom d'affichage</label>
@@ -781,25 +742,25 @@ app.get('/settings', async (c) => {
         </div>
         <label style="display:flex;gap:10px;align-items:flex-start;margin-bottom:20px;cursor:pointer">
           <input type="checkbox" name="notify_activity" value="1" ${notifyActivity ? 'checked' : ''} style="width:20px;height:20px;flex-shrink:0;margin-top:2px">
-          <span><b>Notifications d'activité sur le téléphone</b><br><span style="font-size:13px;color:#65676B">« J'aime », commentaires et nouveaux abonnés (application Android)</span></span>
+          <span><b>Notifications d'activité sur le téléphone</b><br><span style="font-size:13px;color:var(--muted)">« J'aime », commentaires et nouveaux abonnés (application Android)</span></span>
         </label>
         <button type="submit" class="btn-primary">Enregistrer</button>
       </form>
-      ${admin ? '<p style="margin-top:14px;text-align:center"><a href="/admin">🛡️ Administration</a></p>' : ''}
+      ${admin ? '<p style="margin-top:14px;text-align:center"><a href="/admin">Administration</a></p>' : ''}
       <hr class="divider" style="margin:20px 0">
-      <a href="/profile/${esc(user.username)}" style="display:block;text-align:center;color:#65676B">← Voir mon profil</a>
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><a href="/profile/${esc(user.username)}" class="btn-ghost">${icon('user', 17)} Voir mon profil</a><a href="/logout" class="btn-ghost">${icon('logout', 17)} Se déconnecter</a></div>
     </div>
 
     <div class="card" id="delete">
-      <h3 style="margin-bottom:8px;color:#c0392b">🗑 Supprimer mon compte</h3>
-      <p style="font-size:14px;color:#65676B;margin-bottom:12px">
+      <h3 style="margin-bottom:8px;color:var(--danger)">Supprimer mon compte</h3>
+      <p style="font-size:14px;color:var(--muted);margin-bottom:12px">
         Seront supprimés définitivement : votre profil, vos publications, vos commentaires, vos « J'aime »
         et le contenu de vos messages de groupe. Vous quitterez tous vos groupes.
         Cela vaut aussi pour l'application Android (c'est le même compte). Action irréversible.
       </p>
       <form method="POST" action="/api/account/delete" onsubmit="return confirm('Supprimer définitivement votre compte ?')">
         <input name="password" type="password" required placeholder="Votre mot de passe, pour confirmer" autocomplete="current-password" style="margin-bottom:10px">
-        <button type="submit" style="background:#fff5f5;color:#c0392b;width:100%">Supprimer définitivement mon compte</button>
+        <button type="submit" style="background:var(--danger-soft);color:var(--danger);width:100%">Supprimer définitivement mon compte</button>
       </form>
     </div>
   </div>`
@@ -931,7 +892,7 @@ app.get('/notifications', async (c) => {
     .sort((a, b) => (b.d.data.createdAt?.getTime?.() || 0) - (a.d.data.createdAt?.getTime?.() || 0)).slice(0, 30)
 
   const notifsHtml = notifs.length === 0
-    ? '<div class="card" style="text-align:center;padding:40px;color:#65676B">Aucune notification</div>'
+    ? `<div class="card empty">${icon('bell', 36)}<p>Rien de neuf. Les « J'aime », commentaires et nouveaux abonnés apparaîtront ici.</p></div>`
     : notifs.map(({ type, d }) => {
       const n = d.data
       const name = n.displayName || 'Quelqu\'un'
@@ -939,19 +900,19 @@ app.get('/notifications', async (c) => {
       <div class="card" style="display:flex;align-items:center;gap:12px;padding:12px 16px">
         <a href="/profile/${esc(n.username)}">${avatar(n.userAvatarUrl, name, 44)}</a>
         <div style="flex:1">
-          <span style="font-weight:700">${esc(name)}</span>
+          <span style="font-weight:650">${esc(name)}</span>
           ${type === 'like'
             ? ` a aimé votre <a href="/post/${postIdOf(d)}">publication</a>`
             : type === 'follow' ? ' s\'est abonné(e) à vous'
             : ` a commenté : <em>"${esc(n.content)}"</em> sur votre <a href="/post/${postIdOf(d)}">publication</a>`}
-          <div style="font-size:12px;color:#65676B;margin-top:2px">${ago(n.createdAt)}</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px">${ago(n.createdAt)}</div>
         </div>
-        ${type === 'follow' && !iFollow.has(n.userId) ? followButton(n.userId, false, true) : `<span style="font-size:20px">${type==='like'?'❤️':type==='follow'?'👤':'💬'}</span>`}
+        ${type === 'follow' && !iFollow.has(n.userId) ? followButton(n.userId, false, true) : `<span class="notif-kind notif-${type}">${icon(type==='like'?'heart':type==='follow'?'user-plus':'comment', 17)}</span>`}
       </div>`}).join('')
 
   const html = `
   <div class="container" style="max-width:600px">
-    <h2 style="margin-bottom:16px">🔔 Notifications</h2>
+    <div class="page-head"><h1>Notifications</h1></div>
     ${notifsHtml}
   </div>
   ${SOCIAL_CSS}`
@@ -1047,7 +1008,7 @@ app.get('/analytics', async (c) => {
       <a href="/post/${p.id}" class="rank-row">
         <span class="rank">${i + 1}</span>
         <span class="rank-text">${esc(p.content.length > 80 ? p.content.slice(0, 80) + '…' : p.content)}</span>
-        <span class="rank-meta">${p.likes} ❤️ · ${p.comments} 💬</span>
+        <span class="rank-meta">${p.likes} j'aime · ${p.comments} comm.</span>
       </a>`).join('')
 
   const fansHtml = fans.length === 0
@@ -1062,39 +1023,39 @@ app.get('/analytics', async (c) => {
   const html = `
   <style>
     .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:12px}
-    .stat-tile{background:#fff;border-radius:12px;padding:14px 16px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
-    .stat-label{font-size:13px;color:#65676B}
-    .stat-value{font-size:28px;font-weight:800;color:#050505;margin-top:4px;font-variant-numeric:tabular-nums}
-    .stat-sub{font-size:12px;color:#65676B;margin-top:2px}
-    .chart{position:relative;display:flex;align-items:flex-end;gap:2px;height:160px;border-bottom:1px solid #e4e6eb;padding-top:8px}
+    .stat-tile{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px}
+    .stat-label{font-size:13px;color:var(--muted)}
+    .stat-value{font-size:26px;font-weight:700;letter-spacing:-.02em;color:var(--ink);margin-top:4px;font-variant-numeric:tabular-nums}
+    .stat-sub{font-size:12px;color:var(--muted);margin-top:2px}
+    .chart{position:relative;display:flex;align-items:flex-end;gap:2px;height:160px;border-bottom:1px solid var(--line);padding-top:8px}
     .bar-col{flex:1;height:100%;display:flex;align-items:flex-end;cursor:default;outline:none}
-    .bar{width:100%;background:#1877F2;border-radius:4px 4px 0 0}
-    .bar-col:hover .bar,.bar-col:focus .bar{background:#0B5ED7}
-    .axis{display:flex;justify-content:space-between;font-size:11px;color:#65676B;margin-top:6px}
-    .tip{position:absolute;pointer-events:none;background:#050505;color:#fff;font-size:12px;padding:4px 8px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-120%);display:none}
-    .rank-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f0f2f5;color:#050505}
+    .bar{width:100%;background:var(--accent);border-radius:4px 4px 0 0}
+    .bar-col:hover .bar,.bar-col:focus .bar{background:var(--accent-strong)}
+    .axis{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:6px}
+    .tip{position:absolute;pointer-events:none;background:var(--ink);color:#fff;font-size:12px;padding:4px 8px;border-radius:6px;white-space:nowrap;transform:translate(-50%,-120%);display:none}
+    .rank-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--bg-soft);color:var(--ink)}
     .rank-row:last-child{border-bottom:none}
-    .rank{width:22px;height:22px;border-radius:50%;background:#e7f3ff;color:#1877F2;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+    .rank{width:22px;height:22px;border-radius:50%;background:var(--accent-soft);color:var(--accent);font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
     .rank-text{flex:1;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .rank-meta{font-size:12px;color:#65676B;white-space:nowrap}
-    .muted{color:#65676B;font-size:14px}
-    details summary{cursor:pointer;font-size:13px;color:#1877F2;margin-top:10px}
+    .rank-meta{font-size:12px;color:var(--muted);white-space:nowrap}
+    .muted{color:var(--muted);font-size:14px}
+    details summary{cursor:pointer;font-size:13px;color:var(--accent);margin-top:10px}
     table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
-    td,th{padding:4px 6px;text-align:left;border-bottom:1px solid #f0f2f5}
+    td,th{padding:4px 6px;text-align:left;border-bottom:1px solid var(--bg-soft)}
     td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
   </style>
-  <div class="container">
-    <h2 style="margin-bottom:16px">📊 Mes statistiques</h2>
+  <div class="container" style="max-width:760px">
+    <div class="page-head"><h1>Mes statistiques</h1></div>
     <div class="stat-grid">
       ${tile('Interactions (7 j)', String(cur), trend)}
       ${tile('Publications', String(t.posts))}
       ${tile('J\'aime reçus', String(t.likes))}
       ${tile('Commentaires reçus', String(t.comments))}
-      ${tile('Engagement / post', perPost.toFixed(1), 'likes + commentaires')}
+      ${tile('Engagement / post', perPost.toFixed(1), 'J\'aime + commentaires')}
       ${tile('Audience touchée', String(t.reach), 'membres uniques ayant interagi')}
       ${tile('Abonnés', String(followerDocs.length), `+${newFollowers} en 7 j (${prevFollowers} les 7 j précédents)`)}
     </div>
-    ${admin ? '<p style="margin-bottom:12px"><a href="/admin">🛡️ Tableau de bord administrateur →</a></p>' : ''}
+    ${admin ? '<p style="margin-bottom:12px"><a href="/admin">Tableau de bord administrateur</a></p>' : ''}
 
     <div class="card">
       <h3 style="font-size:16px;margin-bottom:4px">Interactions reçues par jour</h3>
@@ -1109,12 +1070,12 @@ app.get('/analytics', async (c) => {
     </div>
 
     <div class="card">
-      <h3 style="font-size:16px;margin-bottom:8px">🏆 Meilleures publications</h3>
+      <h3 style="font-size:16px;margin-bottom:8px">Meilleures publications</h3>
       ${topHtml}
     </div>
 
     <div class="card">
-      <h3 style="font-size:16px;margin-bottom:8px">🤝 Membres les plus engagés</h3>
+      <h3 style="font-size:16px;margin-bottom:8px">Membres les plus engagés</h3>
       ${fansHtml}
     </div>
   </div>
@@ -1147,8 +1108,8 @@ app.get('/manifest.json', (c) => {
     description: 'Réseau social - Partagez et connectez-vous',
     start_url: '/',
     display: 'standalone',
-    background_color: '#f0f2f5',
-    theme_color: '#1877F2',
+    background_color: '#f6f5f1',
+    theme_color: '#0b6e55',
     orientation: 'portrait',
     icons: [
       { src: '/static/icon-192.png', sizes: '192x192', type: 'image/png' },
@@ -1160,7 +1121,7 @@ app.get('/manifest.json', (c) => {
 // ─── Favicon ─────────────────────────────────────────────────────────────────
 
 app.get('/favicon.ico', (c) => {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#1877F2"/><text y="24" x="16" text-anchor="middle" font-size="22" fill="white">📱</text></svg>`
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0b6e55"/><path d="M9 21.5c1.4 1.3 3.6 2 6 2 3.8 0 6.5-1.8 6.5-4.6 0-2.5-1.9-3.6-5.6-4.3-2.6-.5-3.5-1-3.5-2 0-1.1 1.2-1.8 3-1.8 1.7 0 3 .5 4 1.4" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>`
   return new Response(svg, { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public,max-age=86400' } })
 })
 
@@ -1173,19 +1134,20 @@ app.onError((err, c) => {
   const msg = denied ? 'Action non autorisée' : 'Service momentanément indisponible, réessayez dans un instant'
   if (wantsJson) return c.json({ error: msg }, denied ? 403 : 503)
   return c.html(layout('Erreur', `
-    <div class="container" style="text-align:center;padding-top:60px">
-      <div style="font-size:64px;margin-bottom:16px">${denied ? '🔒' : '⚠️'}</div>
-      <h2 style="margin-bottom:12px">${msg}</h2>
-      <a href="/" class="btn-secondary" style="display:inline-block;padding:12px 24px;border-radius:8px">← Retour à l'accueil</a>
+    <div class="container empty" style="padding-top:72px">
+      ${icon(denied ? 'lock' : 'alert', 40)}
+      <h2 style="margin-bottom:16px;color:var(--ink)">${msg}</h2>
+      <a href="/" class="btn-outline" style="display:inline-block;padding:10px 20px">Retour à l'accueil</a>
     </div>`, c.get('user') || undefined), denied ? 403 : 503)
 })
 
 app.notFound((c) => {
   return c.html(layout('Page introuvable', `
-    <div class="container" style="text-align:center;padding-top:60px">
-      <div style="font-size:64px;margin-bottom:16px">🔍</div>
-      <h2 style="margin-bottom:12px">Page introuvable</h2>
-      <a href="/" class="btn-secondary" style="display:inline-block;padding:12px 24px;border-radius:8px">← Retour à l'accueil</a>
+    <div class="container empty" style="padding-top:72px">
+      ${icon('search', 40)}
+      <h2 style="margin-bottom:6px;color:var(--ink)">Page introuvable</h2>
+      <p style="margin-bottom:18px">Le lien est peut-être incomplet, ou la page a été supprimée.</p>
+      <a href="/" class="btn-outline" style="display:inline-block;padding:10px 20px">Retour à l'accueil</a>
     </div>`, c.get('user') || undefined), 404)
 })
 

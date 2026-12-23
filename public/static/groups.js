@@ -3,8 +3,9 @@
 (function () {
   'use strict';
 
-  var COLORS = ['#1877F2', '#E91E63', '#9C27B0', '#FF5722', '#2E7D32', '#00838F', '#EF6C00', '#3F51B5'];
+  var COLORS = ['var(--accent)', '#E91E63', '#9C27B0', '#FF5722', '#2E7D32', '#00838F', '#EF6C00', '#3F51B5'];
   function colorFor(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return COLORS[Math.abs(h) % COLORS.length]; }
+  function ico(n, s) { return window.SF_ICON ? SF_ICON(n, s) : ''; }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function toDate(s) { return new Date(s); }
   function fmtTime(s) { return toDate(s).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
@@ -36,7 +37,7 @@
   }
 
   function copy(text, btn) {
-    var done = function () { if (btn) { var t = btn.textContent; btn.textContent = '✅ Copié !'; setTimeout(function () { btn.textContent = t; }, 1500); } };
+    var done = function () { if (btn) { var t = btn.innerHTML; btn.textContent = 'Copié'; setTimeout(function () { btn.innerHTML = t; }, 1500); } };
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, function () { prompt('Copiez ce lien :', text); });
     else prompt('Copiez ce lien :', text);
   }
@@ -56,7 +57,7 @@
       picked[u.id] = true;
       var c = el('span', 'chip', u.display_name);
       var inp = el('input'); inp.type = 'hidden'; inp.name = 'members'; inp.value = u.id;
-      var x = el('button', null, '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Retirer ' + u.display_name);
+      var x = el('button'); x.innerHTML = ico('x', 14); x.type = 'button'; x.setAttribute('aria-label', 'Retirer ' + u.display_name);
       x.onclick = function () { delete picked[u.id]; c.remove(); };
       c.appendChild(inp); c.appendChild(x); chips.appendChild(c);
     }
@@ -68,10 +69,10 @@
       timer = setTimeout(function () {
         api('/api/groups/user-search?q=' + encodeURIComponent(v)).then(function (d) {
           res.textContent = '';
-          if (!d.users.length) { res.appendChild(el('div', null, 'Aucun résultat')).style.cssText = 'padding:10px;color:#65676B;font-size:14px'; return; }
+          if (!d.users.length) { res.appendChild(el('div', null, 'Aucun résultat')).style.cssText = 'padding:10px;color:var(--muted);font-size:14px'; return; }
           d.users.forEach(function (u) {
             var b = el('button'); b.type = 'button';
-            b.appendChild(el('b', null, u.display_name)); b.appendChild(el('span', null, '  @' + u.username)).style.color = '#65676B';
+            b.appendChild(el('b', null, u.display_name)); b.appendChild(el('span', null, '  @' + u.username)).style.color = 'var(--muted)';
             b.onclick = function () { addChip(u); q.value = ''; res.textContent = ''; q.focus(); };
             res.appendChild(b);
           });
@@ -116,21 +117,21 @@
       if (!m.deleted && m.type === 'audio' && m.media_url) {
         var a = el('div', 'm-audio');
         var au = el('audio'); au.controls = true; au.preload = 'metadata'; au.src = m.media_url;
-        a.appendChild(el('span', null, '🎤')); a.appendChild(au);
+        var mi = el('span'); mi.innerHTML = ico('mic', 18); a.appendChild(mi); a.appendChild(au);
         if (m.duration_ms) a.appendChild(el('small', null, window.SFMedia ? SFMedia.fmtDuration(m.duration_ms) : ''));
         b.appendChild(a);
       }
       if (m.deleted || m.content || m.type === 'text' || !m.media_url) {
         var t = el('div', 'txt' + (m.deleted ? ' del' : ''));
-        if (m.deleted) t.textContent = '🚫 Message supprimé'; else fillText(t, m.content);
+        if (m.deleted) t.textContent = 'Message supprimé'; else fillText(t, m.content);
         b.appendChild(t);
       }
       var meta = el('div', 'meta');
       if (!m.deleted) {
         var acts = el('span', 'acts');
-        acts.appendChild(action('↩', 'Répondre', function () { startReply(m); }));
-        if (ADMIN) acts.appendChild(action('📌', 'Épingler', function () { api('/api/groups/' + G + '/pin', { message_id: m.id }).then(poll); }));
-        if (mine || ADMIN) acts.appendChild(action('🗑', 'Supprimer', function () { if (confirm('Supprimer ce message pour tout le monde ?')) del(m); }));
+        acts.appendChild(action('reply', 'Répondre', function () { startReply(m); }));
+        if (ADMIN) acts.appendChild(action('pin', 'Épingler', function () { api('/api/groups/' + G + '/pin', { message_id: m.id }).then(poll); }));
+        if (mine || ADMIN) acts.appendChild(action('trash', 'Supprimer', function () { if (confirm('Supprimer ce message pour tout le monde ?')) del(m); }));
         meta.appendChild(acts);
       }
       meta.appendChild(el('span', null, fmtTime(m.created_at)));
@@ -140,7 +141,7 @@
       frag.appendChild(b);
       return frag;
     }
-    function action(label, title, fn) { var x = el('button', null, label); x.type = 'button'; x.title = title; x.setAttribute('aria-label', title); x.onclick = function (e) { e.stopPropagation(); fn(); }; return x; }
+    function action(name, title, fn) { var x = el('button'); x.innerHTML = ico(name, 16); x.type = 'button'; x.title = title; x.setAttribute('aria-label', title); x.onclick = function (e) { e.stopPropagation(); fn(); }; return x; }
 
     function renderAll() {
       Array.prototype.slice.call(box.children).forEach(function (n) { if (n !== older) n.remove(); });
@@ -314,7 +315,7 @@
       if (!rec) return;
       var r = rec; stopUi();
       r.stop().then(function (res) {
-        if (res.durationMs < 800 || !res.file.size) { alert('Message trop court : touchez 🎤, parlez, puis touchez ➤.'); return; }
+        if (res.durationMs < 800 || !res.file.size) { alert('Message trop court : touchez le micro, parlez, puis touchez Envoyer.'); return; }
         var fd = new FormData();
         fd.append('kind', 'audio'); fd.append('file', res.file, res.file.name); fd.append('duration_ms', String(res.durationMs));
         uploadMedia(fd, 'Envoi du message vocal');
@@ -363,14 +364,14 @@
       hide();
       var el = document.createElement('div');
       el.className = 'incoming'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-label', 'Appel entrant');
-      el.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:1100;width:min(94vw,420px);background:#0b141a;color:#fff;border-radius:18px;padding:16px;box-shadow:0 8px 30px rgba(0,0,0,.4);display:flex;align-items:center;gap:12px';
+      el.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:1100;width:min(94vw,420px);background:#1c1c1a;color:#fff;border-radius:16px;padding:14px 16px;box-shadow:0 10px 30px rgba(0,0,0,.3);display:flex;align-items:center;gap:12px';
       var txt = document.createElement('div'); txt.style.cssText = 'flex:1;min-width:0';
       var b = document.createElement('b'); b.textContent = c.name || 'Quelqu\'un';
       b.style.cssText = 'display:block;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-      var sm = document.createElement('small'); sm.textContent = c.video ? '📹 Appel vidéo entrant…' : '📞 Appel vocal entrant…'; sm.style.color = '#d1d7db';
+      var sm = document.createElement('small'); sm.textContent = c.video ? 'Appel vidéo entrant' : 'Appel vocal entrant'; sm.style.color = '#c9ccc5';
       txt.appendChild(b); txt.appendChild(sm);
-      function btn(label, bg, aria) { var x = document.createElement('button'); x.type = 'button'; x.textContent = label; x.setAttribute('aria-label', aria); x.style.cssText = 'width:52px;height:52px;border-radius:50%;border:none;font-size:22px;cursor:pointer;color:#fff;background:' + bg; return x; }
-      var no = btn('✕', '#e53935', 'Refuser'), yes = btn(c.video ? '📹' : '📞', '#25d366', 'Décrocher');
+      function btn(label, bg, aria) { var x = document.createElement('button'); x.type = 'button'; x.innerHTML = label; x.setAttribute('aria-label', aria); x.style.cssText = 'width:52px;height:52px;border-radius:50%;border:none;cursor:pointer;color:#fff;display:flex;align-items:center;justify-content:center;flex:none;background:' + bg; return x; }
+      var no = btn('<span style="display:flex;transform:rotate(135deg)">' + ico('phone', 24) + '</span>', '#c4342d', 'Refuser'), yes = btn(ico(c.video ? 'video' : 'phone', 24), '#1f8a5b', 'Décrocher');
       no.className = 'in-decline'; yes.className = 'in-accept';
       no.onclick = function () { dismissed[c.id] = 1; hide(); fetch('/api/calls/' + c.id + '/hangup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); };
       yes.onclick = function () { stopRing(); location.href = '/call/' + c.id; };
