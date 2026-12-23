@@ -319,6 +319,7 @@ class GroupChatActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 val has = !s.isNullOrBlank()
+                group?.let { GroupRepository.setTyping(it, has) }
                 binding.btnSend.visibility = if (has) View.VISIBLE else View.GONE
                 binding.btnMic.visibility = if (has) View.GONE else View.VISIBLE
             }
@@ -360,6 +361,7 @@ class GroupChatActivity : AppCompatActivity() {
                     }
                 }
                 launch { Safety.blocked().collect { list -> adapter.blocked = list.map { it.uid }.toSet() } }
+                launch { GroupRepository.typing(groupId).collect { onTypingSignals(it) } }
                 launch {
                     GroupRepository.messages(groupId).collect { list ->
                         val stick = firstLoad || isNearBottom()
@@ -387,12 +389,13 @@ class GroupChatActivity : AppCompatActivity() {
             binding.tvEmoji.textSize = 15f
             binding.tvEmoji.setTextColor(0xFFFFFFFF.toInt())
             binding.tvEmoji.background = GroupUi.circle(GroupUi.colorFor(g.otherOf(myUid)))
-            binding.tvSubtitle.text = "Message privé · voir le profil"
+            normalSubtitle = "Message privé · voir le profil"
         } else {
             binding.tvEmoji.text = g.emoji
             val n = g.memberIds.size
-            binding.tvSubtitle.text = "$n membre${if (n > 1) "s" else ""} · touchez pour les infos"
+            normalSubtitle = "$n membre${if (n > 1) "s" else ""} · touchez pour les infos"
         }
+        showTyping()
 
         val me = GroupRepository.uid
         val canPost = g.canPost(me)
@@ -413,6 +416,7 @@ class GroupChatActivity : AppCompatActivity() {
         val g = group ?: return
         val text = binding.etMessage.text.toString().trim()
         if (text.isEmpty() || sending) return
+        GroupRepository.setTyping(g, false)
         sending = true
         binding.btnSend.isEnabled = false
         val reply = replyTo
@@ -449,8 +453,50 @@ class GroupChatActivity : AppCompatActivity() {
         player.stop()
     }
 
+    // ── « … est en train d'écrire » ─────────────────────────────────────────
+    private var normalSubtitle = ""
+    /** uid → (prénom, heure locale de réception du dernier signal) : l'heure du téléphone peut être fausse */
+    private val typers = mutableMapOf<String, Pair<String, Long>>()
+    private val lastSignal = mutableMapOf<String, com.google.firebase.Timestamp>()
+    private val typingTick = object : Runnable {
+        override fun run() { showTyping(); recHandler.postDelayed(this, 1500) }
+    }
+
+    private fun onTypingSignals(map: Map<String, Pair<String, com.google.firebase.Timestamp>>) {
+        val now = System.currentTimeMillis()
+        typers.keys.retainAll(map.keys)
+        for ((uid, v) in map) if (lastSignal[uid] != v.second) {
+            lastSignal[uid] = v.second
+            typers[uid] = v.first to now
+        }
+        showTyping()
+    }
+
+    /** Sous-titre : « Moussa écrit… » tant qu'un signal a moins de 6 s, sinon le texte habituel. */
+    private fun showTyping() {
+        val now = System.currentTimeMillis()
+        val names = typers.values.filter { now - it.second < 6000 }.map { it.first.substringBefore(' ') }
+        val g = group
+        val text = when {
+            names.isEmpty() -> null
+            g?.direct == true -> "écrit…"
+            names.size == 1 -> "${names[0]} écrit…"
+            names.size == 2 -> "${names[0]} et ${names[1]} écrivent…"
+            else -> "${names.size} personnes écrivent…"
+        }
+        binding.tvSubtitle.text = text ?: normalSubtitle
+        binding.tvSubtitle.setTextColor(if (text != null) 0xFF0B6E55.toInt() else 0xFF6A6963.toInt())
+    }
+
+    override fun onStart() {
+        super.onStart()
+        recHandler.post(typingTick)
+    }
+
     override fun onStop() {
         super.onStop()
+        recHandler.removeCallbacks(typingTick)
+        group?.let { GroupRepository.setTyping(it, false) }
         // Appel entrant, écran éteint… : l'enregistrement en cours est abandonné
         if (recorder.isRecording) cancelRecording()
     }

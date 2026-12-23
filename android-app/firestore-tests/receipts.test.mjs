@@ -1,6 +1,6 @@
 // Tests des règles : accusés de lecture (readAt) et réactions aux messages
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, setDoc, updateDoc, serverTimestamp, deleteField, Timestamp } from 'firebase/firestore';
+import { doc, setDoc, getDoc, updateDoc, deleteDoc, serverTimestamp, deleteField, Timestamp } from 'firebase/firestore';
 import { readFileSync } from 'node:fs';
 
 const env = await initializeTestEnvironment({
@@ -56,6 +56,18 @@ await ko('réaction sur un message système', updateDoc(doc(B, 'groups', 'g1', '
 await ko('charlie (non membre) réagit', updateDoc(m1(C), { 'reactions.charlie': '👍' }));
 await ko('alice réagit dans une conversation où bob l\'a bloquée', updateDoc(doc(A, 'groups', 'dm_alice_bob', 'messages', 'd1'), { 'reactions.alice': '👍' }));
 await ok('bob (qui a bloqué) peut encore réagir', updateDoc(doc(B, 'groups', 'dm_alice_bob', 'messages', 'd1'), { 'reactions.bob': '👍' }));
+
+// ── « En train d'écrire » ──
+const ty = (d, who) => doc(d, 'groups', 'g1', 'typing', who);
+await ok('bob signale qu\'il écrit', setDoc(ty(B, 'bob'), { at: serverTimestamp(), name: 'Bob' }));
+await ok('alice voit que bob écrit', getDoc(ty(A, 'bob')));
+await ko('charlie (non membre) ne le voit pas', getDoc(ty(C, 'bob')));
+await ko('charlie (non membre) ne peut pas écrire', setDoc(ty(C, 'charlie'), { at: serverTimestamp(), name: 'C' }));
+await ko('bob écrit « au nom » d\'alice', setDoc(ty(B, 'alice'), { at: serverTimestamp(), name: 'Alice' }));
+await ko('heure inventée', setDoc(ty(B, 'bob'), { at: Timestamp.fromMillis(Date.now() + 3600000), name: 'Bob' }));
+await ko('champ en plus', setDoc(ty(B, 'bob'), { at: serverTimestamp(), name: 'Bob', text: 'brouillon' }));
+await ko('alice efface l\'indicateur de bob', deleteDoc(ty(A, 'bob')));
+await ok('bob efface son indicateur', deleteDoc(ty(B, 'bob')));
 
 await env.cleanup();
 console.log(fails ? `${fails} ÉCHEC(S)` : 'TOUS LES TESTS PASSENT');

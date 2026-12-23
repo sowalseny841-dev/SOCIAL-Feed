@@ -263,6 +263,41 @@ object GroupRepository {
         groupRef(group.id).update(mapOf("readAt.$uid" to FieldValue.serverTimestamp(), "unread.$uid" to 0))
     }
 
+    // ── « … est en train d'écrire » ─────────────────────────────────────────
+    private var lastTypingPing = 0L
+    private var typingIn = ""
+
+    /**
+     * Je tape (true) ou j'ai arrêté (false). Au plus une écriture toutes les 4 s pendant la frappe,
+     * jamais hors connexion (un signal arrivé en retard serait faux).
+     */
+    fun setTyping(group: Group, typing: Boolean) {
+        if (uid.isEmpty()) return
+        val doc = groupRef(group.id).collection("typing").document(uid)
+        if (typing) {
+            val now = System.currentTimeMillis()
+            if (!com.socialfeed.app.services.Net.isOnline || (typingIn == group.id && now - lastTypingPing < 4000)) return
+            lastTypingPing = now
+            typingIn = group.id
+            doc.set(mapOf("at" to FieldValue.serverTimestamp(), "name" to group.nameOf(uid).take(60)))
+        } else if (typingIn == group.id && lastTypingPing != 0L) {
+            lastTypingPing = 0L
+            doc.delete()
+        }
+    }
+
+    /** Signaux de frappe des autres membres : uid → (prénom, heure du signal). */
+    fun typing(groupId: String): Flow<Map<String, Pair<String, Timestamp>>> = callbackFlow {
+        val reg = groupRef(groupId).collection("typing").addSnapshotListener { snap, _ ->
+            if (snap == null) return@addSnapshotListener
+            trySend(snap.documents.filter { it.id != uid }.mapNotNull { d ->
+                val at = d.getTimestamp("at") ?: return@mapNotNull null
+                d.id to ((d.getString("name") ?: "Quelqu'un") to at)
+            }.toMap())
+        }
+        awaitClose { reg.remove() }
+    }
+
     /** Pose, change ou retire (emoji = null) ma réaction à un message. */
     suspend fun react(groupId: String, messageId: String, emoji: String?) {
         messagesCol(groupId).document(messageId)

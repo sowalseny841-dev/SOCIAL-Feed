@@ -219,6 +219,18 @@ service cloud.firestore {
       allow delete: if signedIn()
         && (resource.data.ownerId == uid() || resource.data.memberIds == [uid()]);
 
+      // « … est en train d'écrire » : un petit document par membre, jamais dans le document du groupe
+      // (sinon chaque frappe rafraîchirait la liste des discussions de tout le monde)
+      match /typing/{who} {
+        allow read: if signedIn() && uid() in get(groupPath(gid)).data.memberIds;
+        allow create, update: if signedIn() && who == uid()
+          && uid() in get(groupPath(gid)).data.memberIds
+          && request.resource.data.keys().hasOnly(['at', 'name'])
+          && request.resource.data.at == request.time
+          && request.resource.data.name is string && request.resource.data.name.size() <= 60;
+        allow delete: if signedIn() && who == uid();
+      }
+
       match /messages/{mid} {
         function before() { return get(groupPath(gid)).data; }
         function after() { return getAfter(groupPath(gid)).data; }
