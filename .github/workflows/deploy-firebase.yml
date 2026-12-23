@@ -11,7 +11,8 @@ on:
         type: choice
         default: regles
         options:
-          - regles            # Firestore + Storage + index (gratuit, plan Spark)
+          - firestore         # règles et index Firestore seulement
+          - regles            # Firestore + Storage + index
           - regles-et-fonctions  # + fonctions serveur (nécessite le plan Blaze)
 
 concurrency: deploy-firebase
@@ -75,6 +76,7 @@ jobs:
       - name: Publier
         run: |
           ONLY="firestore,storage"
+          if [ "${{ inputs.cible }}" = "firestore" ]; then ONLY="firestore"; fi
           if [ "${{ inputs.cible }}" = "regles-et-fonctions" ]; then ONLY="firestore,storage,functions"; fi
           npx -y firebase-tools@13 deploy --only "$ONLY" --project "$PROJECT" --non-interactive --force
 
