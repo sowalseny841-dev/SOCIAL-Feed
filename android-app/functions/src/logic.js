@@ -151,9 +151,13 @@ async function deleteUserData(db, uid) {
   const likes = await db.collection(`userLikes/${uid}/likedPosts`).get();
   for (const l of likes.docs) {
     await db.doc(`posts/${l.id}`).update({ likesCount: FieldValue.increment(-1) }).catch(() => {});
+    await db.doc(`posts/${l.id}/likes/${uid}`).delete();
   }
   report.likesRemoved = likes.size;
   await db.recursiveDelete(db.doc(`userLikes/${uid}`));
+  // Documents « J'aime » restants (sans entrée userLikes)
+  const likeDocs = await db.collectionGroup('likes').where('userId', '==', uid).get();
+  await Promise.all(likeDocs.docs.map((d) => d.ref.delete()));
 
   // 5. Publications (avec leurs commentaires)
   const posts = await db.collection('posts').where('userId', '==', uid).get();
@@ -165,4 +169,11 @@ async function deleteUserData(db, uid) {
   return report;
 }
 
-module.exports = { buildGroupNotification, sendGroupNotification, deleteUserData };
+/** Publication supprimée : ses commentaires et ses « J'aime » partent avec elle. */
+async function cleanupDeletedPost(db, postId) {
+  const post = db.doc(`posts/${postId}`);
+  await db.recursiveDelete(post.collection('comments'));
+  await db.recursiveDelete(post.collection('likes'));
+}
+
+module.exports = { buildGroupNotification, sendGroupNotification, deleteUserData, cleanupDeletedPost };

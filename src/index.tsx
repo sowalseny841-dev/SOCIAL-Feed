@@ -1,10 +1,15 @@
 import { Hono } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { serveStatic } from 'hono/cloudflare-workers'
-import { registerGroups } from './groups'
+import { registerGroups, leaveAllGroups } from './groups'
+import { Auth, Firestore, FieldValue, FirebaseError, verifyIdToken, authMessage, type FirebaseEnv, type Doc } from './firebase'
 
-type Bindings = { DB: D1Database }
-type Variables = { userId: number; username: string; displayName: string; avatarUrl: string }
+// Le site partage la base Firebase de l'application Android : mêmes comptes, mêmes publications,
+// mêmes groupes. Toutes les lectures/écritures passent par les règles android-app/firestore.rules.
+
+export type SessionUser = { uid: string; username: string; displayName: string; avatarUrl: string; bio: string }
+type Bindings = FirebaseEnv
+type Variables = { user: SessionUser | null; db: Firestore; idToken: string }
 
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 
@@ -19,50 +24,6 @@ app.use('*', async (c, next) => {
 app.use('/static/*', serveStatic({ root: './public' }))
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
-
-const toHex = (b: ArrayBuffer | Uint8Array) =>
-  Array.from(b instanceof Uint8Array ? b : new Uint8Array(b)).map(x => x.toString(16).padStart(2,'0')).join('')
-const fromHex = (h: string) => new Uint8Array((h.match(/../g) || []).map(x => parseInt(x, 16)))
-
-// Ancien format (SHA-256 + sel global) : conservé uniquement pour vérifier
-// les comptes existants, qui sont migrés vers PBKDF2 à la connexion suivante.
-async function legacyHash(pwd: string): Promise<string> {
-  return toHex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(pwd + 'sf2026salt')))
-}
-
-// PBKDF2-SHA256 avec sel aléatoire par utilisateur. 100 000 itérations = maximum accepté par Workers.
-const PBKDF2_ITER = 100000
-async function pbkdf2(pwd: string, salt: Uint8Array, iter: number): Promise<string> {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pwd), 'PBKDF2', false, ['deriveBits'])
-  return toHex(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, key, 256))
-}
-
-async function hashPwd(pwd: string): Promise<string> {
-  const salt = crypto.getRandomValues(new Uint8Array(16))
-  return `pbkdf2$${PBKDF2_ITER}$${toHex(salt)}$${await pbkdf2(pwd, salt, PBKDF2_ITER)}`
-}
-
-function safeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
-  let r = 0
-  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i)
-  return r === 0
-}
-
-async function verifyPwd(pwd: string, stored: string): Promise<{ ok: boolean; needsRehash: boolean }> {
-  if (stored.startsWith('pbkdf2$')) {
-    const [, iter, salt, hash] = stored.split('$')
-    const ok = safeEqual(await pbkdf2(pwd, fromHex(salt), parseInt(iter)), hash)
-    return { ok, needsRehash: ok && parseInt(iter) < PBKDF2_ITER }
-  }
-  const ok = safeEqual(await legacyHash(pwd), stored)
-  return { ok, needsRehash: ok }
-}
-
-function setSession(c: any, sid: string) {
-  const secure = new URL(c.req.url).protocol === 'https:'
-  setCookie(c, 'sid', sid, { httpOnly: true, secure, sameSite: 'Lax', maxAge: 2592000, path: '/' })
-}
 
 /** Redirection limitée au même site (évite les redirections ouvertes via Referer). */
 function backTo(c: any, fallback = '/'): string {
@@ -84,12 +45,11 @@ function isHttpUrl(s: string): boolean {
   try { const u = new URL(s); return u.protocol === 'https:' || u.protocol === 'http:' } catch { return false }
 }
 
-function genSid(): string {
-  const b = new Uint8Array(24); crypto.getRandomValues(b)
-  return Array.from(b).map(x => x.toString(16).padStart(2,'0')).join('')
-}
+/** Identifiant de document Firestore acceptable dans une URL. */
+export const validId = (s: string) => /^[A-Za-z0-9_-]{1,64}$/.test(s)
 
-function ago(d: string): string {
+function ago(d: Date | string | null | undefined): string {
+  if (!d) return 'à l\'instant'
   const s = Math.floor((Date.now() - new Date(d).getTime()) / 1000)
   if (s < 60) return 'à l\'instant'
   if (s < 3600) return `${Math.floor(s/60)}min`
@@ -98,7 +58,7 @@ function ago(d: string): string {
 }
 
 function esc(s: string): string {
-  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
+  return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
 }
 
 function initials(name: string): string {
@@ -111,29 +71,73 @@ function colorFor(s: string): string {
   return colors[Math.abs(h) % colors.length]
 }
 
-function avatar(url: string|null, name: string, size=40): string {
-  if (url) return `<img src="${esc(url)}" style="width:${size}px;height:${size}px;border-radius:50%;object-fit:cover;" alt="">`
-  const bg = colorFor(name)
-  return `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${bg};display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:${Math.floor(size*0.35)}px;flex-shrink:0;">${initials(name)}</div>`
+function avatar(url: string|null|undefined, name: string, size=40): string {
+  if (url && isHttpUrl(url)) return `<img src="${esc(url)}" style="width:${size}px;height:${size}px;border-radius:50%;object-fit:cover;" alt="">`
+  const bg = colorFor(name || '?')
+  return `<div style="width:${size}px;height:${size}px;border-radius:50%;background:${bg};display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:${Math.floor(size*0.35)}px;flex-shrink:0;">${esc(initials(name || '?'))}</div>`
 }
 
-// ─── Auth Middleware ────────────────────────────────────────────────────────
+// ─── Session (Firebase Authentication) ──────────────────────────────────────
+// Cookies httpOnly : sf_t = jeton d'identité (1 h), sf_r = jeton de renouvellement (30 jours).
 
-app.use('/api/*', async (c, next) => {
-  if (c.req.path.startsWith('/api/auth')) return next()
-  const sid = getCookie(c, 'sid')
-  const wantsJson = (c.req.header('accept') || '').includes('application/json')
-  if (!sid) return wantsJson ? c.json({ error: 'Non connecté' }, 401) : c.redirect('/auth')
-  const row = await c.env.DB.prepare(
-    'SELECT u.id,u.username,u.display_name,u.avatar_url FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
-  ).bind(sid).first<{id:number;username:string;display_name:string;avatar_url:string|null}>()
-  if (!row) return wantsJson ? c.json({ error: 'Session expirée' }, 401) : c.redirect('/auth')
-  c.set('userId', row.id)
-  c.set('username', row.username)
-  c.set('displayName', row.display_name)
-  c.set('avatarUrl', row.avatar_url || '')
+function setSession(c: any, t: { idToken: string; refreshToken: string; expiresIn: number }) {
+  const secure = new URL(c.req.url).protocol === 'https:'
+  setCookie(c, 'sf_t', t.idToken, { httpOnly: true, secure, sameSite: 'Lax', maxAge: Math.max(60, t.expiresIn - 60), path: '/' })
+  setCookie(c, 'sf_r', t.refreshToken, { httpOnly: true, secure, sameSite: 'Lax', maxAge: 2592000, path: '/' })
+}
+function clearSession(c: any) {
+  deleteCookie(c, 'sf_t', { path: '/' })
+  deleteCookie(c, 'sf_r', { path: '/' })
+}
+
+function toUser(uid: string, d: Record<string, any>): SessionUser {
+  return {
+    uid,
+    username: String(d.username || ''),
+    displayName: String(d.displayName || '').trim() || 'Utilisateur',
+    avatarUrl: String(d.avatarUrl || ''),
+    bio: String(d.bio || ''),
+  }
+}
+
+app.use('*', async (c, next) => {
+  c.set('user', null)
+  c.set('db', new Firestore(c.env))
+  c.set('idToken', '')
+  if (c.req.path.startsWith('/static/') || c.req.path === '/favicon.ico' || c.req.path === '/manifest.json') return next()
+
+  let token = getCookie(c, 'sf_t') || ''
+  const refresh = getCookie(c, 'sf_r') || ''
+  let claims = token ? await verifyIdToken(c.env, token) : null
+  if (!claims && refresh) {
+    try {
+      const t = await new Auth(c.env).refresh(refresh)
+      setSession(c, t)
+      token = t.idToken
+      claims = await verifyIdToken(c.env, token)
+    } catch { clearSession(c) }
+  }
+  if (claims) {
+    const db = new Firestore(c.env, token)
+    const profile = await db.get(`users/${claims.uid}`).catch(() => null)
+    c.set('db', db)
+    c.set('idToken', token)
+    if (profile) c.set('user', toUser(claims.uid, profile.data))
+  }
   return next()
 })
+
+// API : connexion obligatoire (sauf /api/auth)
+app.use('/api/*', async (c, next) => {
+  if (c.req.path.startsWith('/api/auth')) return next()
+  if (c.get('user')) return next()
+  const wantsJson = (c.req.header('accept') || '').includes('application/json')
+  return wantsJson ? c.json({ error: 'Non connecté' }, 401) : c.redirect('/auth')
+})
+
+function needLogin(c: any) {
+  return c.redirect('/auth?next=' + encodeURIComponent(new URL(c.req.url).pathname))
+}
 
 // ─── Layout ────────────────────────────────────────────────────────────────
 
@@ -215,84 +219,98 @@ document.querySelectorAll('form:not([data-nospin])').forEach(f=>{
 </html>`
 }
 
+
+// ─── Publications : lecture ─────────────────────────────────────────────────
+
+type Post = {
+  id: string; userId: string; username: string; displayName: string; avatarUrl: string
+  content: string; imageUrl: string; likesCount: number; commentsCount: number; createdAt: Date | null
+}
+function toPost(d: Doc): Post {
+  const x = d.data
+  return {
+    id: d.id, userId: String(x.userId || ''), username: String(x.username || ''),
+    displayName: String(x.displayName || '') || 'Utilisateur', avatarUrl: String(x.userAvatarUrl || ''),
+    content: String(x.content || ''), imageUrl: String(x.imageUrl || ''),
+    likesCount: Math.max(0, Number(x.likesCount || 0)), commentsCount: Math.max(0, Number(x.commentsCount || 0)),
+    createdAt: x.createdAt instanceof Date ? x.createdAt : null,
+  }
+}
+
+async function blockedIds(db: Firestore, uid: string): Promise<Set<string>> {
+  const docs = await db.query({ collection: 'blocked', parent: `users/${uid}` }).catch(() => [])
+  return new Set(docs.map(d => d.id))
+}
+
 // ─── Page d'accueil (Feed) ──────────────────────────────────────────────────
 
 app.get('/', async (c) => {
-  const sid = getCookie(c, 'sid')
-  let user = null
-  if (sid) {
-    const row = await c.env.DB.prepare(
-      'SELECT u.id,u.username,u.display_name,u.avatar_url FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
-    ).bind(sid).first<any>()
-    if (row) user = { id: row.id, username: row.username, displayName: row.display_name, avatarUrl: row.avatar_url }
-  }
-
+  const user = c.get('user')
   if (!user) {
     return c.html(layout('Accueil', `
     <div class="container" style="max-width:480px;padding-top:40px">
       <div class="card" style="text-align:center;padding:40px 24px">
         <div style="font-size:64px;margin-bottom:16px">📱</div>
         <h1 style="color:#1877F2;font-size:28px;margin-bottom:8px">SocialFeed</h1>
-        <p style="color:#65676B;margin-bottom:24px">Rejoignez la communauté. Partagez, aimez, commentez.</p>
+        <p style="color:#65676B;margin-bottom:24px">Rejoignez la communauté. Partagez, aimez, commentez.<br>Le même compte sur le site et sur l'application Android.</p>
         <a href="/auth" style="display:block;background:#1877F2;color:#fff;padding:14px;border-radius:8px;font-weight:700;font-size:16px;margin-bottom:12px">Se connecter</a>
         <a href="/auth?mode=register" style="display:block;background:#42B72A;color:#fff;padding:14px;border-radius:8px;font-weight:700;font-size:16px">Créer un compte</a>
       </div>
     </div>`))
   }
 
-  // Charger les posts
-  const posts = await c.env.DB.prepare(`
-    SELECT p.id,p.content,p.image_url,p.created_at,
-           u.username,u.display_name,u.avatar_url,
-           (SELECT COUNT(*) FROM likes WHERE post_id=p.id) as likes_count,
-           (SELECT COUNT(*) FROM comments WHERE post_id=p.id) as comments_count,
-           (SELECT 1 FROM likes WHERE post_id=p.id AND user_id=?) as liked_by_me
-    FROM posts p JOIN users u ON u.id=p.user_id
-    ORDER BY p.created_at DESC LIMIT 30
-  `).bind(user.id).all<any>()
+  const db = c.get('db')
+  const [docs, blocked] = await Promise.all([
+    db.query({ collection: 'posts', orderBy: [['createdAt', 'desc']], limit: 30 }),
+    blockedIds(db, user.uid),
+  ])
+  const posts = docs.map(toPost).filter(p => !blocked.has(p.userId))
+  const liked = await db.getAll(posts.map(p => `userLikes/${user.uid}/likedPosts/${p.id}`))
 
-  const postsHtml = posts.results.length === 0
+  const postsHtml = posts.length === 0
     ? `<div class="card" style="text-align:center;padding:40px;color:#65676B">
         <div style="font-size:40px;margin-bottom:12px">🌟</div>
         <p>Aucune publication pour l'instant.<br>Soyez le premier à publier !</p>
        </div>`
-    : posts.results.map(p => `
+    : posts.map((p, i) => {
+      const likedByMe = !!liked[i]
+      return `
     <div class="card" id="post-${p.id}">
       <div class="post-header">
-        <a href="/profile/${esc(p.username)}">${avatar(p.avatar_url, p.display_name)}</a>
+        <a href="/profile/${esc(p.username)}">${avatar(p.avatarUrl, p.displayName)}</a>
         <div style="flex:1">
-          <a href="/profile/${esc(p.username)}" style="font-weight:700;color:#050505">${esc(p.display_name)}</a>
-          <div style="font-size:12px;color:#65676B">@${esc(p.username)} · ${ago(p.created_at)}</div>
+          <a href="/profile/${esc(p.username)}" style="font-weight:700;color:#050505">${esc(p.displayName)}</a>
+          <div style="font-size:12px;color:#65676B">@${esc(p.username)} · ${ago(p.createdAt)}</div>
         </div>
-        ${p.user_id === user.id ? `<form method="POST" action="/api/posts/${p.id}/delete" style="display:inline" onsubmit="return confirm('Supprimer ?')"><button class="btn-delete" type="submit">🗑️</button></form>` : ''}
+        ${p.userId === user.uid ? `<form method="POST" action="/api/posts/${p.id}/delete" style="display:inline" onsubmit="return confirm('Supprimer ?')"><button class="btn-delete" type="submit" aria-label="Supprimer">🗑️</button></form>` : ''}
       </div>
       <p style="font-size:15px;line-height:1.5;white-space:pre-wrap;margin-bottom:10px">${esc(p.content)}</p>
-      ${p.image_url ? `<img src="${esc(p.image_url)}" style="width:100%;border-radius:8px;margin-bottom:10px;max-height:400px;object-fit:cover;" loading="lazy">` : ''}
+      ${p.imageUrl && isHttpUrl(p.imageUrl) ? `<img src="${esc(p.imageUrl)}" style="width:100%;border-radius:8px;margin-bottom:10px;max-height:400px;object-fit:cover;" loading="lazy" alt="">` : ''}
       <div class="post-stats">
-        <span>${p.likes_count} J'aime</span>
-        <span>${p.comments_count} commentaire${p.comments_count>1?'s':''}</span>
+        <span>${p.likesCount} J'aime</span>
+        <span>${p.commentsCount} commentaire${p.commentsCount>1?'s':''}</span>
       </div>
       <div class="post-actions">
         <form method="POST" action="/api/posts/${p.id}/like" style="flex:1">
-          <button class="btn-like ${p.liked_by_me?'liked':''}" type="submit" style="width:100%">
-            ${p.liked_by_me ? '❤️' : '🤍'} J'aime
+          <button class="btn-like ${likedByMe?'liked':''}" type="submit" style="width:100%">
+            ${likedByMe ? '❤️' : '🤍'} J'aime
           </button>
         </form>
-        <button class="btn-comment" onclick="toggleComments(${p.id})" style="flex:1">
+        <button class="btn-comment" onclick="toggleComments('${p.id}')" style="flex:1">
           💬 Commenter
         </button>
       </div>
       <div id="comments-${p.id}" style="display:none;margin-top:12px">
         <form method="POST" action="/api/posts/${p.id}/comment" style="display:flex;gap:8px;margin-bottom:12px">
           ${avatar(user.avatarUrl||null, user.displayName, 32)}
-          <input name="content" placeholder="Écrire un commentaire…" required style="flex:1;padding:8px 12px;border-radius:20px;border:1.5px solid #ddd">
-          <button type="submit" style="background:#1877F2;color:#fff;border:none;border-radius:20px;padding:8px 16px;cursor:pointer">→</button>
+          <input name="content" placeholder="Écrire un commentaire…" required maxlength="1000" style="flex:1;padding:8px 12px;border-radius:20px;border:1.5px solid #ddd">
+          <button type="submit" style="background:#1877F2;color:#fff;border:none;border-radius:20px;padding:8px 16px;cursor:pointer" aria-label="Envoyer">→</button>
         </form>
         <div id="comments-list-${p.id}">
-          <a href="/post/${p.id}" style="font-size:13px;color:#65676B">Voir les ${p.comments_count} commentaire${p.comments_count>1?'s':''}…</a>
+          <a href="/post/${p.id}" style="font-size:13px;color:#65676B">Voir les ${p.commentsCount} commentaire${p.commentsCount>1?'s':''}…</a>
         </div>
       </div>
-    </div>`).join('')
+    </div>`}).join('')
 
   const html = `
   <div class="container">
@@ -302,7 +320,7 @@ app.get('/', async (c) => {
         ${avatar(user.avatarUrl||null, user.displayName)}
         <div style="flex:1">
           <form method="POST" action="/api/posts">
-            <textarea name="content" placeholder="Quoi de neuf, ${esc(user.displayName)} ?" rows="3" required style="resize:none;border-radius:20px;background:#f0f2f5;border:1.5px solid #e4e6eb;padding:10px 16px;font-size:15px"></textarea>
+            <textarea name="content" placeholder="Quoi de neuf, ${esc(user.displayName)} ?" rows="3" required maxlength="2000" style="resize:none;border-radius:20px;background:#f0f2f5;border:1.5px solid #e4e6eb;padding:10px 16px;font-size:15px"></textarea>
             <div style="display:flex;justify-content:flex-end;margin-top:8px">
               <button type="submit" style="background:#1877F2;color:#fff;border:none;border-radius:20px;padding:8px 20px;font-weight:600;cursor:pointer">Publier</button>
             </div>
@@ -327,6 +345,7 @@ app.get('/', async (c) => {
 app.get('/auth', (c) => {
   const mode = c.req.query('mode') || 'login'
   const err = c.req.query('error') || ''
+  const deleted = c.req.query('deleted') === '1'
   const isReg = mode === 'register'
   const next = safeNext(c.req.query('next'))
   const nextQs = next ? `&next=${encodeURIComponent(next)}` : ''
@@ -338,17 +357,19 @@ app.get('/auth', (c) => {
         <div style="font-size:48px">📱</div>
         <h1 style="color:#1877F2;font-size:24px;margin-top:8px">${isReg ? 'Créer un compte' : 'Connexion'}</h1>
         <p style="color:#65676B;font-size:14px;margin-top:4px">${isReg ? 'Rejoignez SocialFeed' : 'Bienvenue sur SocialFeed'}</p>
+        <p style="color:#65676B;font-size:13px;margin-top:4px">Le même compte fonctionne sur le site et sur l'application Android.</p>
       </div>
+      ${deleted ? `<div class="success">Votre compte a été supprimé. Au revoir !</div>` : ''}
       ${err ? `<div class="error">${esc(err)}</div>` : ''}
       ${next.startsWith('/g/') ? `<div class="success">👥 Connectez-vous ou créez un compte pour rejoindre le groupe.</div>` : ''}
       <form method="POST" action="/api/auth/${isReg ? 'register' : 'login'}">
         ${next ? `<input type="hidden" name="next" value="${esc(next)}">` : ''}
         ${isReg ? `
         <div style="margin-bottom:12px">
-          <input name="display_name" placeholder="Prénom et Nom" required autocomplete="name">
+          <input name="display_name" placeholder="Prénom et Nom" required maxlength="60" autocomplete="name">
         </div>
         <div style="margin-bottom:12px">
-          <input name="username" placeholder="Nom d'utilisateur (sans espaces)" required pattern="[a-zA-Z0-9_]+" title="Lettres, chiffres et _ seulement" autocomplete="username">
+          <input name="username" placeholder="Nom d'utilisateur (sans espaces)" required pattern="[a-zA-Z0-9_]{3,30}" title="3 à 30 lettres, chiffres ou _" autocomplete="username">
         </div>` : ''}
         <div style="margin-bottom:12px">
           <input name="email" type="email" placeholder="Adresse email" required autocomplete="email">
@@ -368,30 +389,40 @@ app.get('/auth', (c) => {
   return c.html(layout(isReg ? 'Inscription' : 'Connexion', html))
 })
 
+/** Pseudo libre ? (lecture limitée à 1 résultat : autorisée sans connexion par les règles) */
+async function usernameTaken(db: Firestore, username: string) {
+  const r = await db.query({ collection: 'users', where: [['username', '==', username]], limit: 1 })
+  return r.length > 0
+}
+
 app.post('/api/auth/login', async (c) => {
   const body = await c.req.parseBody()
   const next = safeNext(body.next)
   const nq = next ? `&next=${encodeURIComponent(next)}` : ''
   const email = (body.email as string || '').trim().toLowerCase()
   const password = body.password as string || ''
-
   if (!email || !password) return c.redirect(`/auth?error=Champs manquants${nq}`)
 
-  const user = await c.env.DB.prepare('SELECT * FROM users WHERE email=?').bind(email).first<any>()
-  if (!user) return c.redirect(`/auth?error=Email ou mot de passe incorrect${nq}`)
+  let t
+  try { t = await new Auth(c.env).signIn(email, password) }
+  catch (e) { return c.redirect(`/auth?error=${encodeURIComponent(authMessage(e))}${nq}`) }
 
-  const { ok, needsRehash } = await verifyPwd(password, user.password_hash)
-  if (!ok) return c.redirect(`/auth?error=Email ou mot de passe incorrect${nq}`)
-  if (needsRehash) {
-    await c.env.DB.prepare('UPDATE users SET password_hash=? WHERE id=?').bind(await hashPwd(password), user.id).run()
+  const db = new Firestore(c.env, t.idToken)
+  const profile = await db.get(`users/${t.uid}`)
+  if (!profile) {
+    // Compte sans profil (inscription interrompue) : on crée un profil avec un pseudo libre
+    let base = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20)
+    if (base.length < 3) base = 'membre'
+    let username = base
+    for (let i = 0; i < 5 && await usernameTaken(db, username); i++) username = base + Math.floor(Math.random() * 9000 + 1000)
+    await db.commit([db.set(`users/${t.uid}`, {
+      uid: t.uid, username, displayName: base, bio: '', avatarUrl: '', coverUrl: '', postsCount: 0, createdAt: new Date(),
+    })])
+  } else if ('email' in profile.data) {
+    // Confidentialité : l'e-mail n'a pas à figurer dans le profil public (il reste dans Firebase Auth)
+    await db.commit([db.update(`users/${t.uid}`, { email: FieldValue.delete() })]).catch(() => {})
   }
-  // Purge opportuniste des sessions expirées
-  c.executionCtx.waitUntil(c.env.DB.prepare('DELETE FROM sessions WHERE expires_at<=datetime("now")').run())
-
-  const sid = genSid()
-  await c.env.DB.prepare('INSERT INTO sessions(id,user_id,expires_at) VALUES(?,?,datetime("now","+30 days"))').bind(sid, user.id).run()
-
-  setSession(c, sid)
+  setSession(c, t)
   return c.redirect(next || '/')
 })
 
@@ -403,88 +434,106 @@ app.post('/api/auth/register', async (c) => {
   const username = (body.username as string || '').trim().toLowerCase()
   const email = (body.email as string || '').trim().toLowerCase()
   const password = body.password as string || ''
+  const fail = (m: string) => c.redirect(`/auth?mode=register&error=${encodeURIComponent(m)}${nq}`)
 
-  if (!displayName || !username || !email || !password) return c.redirect(`/auth?mode=register&error=Tous les champs sont requis${nq}`)
-  if (!/^[a-zA-Z0-9_]+$/.test(username)) return c.redirect(`/auth?mode=register&error=Nom d'utilisateur invalide${nq}`)
-  if (username.length < 3 || username.length > 30) return c.redirect(`/auth?mode=register&error=Nom d'utilisateur : 3 à 30 caractères${nq}`)
-  if (displayName.length > 60) return c.redirect(`/auth?mode=register&error=Nom trop long (60 max)${nq}`)
-  if (password.length < 8) return c.redirect(`/auth?mode=register&error=Mot de passe trop court (8 min)${nq}`)
+  if (!displayName || !username || !email || !password) return fail('Tous les champs sont requis')
+  if (!/^[a-z0-9_]{3,30}$/.test(username)) return fail('Nom d\'utilisateur : 3 à 30 lettres, chiffres ou _')
+  if (displayName.length > 60) return fail('Nom trop long (60 max)')
+  if (password.length < 8) return fail('Mot de passe trop court (8 min)')
 
-  const existing = await c.env.DB.prepare('SELECT id FROM users WHERE email=? OR username=?').bind(email, username).first<any>()
-  if (existing) return c.redirect(`/auth?mode=register&error=Email ou nom d'utilisateur déjà utilisé${nq}`)
+  if (await usernameTaken(new Firestore(c.env), username)) return fail('Ce nom d\'utilisateur est déjà pris')
 
-  const hash = await hashPwd(password)
-  const result = await c.env.DB.prepare(
-    'INSERT INTO users(username,display_name,email,password_hash,bio,avatar_url,created_at) VALUES(?,?,?,?,"","",datetime("now")) RETURNING id'
-  ).bind(username, displayName, email, hash).first<{id:number}>()
+  let t
+  try { t = await new Auth(c.env).signUp(email, password) }
+  catch (e) { return fail(authMessage(e)) }
 
-  if (!result) return c.redirect(`/auth?mode=register&error=Erreur lors de l'inscription${nq}`)
-
-  const sid = genSid()
-  await c.env.DB.prepare('INSERT INTO sessions(id,user_id,expires_at) VALUES(?,?,datetime("now","+30 days"))').bind(sid, result.id).run()
-
-  setSession(c, sid)
+  // Même structure que l'application Android (sans l'e-mail, qui reste privé dans Firebase Auth)
+  const db = new Firestore(c.env, t.idToken)
+  await db.commit([db.set(`users/${t.uid}`, {
+    uid: t.uid, username, displayName, bio: '', avatarUrl: '', coverUrl: '', postsCount: 0, createdAt: new Date(),
+  })])
+  await new Auth(c.env).setDisplayName(t.idToken, displayName).catch(() => {})
+  setSession(c, t)
   return c.redirect(next || '/')
 })
 
-app.get('/logout', async (c) => {
-  const sid = getCookie(c, 'sid')
-  if (sid) await c.env.DB.prepare('DELETE FROM sessions WHERE id=?').bind(sid).run()
-  deleteCookie(c, 'sid', { path: '/' })
+app.get('/logout', (c) => {
+  clearSession(c)
+  deleteCookie(c, 'sid', { path: '/' }) // ancien cookie de session
   return c.redirect('/auth')
 })
 
 // ─── API Posts ──────────────────────────────────────────────────────────────
 
 app.post('/api/posts', async (c) => {
-  const row = { id: c.get('userId') }
-
+  const user = c.get('user')!, db = c.get('db')
   const body = await c.req.parseBody()
   const content = (body.content as string || '').trim()
   if (!content || content.length > 2000) return c.redirect('/')
-
-  await c.env.DB.prepare('INSERT INTO posts(user_id,content,image_url,created_at) VALUES(?,?,NULL,datetime("now"))').bind(row.id, content).run()
+  await db.commit([
+    db.create(`posts/${db.newId()}`, {
+      userId: user.uid, username: user.username, displayName: user.displayName, userAvatarUrl: user.avatarUrl,
+      content, imageUrl: '', likesCount: 0, commentsCount: 0, createdAt: FieldValue.serverTimestamp(),
+    }),
+    db.update(`users/${user.uid}`, { postsCount: FieldValue.increment(1) }),
+  ])
   return c.redirect('/')
 })
 
 app.post('/api/posts/:id/like', async (c) => {
-  const row = { id: c.get('userId') }
-
-  const postId = parseInt(c.req.param('id'))
-  if (!Number.isInteger(postId)) return c.redirect('/')
-  // Bascule sans condition de course : on tente la suppression, sinon on insère (UNIQUE(post_id,user_id)).
-  const del = await c.env.DB.prepare('DELETE FROM likes WHERE post_id=? AND user_id=?').bind(postId, row.id).run()
-  if (!del.meta.changes) {
-    await c.env.DB.prepare('INSERT OR IGNORE INTO likes(post_id,user_id,created_at) SELECT ?,?,datetime("now") WHERE EXISTS(SELECT 1 FROM posts WHERE id=?)').bind(postId, row.id, postId).run()
+  const user = c.get('user')!, db = c.get('db')
+  const pid = c.req.param('id')
+  if (!validId(pid)) return c.redirect('/')
+  const mine = `userLikes/${user.uid}/likedPosts/${pid}`
+  const [existing, post] = await db.getAll([mine, `posts/${pid}`])
+  if (!post) return c.redirect(backTo(c))
+  if (existing) {
+    await db.commit([
+      db.delete(mine),
+      db.delete(`posts/${pid}/likes/${user.uid}`),
+      db.update(`posts/${pid}`, { likesCount: FieldValue.increment(-1) }),
+    ])
+  } else {
+    await db.commit([
+      db.set(mine, { timestamp: FieldValue.serverTimestamp() }),
+      // Qui a aimé quoi : sert aux notifications et aux statistiques de l'auteur
+      db.set(`posts/${pid}/likes/${user.uid}`, {
+        userId: user.uid, username: user.username, displayName: user.displayName,
+        postOwnerId: String(post.data.userId || ''), createdAt: FieldValue.serverTimestamp(),
+      }),
+      db.update(`posts/${pid}`, { likesCount: FieldValue.increment(1) }),
+    ])
   }
   return c.redirect(backTo(c))
 })
 
 app.post('/api/posts/:id/comment', async (c) => {
-  const row = { id: c.get('userId') }
-
-  const postId = parseInt(c.req.param('id'))
+  const user = c.get('user')!, db = c.get('db')
+  const pid = c.req.param('id')
   const body = await c.req.parseBody()
   const content = (body.content as string || '').trim()
-  if (!Number.isInteger(postId) || !content || content.length > 1000) return c.redirect(backTo(c))
-
-  await c.env.DB.prepare('INSERT INTO comments(post_id,user_id,content,created_at) SELECT ?,?,?,datetime("now") WHERE EXISTS(SELECT 1 FROM posts WHERE id=?)').bind(postId, row.id, content, postId).run()
+  if (!validId(pid) || !content || content.length > 1000) return c.redirect(backTo(c))
+  const post = await db.get(`posts/${pid}`)
+  if (!post) return c.redirect(backTo(c))
+  await db.commit([
+    db.create(`posts/${pid}/comments/${db.newId()}`, {
+      userId: user.uid, username: user.username, displayName: user.displayName, userAvatarUrl: user.avatarUrl,
+      content, postOwnerId: String(post.data.userId || ''), createdAt: FieldValue.serverTimestamp(),
+    }),
+    db.update(`posts/${pid}`, { commentsCount: FieldValue.increment(1) }),
+  ])
   return c.redirect(backTo(c))
 })
 
 app.post('/api/posts/:id/delete', async (c) => {
-  const row = { id: c.get('userId') }
-
-  const postId = parseInt(c.req.param('id'))
-  // On ne touche aux likes/commentaires QUE si le post appartient à l'utilisateur
-  // (avant : n'importe qui pouvait effacer les likes/commentaires du post d'un autre).
-  const owned = await c.env.DB.prepare('SELECT 1 FROM posts WHERE id=? AND user_id=?').bind(postId, row.id).first()
-  if (owned) {
-    await c.env.DB.batch([
-      c.env.DB.prepare('DELETE FROM likes WHERE post_id=?').bind(postId),
-      c.env.DB.prepare('DELETE FROM comments WHERE post_id=?').bind(postId),
-      c.env.DB.prepare('DELETE FROM posts WHERE id=? AND user_id=?').bind(postId, row.id),
-    ])
+  const user = c.get('user')!, db = c.get('db')
+  const pid = c.req.param('id')
+  if (!validId(pid)) return c.redirect('/')
+  const post = await db.get(`posts/${pid}`)
+  // Seul l'auteur peut supprimer (vérifié aussi par les règles Firestore).
+  // Les commentaires et « J'aime » sont effacés par la fonction serveur cleanupDeletedPost.
+  if (post && post.data.userId === user.uid) {
+    await db.commit([db.delete(`posts/${pid}`), db.update(`users/${user.uid}`, { postsCount: FieldValue.increment(-1) })])
   }
   return c.redirect('/')
 })
@@ -492,38 +541,26 @@ app.post('/api/posts/:id/delete', async (c) => {
 // ─── Page post détail ───────────────────────────────────────────────────────
 
 app.get('/post/:id', async (c) => {
-  const sid = getCookie(c, 'sid')
-  let user: any = null
-  if (sid) {
-    const row = await c.env.DB.prepare(
-      'SELECT u.id,u.username,u.display_name,u.avatar_url FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
-    ).bind(sid).first<any>()
-    if (row) user = { id: row.id, username: row.username, displayName: row.display_name, avatarUrl: row.avatar_url }
-  }
+  const user = c.get('user')
+  if (!user) return needLogin(c)
+  const db = c.get('db')
+  const pid = c.req.param('id')
+  const notFound = () => c.html(layout('Post introuvable', '<div class="container"><div class="card" style="text-align:center;padding:40px">Post introuvable</div></div>', user), 404)
+  if (!validId(pid)) return notFound()
+  const [doc, likedDoc] = await db.getAll([`posts/${pid}`, `userLikes/${user.uid}/likedPosts/${pid}`])
+  if (!doc) return notFound()
+  const post = toPost(doc)
+  const [comments, blocked] = await Promise.all([
+    db.query({ collection: 'comments', parent: `posts/${pid}`, orderBy: [['createdAt', 'asc']], limit: 200 }),
+    blockedIds(db, user.uid),
+  ])
 
-  const postId = parseInt(c.req.param('id'))
-  const post = await c.env.DB.prepare(`
-    SELECT p.*,u.username,u.display_name,u.avatar_url,
-           (SELECT COUNT(*) FROM likes WHERE post_id=p.id) as likes_count,
-           (SELECT COUNT(*) FROM comments WHERE post_id=p.id) as comments_count
-           ,(SELECT 1 FROM likes WHERE post_id=p.id AND user_id=?) as liked_by_me
-    FROM posts p JOIN users u ON u.id=p.user_id WHERE p.id=?
-  `).bind(user ? user.id : -1, postId).first<any>()
-
-  if (!post) return c.html(layout('Post introuvable', '<div class="container"><div class="card" style="text-align:center;padding:40px">Post introuvable</div></div>'))
-
-  const comments = await c.env.DB.prepare(`
-    SELECT c.*,u.username,u.display_name,u.avatar_url
-    FROM comments c JOIN users u ON u.id=c.user_id
-    WHERE c.post_id=? ORDER BY c.created_at ASC
-  `).bind(postId).all<any>()
-
-  const commentsHtml = comments.results.map(cm => `
+  const commentsHtml = comments.filter(cm => !blocked.has(cm.data.userId)).map(({ data: cm }) => `
     <div class="comment-item">
-      <a href="/profile/${esc(cm.username)}">${avatar(cm.avatar_url, cm.display_name, 32)}</a>
+      <a href="/profile/${esc(cm.username)}">${avatar(cm.userAvatarUrl, cm.displayName || 'Utilisateur', 32)}</a>
       <div class="comment-bubble">
-        <div style="font-weight:700;font-size:13px">${esc(cm.display_name)} <span style="font-weight:400;color:#65676B">· ${ago(cm.created_at)}</span></div>
-        <div style="font-size:14px;margin-top:2px">${esc(cm.content)}</div>
+        <div style="font-weight:700;font-size:13px">${esc(cm.displayName || 'Utilisateur')} <span style="font-weight:400;color:#65676B">· ${ago(cm.createdAt)}</span></div>
+        <div style="font-size:14px;margin-top:2px;white-space:pre-wrap">${esc(cm.content)}</div>
       </div>
     </div>`).join('')
 
@@ -532,71 +569,66 @@ app.get('/post/:id', async (c) => {
     <a href="/" style="display:inline-flex;align-items:center;gap:4px;margin-bottom:12px;color:#65676B">← Retour</a>
     <div class="card">
       <div class="post-header">
-        <a href="/profile/${esc(post.username)}">${avatar(post.avatar_url, post.display_name)}</a>
+        <a href="/profile/${esc(post.username)}">${avatar(post.avatarUrl, post.displayName)}</a>
         <div>
-          <a href="/profile/${esc(post.username)}" style="font-weight:700;color:#050505">${esc(post.display_name)}</a>
-          <div style="font-size:12px;color:#65676B">@${esc(post.username)} · ${ago(post.created_at)}</div>
+          <a href="/profile/${esc(post.username)}" style="font-weight:700;color:#050505">${esc(post.displayName)}</a>
+          <div style="font-size:12px;color:#65676B">@${esc(post.username)} · ${ago(post.createdAt)}</div>
         </div>
       </div>
       <p style="font-size:16px;line-height:1.6;white-space:pre-wrap">${esc(post.content)}</p>
-      ${post.image_url ? `<img src="${esc(post.image_url)}" style="width:100%;border-radius:8px;margin-top:12px">` : ''}
+      ${post.imageUrl && isHttpUrl(post.imageUrl) ? `<img src="${esc(post.imageUrl)}" style="width:100%;border-radius:8px;margin-top:12px" alt="">` : ''}
       <div class="post-stats" style="margin-top:12px">
-        <span>${post.likes_count} J'aime</span>
-        <span>${post.comments_count} commentaire${post.comments_count>1?'s':''}</span>
+        <span>${post.likesCount} J'aime</span>
+        <span>${post.commentsCount} commentaire${post.commentsCount>1?'s':''}</span>
       </div>
-      ${user ? `<div class="post-actions">
+      <div class="post-actions">
         <form method="POST" action="/api/posts/${post.id}/like" style="flex:1">
-          <button class="btn-like ${post.liked_by_me?'liked':''}" type="submit" style="width:100%">${post.liked_by_me?'❤️':'🤍'} J'aime</button>
+          <button class="btn-like ${likedDoc?'liked':''}" type="submit" style="width:100%">${likedDoc?'❤️':'🤍'} J'aime</button>
         </form>
-      </div>` : ''}
+      </div>
     </div>
 
     <div class="card">
-      <h3 style="margin-bottom:16px;font-size:16px">💬 Commentaires (${post.comments_count})</h3>
+      <h3 style="margin-bottom:16px;font-size:16px">💬 Commentaires (${post.commentsCount})</h3>
       ${commentsHtml || '<p style="color:#65676B;text-align:center;padding:20px 0">Aucun commentaire. Soyez le premier !</p>'}
-      ${user ? `
       <hr class="divider" style="margin:16px 0">
-      <form method="POST" action="/api/posts/${postId}/comment" style="display:flex;gap:8px;align-items:center">
+      <form method="POST" action="/api/posts/${post.id}/comment" style="display:flex;gap:8px;align-items:center">
         ${avatar(user.avatarUrl||null, user.displayName, 36)}
-        <input name="content" placeholder="Écrire un commentaire…" required style="flex:1;border-radius:20px;padding:10px 16px">
+        <input name="content" placeholder="Écrire un commentaire…" required maxlength="1000" style="flex:1;border-radius:20px;padding:10px 16px">
         <button type="submit" style="background:#1877F2;color:#fff;border:none;border-radius:20px;padding:10px 18px;cursor:pointer;font-weight:600">Envoyer</button>
-      </form>` : `<p style="text-align:center;margin-top:12px"><a href="/auth">Connectez-vous pour commenter</a></p>`}
+      </form>
     </div>
   </div>`
 
-  return c.html(layout('Publication', html, user || undefined))
+  return c.html(layout('Publication', html, user))
 })
 
 // ─── Profil ─────────────────────────────────────────────────────────────────
 
 app.get('/profile/:username', async (c) => {
-  const sid = getCookie(c, 'sid')
-  let viewer: any = null
-  if (sid) {
-    const row = await c.env.DB.prepare(
-      'SELECT u.id,u.username,u.display_name,u.avatar_url FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
-    ).bind(sid).first<any>()
-    if (row) viewer = { id: row.id, username: row.username, displayName: row.display_name, avatarUrl: row.avatar_url }
-  }
+  const viewer = c.get('user')
+  if (!viewer) return needLogin(c)
+  const db = c.get('db')
+  const username = c.req.param('username').toLowerCase()
+  const found = /^[a-z0-9_]{1,30}$/.test(username)
+    ? await db.query({ collection: 'users', where: [['username', '==', username]], limit: 1 }) : []
+  if (!found.length) return c.html(layout('Profil introuvable', '<div class="container"><div class="card" style="padding:40px;text-align:center">Profil introuvable</div></div>', viewer), 404)
+  const profileUser = toUser(found[0].id, found[0].data)
+  const createdAt: Date | null = found[0].data.createdAt instanceof Date ? found[0].data.createdAt : null
 
-  const profileUser = await c.env.DB.prepare('SELECT * FROM users WHERE username=?').bind(c.req.param('username')).first<any>()
-  if (!profileUser) return c.html(layout('Profil introuvable', '<div class="container"><div class="card" style="padding:40px;text-align:center">Profil introuvable</div></div>'))
+  const userPosts = (await db.query({
+    collection: 'posts', where: [['userId', '==', profileUser.uid]], orderBy: [['createdAt', 'desc']], limit: 20,
+  })).map(toPost)
 
-  const userPosts = await c.env.DB.prepare(`
-    SELECT p.*,(SELECT COUNT(*) FROM likes WHERE post_id=p.id) as likes_count,
-           (SELECT COUNT(*) FROM comments WHERE post_id=p.id) as comments_count
-    FROM posts p WHERE p.user_id=? ORDER BY p.created_at DESC LIMIT 20
-  `).bind(profileUser.id).all<any>()
-
-  const isOwn = viewer && viewer.id === profileUser.id
-  const postsHtml = userPosts.results.map(p => `
+  const isOwn = viewer.uid === profileUser.uid
+  const postsHtml = userPosts.map(p => `
     <a href="/post/${p.id}" style="display:block;text-decoration:none;color:inherit">
       <div class="card" style="margin-bottom:8px">
-        <p style="font-size:15px;line-height:1.4;margin-bottom:8px">${esc(p.content)}</p>
+        <p style="font-size:15px;line-height:1.4;margin-bottom:8px;white-space:pre-wrap">${esc(p.content)}</p>
         <div style="font-size:13px;color:#65676B;display:flex;gap:16px">
-          <span>❤️ ${p.likes_count}</span>
-          <span>💬 ${p.comments_count}</span>
-          <span>${ago(p.created_at)}</span>
+          <span>❤️ ${p.likesCount}</span>
+          <span>💬 ${p.commentsCount}</span>
+          <span>${ago(p.createdAt)}</span>
         </div>
       </div>
     </a>`).join('')
@@ -606,35 +638,29 @@ app.get('/profile/:username', async (c) => {
     <div class="card" style="padding:0;overflow:hidden">
       <div style="background:linear-gradient(135deg,#1877F2,#42B72A);height:120px;position:relative">
         <div style="position:absolute;bottom:-30px;left:20px">
-          ${avatar(profileUser.avatar_url, profileUser.display_name, 80)}
+          ${avatar(profileUser.avatarUrl, profileUser.displayName, 80)}
         </div>
         ${isOwn ? `<a href="/settings" style="position:absolute;top:12px;right:12px;background:rgba(255,255,255,.9);color:#050505;padding:6px 12px;border-radius:20px;font-size:13px;font-weight:600">✏️ Modifier</a>` : ''}
       </div>
       <div style="padding:48px 20px 20px">
-        <h2 style="font-size:20px;font-weight:800">${esc(profileUser.display_name)}</h2>
+        <h2 style="font-size:20px;font-weight:800">${esc(profileUser.displayName)}</h2>
         <p style="color:#65676B;margin-bottom:4px">@${esc(profileUser.username)}</p>
         ${profileUser.bio ? `<p style="margin-top:8px;font-size:14px">${esc(profileUser.bio)}</p>` : ''}
-        <p style="margin-top:8px;font-size:13px;color:#65676B">Membre depuis ${new Date(profileUser.created_at).toLocaleDateString('fr-FR')}</p>
+        ${createdAt ? `<p style="margin-top:8px;font-size:13px;color:#65676B">Membre depuis ${createdAt.toLocaleDateString('fr-FR')}</p>` : ''}
       </div>
     </div>
-    <h3 style="margin:16px 0 8px;font-size:16px">Publications (${userPosts.results.length})</h3>
+    <h3 style="margin:16px 0 8px;font-size:16px">Publications (${userPosts.length})</h3>
     ${postsHtml || '<div class="card" style="text-align:center;padding:32px;color:#65676B">Aucune publication</div>'}
   </div>`
 
-  return c.html(layout(`Profil de ${profileUser.display_name}`, html, viewer || undefined))
+  return c.html(layout(`Profil de ${profileUser.displayName}`, html, viewer))
 })
 
-// ─── Paramètres profil ──────────────────────────────────────────────────────
+// ─── Paramètres profil et compte ────────────────────────────────────────────
 
 app.get('/settings', async (c) => {
-  const sid = getCookie(c, 'sid')
-  if (!sid) return c.redirect('/auth')
-  const row = await c.env.DB.prepare(
-    'SELECT u.* FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
-  ).bind(sid).first<any>()
-  if (!row) return c.redirect('/auth')
-
-  const user = { id: row.id, username: row.username, displayName: row.display_name, avatarUrl: row.avatar_url || '' }
+  const user = c.get('user')
+  if (!user) return needLogin(c)
   const err = c.req.query('error') || ''
   const ok = c.req.query('ok') || ''
 
@@ -647,20 +673,33 @@ app.get('/settings', async (c) => {
       <form method="POST" action="/api/settings">
         <div style="margin-bottom:12px">
           <label style="display:block;font-weight:600;margin-bottom:6px">Nom d'affichage</label>
-          <input name="display_name" value="${esc(row.display_name)}" required>
+          <input name="display_name" value="${esc(user.displayName)}" required maxlength="60">
         </div>
         <div style="margin-bottom:12px">
           <label style="display:block;font-weight:600;margin-bottom:6px">Bio</label>
-          <textarea name="bio" rows="3" style="resize:none">${esc(row.bio||'')}</textarea>
+          <textarea name="bio" rows="3" maxlength="300" style="resize:none">${esc(user.bio)}</textarea>
         </div>
         <div style="margin-bottom:20px">
           <label style="display:block;font-weight:600;margin-bottom:6px">URL avatar (image)</label>
-          <input name="avatar_url" type="url" value="${esc(row.avatar_url||'')}" placeholder="https://...">
+          <input name="avatar_url" type="url" value="${esc(user.avatarUrl)}" placeholder="https://...">
         </div>
         <button type="submit" class="btn-primary">Enregistrer</button>
       </form>
       <hr class="divider" style="margin:20px 0">
-      <a href="/profile/${esc(row.username)}" style="display:block;text-align:center;color:#65676B">← Voir mon profil</a>
+      <a href="/profile/${esc(user.username)}" style="display:block;text-align:center;color:#65676B">← Voir mon profil</a>
+    </div>
+
+    <div class="card" id="delete">
+      <h3 style="margin-bottom:8px;color:#c0392b">🗑 Supprimer mon compte</h3>
+      <p style="font-size:14px;color:#65676B;margin-bottom:12px">
+        Seront supprimés définitivement : votre profil, vos publications, vos commentaires, vos « J'aime »
+        et le contenu de vos messages de groupe. Vous quitterez tous vos groupes.
+        Cela vaut aussi pour l'application Android (c'est le même compte). Action irréversible.
+      </p>
+      <form method="POST" action="/api/account/delete" onsubmit="return confirm('Supprimer définitivement votre compte ?')">
+        <input name="password" type="password" required placeholder="Votre mot de passe, pour confirmer" autocomplete="current-password" style="margin-bottom:10px">
+        <button type="submit" style="background:#fff5f5;color:#c0392b;width:100%">Supprimer définitivement mon compte</button>
+      </form>
     </div>
   </div>`
 
@@ -668,8 +707,7 @@ app.get('/settings', async (c) => {
 })
 
 app.post('/api/settings', async (c) => {
-  const row = { id: c.get('userId') }
-
+  const user = c.get('user')!, db = c.get('db')
   const body = await c.req.parseBody()
   const displayName = (body.display_name as string || '').trim()
   const bio = (body.bio as string || '').trim()
@@ -679,62 +717,96 @@ app.post('/api/settings', async (c) => {
   if (displayName.length > 60 || bio.length > 300) return c.redirect('/settings?error=Nom (60) ou bio (300) trop long')
   if (avatarUrl && (!isHttpUrl(avatarUrl) || avatarUrl.length > 500)) return c.redirect('/settings?error=URL d\'avatar invalide (http/https)')
 
-  await c.env.DB.prepare('UPDATE users SET display_name=?,bio=?,avatar_url=? WHERE id=?').bind(displayName, bio, avatarUrl || null, row.id).run()
+  await db.commit([db.update(`users/${user.uid}`, { displayName, bio, avatarUrl })])
   return c.redirect('/settings?ok=1')
+})
+
+app.post('/api/account/delete', async (c) => {
+  const user = c.get('user')!
+  const body = await c.req.parseBody()
+  const password = String(body.password || '')
+  const auth = new Auth(c.env)
+  // 1. Confirmation par mot de passe (donne aussi un jeton récent, exigé pour supprimer un compte)
+  let t
+  try {
+    const email = await auth.lookupEmail(c.get('idToken'))
+    t = await auth.signIn(email, password)
+    if (t.uid !== user.uid) throw new Error()
+  } catch {
+    return c.redirect('/settings?error=' + encodeURIComponent('Mot de passe incorrect') + '#delete')
+  }
+  // 2. Nettoyage (même logique que l'application Android)
+  const db = new Firestore(c.env, t.idToken)
+  await leaveAllGroups(db, user).catch(() => {})
+  const owned = await db.query({ collection: 'posts', where: [['userId', '==', user.uid]], limit: 300 }).catch((): Doc[] => [])
+  for (const sub of ['devices', 'blocked']) {
+    const docs = await db.query({ collection: sub, parent: `users/${user.uid}` }).catch((): Doc[] => [])
+    owned.push(...docs)
+  }
+  for (let i = 0; i < owned.length; i += 400) await db.commit(owned.slice(i, i + 400).map(d => db.delete(d.path))).catch(() => {})
+  await db.commit([db.delete(`users/${user.uid}`)]).catch(() => {})
+  // 3. Suppression du compte ; la fonction serveur cleanupDeletedUser termine le ménage
+  await auth.deleteAccount(t.idToken)
+  clearSession(c)
+  return c.redirect('/auth?deleted=1')
+})
+
+// Page publique exigée par Google Play : comment supprimer son compte
+app.get('/suppression-compte', (c) => {
+  const user = c.get('user')
+  return c.html(layout('Supprimer son compte', `
+  <div class="container" style="max-width:600px">
+    <div class="card" style="padding:24px">
+      <h2 style="margin-bottom:12px">Supprimer votre compte SocialFeed</h2>
+      <p style="margin-bottom:12px">Votre compte est le même sur le site et sur l'application Android. Vous pouvez le supprimer à tout moment :</p>
+      <ol style="margin:0 0 12px 20px;line-height:1.8">
+        <li><b>Sur le site</b> : connectez-vous, puis <a href="/settings#delete">Paramètres → Supprimer mon compte</a>.</li>
+        <li><b>Dans l'application Android</b> : bouton Profil → <b>Supprimer mon compte</b>.</li>
+      </ol>
+      <p style="margin-bottom:8px"><b>Données supprimées</b> : profil, publications, commentaires, « J'aime », contenu des messages de groupe, appareils enregistrés pour les notifications, liste des personnes bloquées.</p>
+      <p style="margin-bottom:8px"><b>Données conservées</b> : les signalements que vous avez envoyés (sans votre profil) peuvent être conservés le temps de leur traitement par la modération.</p>
+      <p>La suppression est immédiate et définitive.</p>
+      ${user ? '' : '<a href="/auth?next=/settings" class="btn-primary" style="display:block;text-align:center;margin-top:16px;border-radius:8px">Se connecter pour supprimer mon compte</a>'}
+    </div>
+  </div>`, user || undefined))
 })
 
 // ─── Notifications ──────────────────────────────────────────────────────────
 
 app.get('/notifications', async (c) => {
-  const sid = getCookie(c, 'sid')
-  if (!sid) return c.redirect('/auth')
-  const row = await c.env.DB.prepare(
-    'SELECT u.id,u.username,u.display_name,u.avatar_url FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
-  ).bind(sid).first<any>()
-  if (!row) return c.redirect('/auth')
+  const user = c.get('user')
+  if (!user) return needLogin(c)
+  const db = c.get('db')
 
-  const user = { id: row.id, username: row.username, displayName: row.display_name, avatarUrl: row.avatar_url || '' }
-
-  // Derniers likes sur mes posts
-  const likes = await c.env.DB.prepare(`
-    SELECT l.created_at, u.display_name, u.username, u.avatar_url, p.id as post_id, p.content
-    FROM likes l
-    JOIN users u ON u.id=l.user_id
-    JOIN posts p ON p.id=l.post_id
-    WHERE p.user_id=? AND l.user_id!=?
-    ORDER BY l.created_at DESC LIMIT 20
-  `).bind(row.id, row.id).all<any>()
-
-  // Derniers commentaires sur mes posts
-  const comments = await c.env.DB.prepare(`
-    SELECT c.created_at, c.content as comment_content, u.display_name, u.username, u.avatar_url, p.id as post_id, p.content as post_content
-    FROM comments c
-    JOIN users u ON u.id=c.user_id
-    JOIN posts p ON p.id=c.post_id
-    WHERE p.user_id=? AND c.user_id!=?
-    ORDER BY c.created_at DESC LIMIT 20
-  `).bind(row.id, row.id).all<any>()
-
-  // Fusionner et trier
+  // « J'aime » et commentaires reçus sur mes publications (requêtes sur toutes les publications)
+  const [likes, comments] = await Promise.all([
+    db.query({ collection: 'likes', group: true, where: [['postOwnerId', '==', user.uid]], orderBy: [['createdAt', 'desc']], limit: 30 }),
+    db.query({ collection: 'comments', group: true, where: [['postOwnerId', '==', user.uid]], orderBy: [['createdAt', 'desc']], limit: 30 }),
+  ])
+  const postIdOf = (d: Doc) => d.path.split('/')[1]
   const notifs = [
-    ...likes.results.map(l => ({ type:'like', ...l })),
-    ...comments.results.map(c => ({ type:'comment', ...c }))
-  ].sort((a,b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0,30)
+    ...likes.map(d => ({ type: 'like', d })),
+    ...comments.map(d => ({ type: 'comment', d })),
+  ].filter(n => n.d.data.userId !== user.uid)
+    .sort((a, b) => (b.d.data.createdAt?.getTime?.() || 0) - (a.d.data.createdAt?.getTime?.() || 0)).slice(0, 30)
 
   const notifsHtml = notifs.length === 0
     ? '<div class="card" style="text-align:center;padding:40px;color:#65676B">Aucune notification</div>'
-    : notifs.map(n => `
+    : notifs.map(({ type, d }) => {
+      const n = d.data
+      const name = n.displayName || 'Quelqu\'un'
+      return `
       <div class="card" style="display:flex;align-items:center;gap:12px;padding:12px 16px">
-        <a href="/profile/${esc(n.username)}">${avatar(n.avatar_url, n.display_name, 44)}</a>
+        <a href="/profile/${esc(n.username)}">${avatar(n.userAvatarUrl, name, 44)}</a>
         <div style="flex:1">
-          <span style="font-weight:700">${esc(n.display_name)}</span>
-          ${n.type === 'like'
-            ? ` a aimé votre <a href="/post/${n.post_id}">publication</a>`
-            : ` a commenté : <em>"${esc(n.comment_content)}"</em> sur votre <a href="/post/${n.post_id}">publication</a>`}
-          <div style="font-size:12px;color:#65676B;margin-top:2px">${ago(n.created_at)}</div>
+          <span style="font-weight:700">${esc(name)}</span>
+          ${type === 'like'
+            ? ` a aimé votre <a href="/post/${postIdOf(d)}">publication</a>`
+            : ` a commenté : <em>"${esc(n.content)}"</em> sur votre <a href="/post/${postIdOf(d)}">publication</a>`}
+          <div style="font-size:12px;color:#65676B;margin-top:2px">${ago(n.createdAt)}</div>
         </div>
-        <span style="font-size:20px">${n.type==='like'?'❤️':'💬'}</span>
-      </div>`).join('')
+        <span style="font-size:20px">${type==='like'?'❤️':'💬'}</span>
+      </div>`}).join('')
 
   const html = `
   <div class="container" style="max-width:600px">
@@ -748,64 +820,43 @@ app.get('/notifications', async (c) => {
 // ─── Analytics (statistiques du créateur) ───────────────────────────────────
 
 app.get('/analytics', async (c) => {
-  const sid = getCookie(c, 'sid')
-  if (!sid) return c.redirect('/auth')
-  const row = await c.env.DB.prepare(
-    'SELECT u.id,u.username,u.display_name,u.avatar_url FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
-  ).bind(sid).first<any>()
-  if (!row) return c.redirect('/auth')
-  const user = { id: row.id, username: row.username, displayName: row.display_name, avatarUrl: row.avatar_url || '' }
-  const DB = c.env.DB
+  const user = c.get('user')
+  if (!user) return needLogin(c)
+  const db = c.get('db')
 
-  const [totals, last7, prev7, daily, top, fans] = await DB.batch([
-    // Totaux à vie
-    DB.prepare(`SELECT
-        (SELECT COUNT(*) FROM posts WHERE user_id=?1) AS posts,
-        (SELECT COUNT(*) FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=?1 AND l.user_id!=?1) AS likes,
-        (SELECT COUNT(*) FROM comments cm JOIN posts p ON p.id=cm.post_id WHERE p.user_id=?1 AND cm.user_id!=?1) AS comments,
-        (SELECT COUNT(DISTINCT x.uid) FROM (
-           SELECT l.user_id AS uid FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=?1
-           UNION SELECT cm.user_id FROM comments cm JOIN posts p ON p.id=cm.post_id WHERE p.user_id=?1
-         ) x WHERE x.uid!=?1) AS reach`).bind(user.id),
-    // Interactions reçues : 7 derniers jours vs 7 jours précédents
-    DB.prepare(`SELECT COUNT(*) AS n FROM (
-        SELECT l.created_at AS t FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=?1 AND l.user_id!=?1
-        UNION ALL SELECT cm.created_at FROM comments cm JOIN posts p ON p.id=cm.post_id WHERE p.user_id=?1 AND cm.user_id!=?1
-      ) WHERE t >= datetime('now','-7 days')`).bind(user.id),
-    DB.prepare(`SELECT COUNT(*) AS n FROM (
-        SELECT l.created_at AS t FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=?1 AND l.user_id!=?1
-        UNION ALL SELECT cm.created_at FROM comments cm JOIN posts p ON p.id=cm.post_id WHERE p.user_id=?1 AND cm.user_id!=?1
-      ) WHERE t >= datetime('now','-14 days') AND t < datetime('now','-7 days')`).bind(user.id),
-    // Interactions par jour sur 14 jours
-    DB.prepare(`SELECT date(t) AS d, COUNT(*) AS n FROM (
-        SELECT l.created_at AS t FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=?1 AND l.user_id!=?1
-        UNION ALL SELECT cm.created_at FROM comments cm JOIN posts p ON p.id=cm.post_id WHERE p.user_id=?1 AND cm.user_id!=?1
-      ) WHERE t >= date('now','-13 days') GROUP BY date(t)`).bind(user.id),
-    // Top publications par engagement (commentaire = 2 points, like = 1)
-    DB.prepare(`SELECT p.id, p.content, p.created_at,
-        (SELECT COUNT(*) FROM likes WHERE post_id=p.id AND user_id!=?1) AS likes,
-        (SELECT COUNT(*) FROM comments WHERE post_id=p.id AND user_id!=?1) AS comments
-      FROM posts p WHERE p.user_id=?1
-      ORDER BY (likes + 2*comments) DESC, p.created_at DESC LIMIT 5`).bind(user.id),
-    // Membres les plus engagés
-    DB.prepare(`SELECT u.username, u.display_name, u.avatar_url, COUNT(*) AS n FROM (
-        SELECT l.user_id AS uid FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.user_id=?1
-        UNION ALL SELECT cm.user_id FROM comments cm JOIN posts p ON p.id=cm.post_id WHERE p.user_id=?1
-      ) x JOIN users u ON u.id=x.uid WHERE x.uid!=?1
-      GROUP BY u.id ORDER BY n DESC LIMIT 5`).bind(user.id),
+  const [myPosts, likeDocs, commentDocs] = await Promise.all([
+    db.query({ collection: 'posts', where: [['userId', '==', user.uid]], limit: 500 }),
+    db.query({ collection: 'likes', group: true, where: [['postOwnerId', '==', user.uid]], limit: 3000 }),
+    db.query({ collection: 'comments', group: true, where: [['postOwnerId', '==', user.uid]], limit: 3000 }),
   ])
+  // Interactions des autres membres uniquement
+  type Ev = { postId: string; uid: string; username: string; name: string; at: number; kind: 'like' | 'comment' }
+  const events: Ev[] = [
+    ...likeDocs.map(d => ({ d, kind: 'like' as const })),
+    ...commentDocs.map(d => ({ d, kind: 'comment' as const })),
+  ].filter(({ d }) => d.data.userId && d.data.userId !== user.uid).map(({ d, kind }) => ({
+    postId: d.path.split('/')[1], uid: d.data.userId, username: String(d.data.username || ''),
+    name: String(d.data.displayName || 'Membre'), at: d.data.createdAt instanceof Date ? d.data.createdAt.getTime() : 0, kind,
+  }))
 
-  const t: any = totals.results[0] || { posts: 0, likes: 0, comments: 0, reach: 0 }
-  const cur = (last7.results[0] as any)?.n || 0
-  const prev = (prev7.results[0] as any)?.n || 0
+  const now = Date.now(), DAY = 86400000
+  const t = {
+    posts: myPosts.length,
+    likes: events.filter(e => e.kind === 'like').length,
+    comments: events.filter(e => e.kind === 'comment').length,
+    reach: new Set(events.map(e => e.uid)).size,
+  }
+  const cur = events.filter(e => e.at >= now - 7 * DAY).length
+  const prev = events.filter(e => e.at >= now - 14 * DAY && e.at < now - 7 * DAY).length
   const perPost = t.posts ? ((t.likes + t.comments) / t.posts) : 0
   const delta = prev ? Math.round((cur - prev) / prev * 100) : null
 
-  // Série journalière complète (jours sans activité = 0)
-  const byDay = new Map((daily.results as any[]).map(r => [r.d, r.n]))
+  // Série journalière complète (jours sans activité = 0), en UTC
+  const byDay = new Map<string, number>()
+  for (const e of events) { const d = new Date(e.at).toISOString().slice(0, 10); byDay.set(d, (byDay.get(d) || 0) + 1) }
   const days: { d: string; n: number }[] = []
   for (let i = 13; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10)
+    const d = new Date(now - i * DAY).toISOString().slice(0, 10)
     days.push({ d, n: byDay.get(d) || 0 })
   }
   const max = Math.max(1, ...days.map(x => x.n))
@@ -826,21 +877,38 @@ app.get('/analytics', async (c) => {
         <div class="bar" style="height:${x.n ? Math.max(4, Math.round(x.n / max * 100)) : 0}%"></div>
       </div>`).join('')
 
-  const topHtml = (top.results as any[]).length === 0
+  // Meilleures publications : commentaire = 2 points, « J'aime » = 1
+  const score = new Map<string, { likes: number; comments: number }>()
+  for (const e of events) {
+    const s = score.get(e.postId) || { likes: 0, comments: 0 }
+    e.kind === 'like' ? s.likes++ : s.comments++
+    score.set(e.postId, s)
+  }
+  const top = myPosts.map(d => ({ id: d.id, content: String(d.data.content || ''), at: d.data.createdAt?.getTime?.() || 0, ...(score.get(d.id) || { likes: 0, comments: 0 }) }))
+    .sort((a, b) => (b.likes + 2 * b.comments) - (a.likes + 2 * a.comments) || b.at - a.at).slice(0, 5)
+
+  const fanMap = new Map<string, { username: string; name: string; n: number }>()
+  for (const e of events) {
+    const f = fanMap.get(e.uid) || { username: e.username, name: e.name, n: 0 }
+    f.n++; fanMap.set(e.uid, f)
+  }
+  const fans = [...fanMap.values()].sort((a, b) => b.n - a.n).slice(0, 5)
+
+  const topHtml = top.length === 0
     ? '<p class="muted">Publiez pour voir vos meilleures publications ici.</p>'
-    : (top.results as any[]).map((p, i) => `
+    : top.map((p, i) => `
       <a href="/post/${p.id}" class="rank-row">
         <span class="rank">${i + 1}</span>
         <span class="rank-text">${esc(p.content.length > 80 ? p.content.slice(0, 80) + '…' : p.content)}</span>
         <span class="rank-meta">${p.likes} ❤️ · ${p.comments} 💬</span>
       </a>`).join('')
 
-  const fansHtml = (fans.results as any[]).length === 0
+  const fansHtml = fans.length === 0
     ? '<p class="muted">Aucune interaction pour l\'instant.</p>'
-    : (fans.results as any[]).map(f => `
+    : fans.map(f => `
       <a href="/profile/${esc(f.username)}" class="rank-row">
-        ${avatar(f.avatar_url, f.display_name, 32)}
-        <span class="rank-text">${esc(f.display_name)}</span>
+        ${avatar(null, f.name, 32)}
+        <span class="rank-text">${esc(f.name)}</span>
         <span class="rank-meta">${f.n} interaction${f.n > 1 ? 's' : ''}</span>
       </a>`).join('')
 
@@ -941,12 +1009,25 @@ app.get('/manifest.json', (c) => {
 // ─── Favicon ─────────────────────────────────────────────────────────────────
 
 app.get('/favicon.ico', (c) => {
-  // SVG favicon encoded as ICO-compatible response
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#1877F2"/><text y="24" x="16" text-anchor="middle" font-size="22" fill="white">📱</text></svg>`
   return new Response(svg, { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public,max-age=86400' } })
 })
 
-// ─── 404 ─────────────────────────────────────────────────────────────────────
+// ─── Erreurs ─────────────────────────────────────────────────────────────────
+
+app.onError((err, c) => {
+  const denied = err instanceof FirebaseError && err.denied
+  if (!denied) console.error(err)
+  const wantsJson = (c.req.header('accept') || '').includes('application/json')
+  const msg = denied ? 'Action non autorisée' : 'Service momentanément indisponible, réessayez dans un instant'
+  if (wantsJson) return c.json({ error: msg }, denied ? 403 : 503)
+  return c.html(layout('Erreur', `
+    <div class="container" style="text-align:center;padding-top:60px">
+      <div style="font-size:64px;margin-bottom:16px">${denied ? '🔒' : '⚠️'}</div>
+      <h2 style="margin-bottom:12px">${msg}</h2>
+      <a href="/" class="btn-secondary" style="display:inline-block;padding:12px 24px;border-radius:8px">← Retour à l'accueil</a>
+    </div>`, c.get('user') || undefined), denied ? 403 : 503)
+})
 
 app.notFound((c) => {
   return c.html(layout('Page introuvable', `
@@ -954,7 +1035,7 @@ app.notFound((c) => {
       <div style="font-size:64px;margin-bottom:16px">🔍</div>
       <h2 style="margin-bottom:12px">Page introuvable</h2>
       <a href="/" class="btn-secondary" style="display:inline-block;padding:12px 24px;border-radius:8px">← Retour à l'accueil</a>
-    </div>`), 404)
+    </div>`, c.get('user') || undefined), 404)
 })
 
 export default app

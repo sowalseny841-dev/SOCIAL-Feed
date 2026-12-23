@@ -3,15 +3,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:sandbox": "wrangler pages dev dist --d1=social-feed-production --local --ip 0.0.0.0 --port 3000",
+    "dev:sandbox": "wrangler pages dev dist --ip 0.0.0.0 --port 3000",
     "build": "vite build",
-    "preview": "wrangler pages dev dist --d1=social-feed-production --local",
+    "preview": "wrangler pages dev dist",
     "deploy": "npm run build && wrangler pages deploy dist --project-name social-feed",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings",
-    "db:migrate:local": "wrangler d1 migrations apply social-feed-production --local",
-    "db:seed": "wrangler d1 execute social-feed-production --local --file=./seed.sql",
-    "db:reset": "rm -rf .wrangler/state/v3/d1 && npm run db:migrate:local",
-    "db:console:local": "wrangler d1 execute social-feed-production --local"
+    "emulators": "cd android-app && npx firebase-tools@13 emulators:start --only auth,firestore --project demo-socialfeed",
+    "dev:emulators": "wrangler pages dev dist --port 8788 --binding FIREBASE_PROJECT_ID=demo-socialfeed --binding FIREBASE_API_KEY=demo --binding FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 --binding FIRESTORE_EMULATOR_HOST=127.0.0.1:8080"
   },
   "dependencies": {
     "hono": "^4.12.3"

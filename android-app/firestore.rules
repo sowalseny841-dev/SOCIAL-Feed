@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// Règles de sécurité Firestore — SocialFeed (application Android)
+// Règles de sécurité Firestore — SocialFeed (application Android ET site web : même base)
 //
 // Déploiement : Console Firebase → Firestore → Règles → coller ce fichier → Publier
 //   (ou : firebase deploy --only firestore:rules)
@@ -65,6 +65,23 @@ service cloud.firestore {
           && request.resource.data.content is string && request.resource.data.content.size() <= 2000;
         allow delete: if signedIn() && resource.data.userId == uid();
       }
+
+      // Qui a aimé la publication (un document par personne) : notifications et statistiques de l'auteur
+      match /likes/{likerId} {
+        allow read: if signedIn();
+        allow create: if signedIn() && likerId == uid()
+          && request.resource.data.userId == uid()
+          && request.resource.data.postOwnerId is string;
+        allow delete: if signedIn() && likerId == uid();
+      }
+    }
+
+    // Requêtes « collection group » : J'aime et commentaires reçus sur mes publications
+    match /{path=**}/likes/{likerId} {
+      allow read: if signedIn();
+    }
+    match /{path=**}/comments/{commentId} {
+      allow read: if signedIn();
     }
 
     match /userLikes/{userId}/likedPosts/{postId} {

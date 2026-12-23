@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
-const { buildGroupNotification, sendGroupNotification, deleteUserData } = require('../src/logic');
+const { buildGroupNotification, sendGroupNotification, deleteUserData, cleanupDeletedPost } = require('../src/logic');
 
 initializeApp({ projectId: 'socialfeed-functions-test' });
 const db = getFirestore();
@@ -92,6 +92,9 @@ test('suppression de compte : groupes, messages, posts, commentaires, likes, pro
   await db.doc('posts/pb').set({ userId: 'bob', content: 'post bob', likesCount: 1, commentsCount: 1 });
   await db.doc('posts/pb/comments/c2').set({ userId: 'alice', content: 'bravo' });
   await db.doc('userLikes/alice/likedPosts/pb').set({ timestamp: new Date() });
+  await db.doc('posts/pb/likes/alice').set({ userId: 'alice', postOwnerId: 'bob', displayName: 'Alice' });
+  await db.doc('posts/pc').set({ userId: 'bob', content: 'autre', likesCount: 0 });
+  await db.doc('posts/pc/likes/alice').set({ userId: 'alice', postOwnerId: 'bob' }); // like sans entrée userLikes
   await db.doc('groups/g1/messages/m1').set({ senderId: 'alice', senderName: 'Alice', text: 'secret', system: false, deleted: false });
   await db.doc('groups/g1/messages/m2').set({ senderId: 'bob', senderName: 'Bob', text: 'ok', system: false, deleted: false });
   // groupe où alice est seule
@@ -120,6 +123,8 @@ test('suppression de compte : groupes, messages, posts, commentaires, likes, pro
   assert.equal(pb.likesCount, 0, 'like retiré');
   assert.equal(pb.commentsCount, 0, 'commentaire retiré');
   assert.equal((await db.doc('posts/pb/comments/c2').get()).exists, false);
+  assert.equal((await db.doc('posts/pb/likes/alice').get()).exists, false, 'document J\'aime supprimé');
+  assert.equal((await db.doc('posts/pc/likes/alice').get()).exists, false, 'J\'aime orphelin supprimé');
 
   assert.equal((await db.doc('users/alice').get()).exists, false, 'profil supprimé');
   assert.equal((await db.doc('users/alice/devices/tok-alice').get()).exists, false, 'appareils supprimés');
@@ -130,6 +135,19 @@ test('suppression de compte : groupes, messages, posts, commentaires, likes, pro
 test('suppression de compte : idempotente (rien à faire la 2e fois)', async () => {
   const report = await deleteUserData(db, 'alice');
   assert.deepEqual(report, { groupsLeft: 0, groupsDeleted: 0, messagesAnonymized: 0, postsDeleted: 0, commentsDeleted: 0, likesRemoved: 0 });
+});
+
+test('publication supprimée : commentaires et J\'aime effacés', async () => {
+  await reset();
+  await db.doc('posts/p1').set({ userId: 'bob', content: 'x' });
+  await db.doc('posts/p1/comments/c1').set({ userId: 'alice', content: 'y' });
+  await db.doc('posts/p1/likes/alice').set({ userId: 'alice' });
+  await db.doc('posts/p2/comments/c9').set({ userId: 'alice', content: 'autre post' });
+  await db.doc('posts/p1').delete();
+  await cleanupDeletedPost(db, 'p1');
+  assert.equal((await db.collection('posts/p1/comments').get()).size, 0);
+  assert.equal((await db.collection('posts/p1/likes').get()).size, 0);
+  assert.equal((await db.doc('posts/p2/comments/c9').get()).exists, true, 'les autres publications ne sont pas touchées');
 });
 
 test.after(() => FieldValue && reset());

@@ -1,7 +1,7 @@
 // Tests des règles Firestore : rejoue les écritures exactes de GroupRepository.kt
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import {
-  doc, collection, getDoc, deleteDoc, getDocs, setDoc, updateDoc, writeBatch, query, where, limit, orderBy,
+  doc, collection, collectionGroup, getDoc, deleteDoc, getDocs, setDoc, updateDoc, writeBatch, query, where, limit, orderBy,
   arrayUnion, arrayRemove, increment, serverTimestamp, deleteField, Timestamp
 } from 'firebase/firestore';
 import { readFileSync } from 'node:fs';
@@ -180,6 +180,18 @@ await ok('bob like le post d\'alice (compteur)', updateDoc(doc(B, 'posts', 'p1')
 await ko('bob ne modifie pas le texte du post d\'alice', updateDoc(doc(B, 'posts', 'p1'), { content: 'piraté' }));
 await ok('bob enregistre son like', setDoc(doc(B, 'userLikes', 'bob', 'likedPosts', 'p1'), { timestamp: Timestamp.now() }));
 await ko('bob ne lit pas les likes d\'alice', getDocs(collection(B, 'userLikes', 'alice', 'likedPosts')));
+
+// ── J'aime partagés (site + appli) et requêtes « collection group » ──
+await ok('bob crée son J\'aime public', setDoc(doc(B, 'posts', 'p1', 'likes', 'bob'), { userId: 'bob', username: 'bob', displayName: 'Bob', postOwnerId: 'alice', createdAt: Timestamp.now() }));
+await ko('bob ne crée pas un J\'aime au nom de charlie', setDoc(doc(B, 'posts', 'p1', 'likes', 'charlie'), { userId: 'charlie', postOwnerId: 'alice' }));
+await ko('J\'aime sans auteur de la publication refusé', setDoc(doc(B, 'posts', 'p1', 'likes', 'bob'), { userId: 'bob' }));
+await ok('alice voit les J\'aime reçus (collection group)', getDocs(query(collectionGroup(A, 'likes'), where('postOwnerId', '==', 'alice'))));
+await ok('alice voit les commentaires reçus (collection group)', getDocs(query(collectionGroup(A, 'comments'), where('postOwnerId', '==', 'alice'))));
+await ko('visiteur non connecté : pas de lecture des J\'aime', getDocs(query(collectionGroup(anon, 'likes'), where('postOwnerId', '==', 'alice'))));
+await ko('alice ne supprime pas le J\'aime de bob', deleteDoc(doc(A, 'posts', 'p1', 'likes', 'bob')));
+await ok('bob retire son J\'aime', deleteDoc(doc(B, 'posts', 'p1', 'likes', 'bob')));
+await ok('bob commente avec postOwnerId', setDoc(doc(collection(B, 'posts', 'p1', 'comments')), { userId: 'bob', content: 'Bravo', postOwnerId: 'alice', createdAt: Timestamp.now() }));
+await ok('profil sans e-mail accepté à l\'inscription', setDoc(doc(db('dina'), 'users', 'dina'), { uid: 'dina', username: 'dina', displayName: 'Dina', bio: '', avatarUrl: '', postsCount: 0 }));
 
 // ── Étape 1 : notifications, blocage, signalements, suppression de compte ──
 await ok('bob enregistre son appareil', setDoc(doc(B, 'users', 'bob', 'devices', 'tok1'), { token: 'tok1', platform: 'android', updatedAt: Timestamp.now() }));

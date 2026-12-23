@@ -6,14 +6,14 @@
   var COLORS = ['#1877F2', '#E91E63', '#9C27B0', '#FF5722', '#2E7D32', '#00838F', '#EF6C00', '#3F51B5'];
   function colorFor(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return COLORS[Math.abs(h) % COLORS.length]; }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-  function toDate(s) { return new Date(String(s).replace(' ', 'T') + 'Z'); }
+  function toDate(s) { return new Date(s); }
   function fmtTime(s) { return toDate(s).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
   function dayKey(s) { var d = toDate(s); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); }
   function dayLabel(s) {
     var d = toDate(s), now = new Date(), y = new Date(now.getTime() - 86400000);
     var k = dayKey(s);
-    if (k === dayKey(now.toISOString().slice(0, 19).replace('T', ' '))) return "Aujourd'hui";
-    if (k === dayKey(y.toISOString().slice(0, 19).replace('T', ' '))) return 'Hier';
+    if (k === dayKey(now)) return "Aujourd'hui";
+    if (k === dayKey(y)) return 'Hier';
     return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   }
   function api(url, body) {
@@ -83,12 +83,12 @@
   // ── Discussion ───────────────────────────────────────────────────────────
   function chat() {
     var root = document.getElementById('chat');
-    var G = +root.dataset.group, ME = +root.dataset.me, ADMIN = root.dataset.admin === '1';
+    var G = root.dataset.group, ME = root.dataset.me, ADMIN = root.dataset.admin === '1';
     var box = document.getElementById('msgs'), older = document.getElementById('load-older');
     var toBottom = document.getElementById('to-bottom');
     var input = document.getElementById('msg-input'), form = document.getElementById('composer');
     var replyBar = document.getElementById('reply-bar');
-    var all = [], seen = {}, lastId = 0, replyTo = null, readTimer = null, polling = false;
+    var all = [], seen = {}, lastAt = '', replyTo = null, polling = false;
 
     function nearBottom() { return box.scrollHeight - box.scrollTop - box.clientHeight < 120; }
     function scrollDown() { box.scrollTop = box.scrollHeight; toBottom.hidden = true; }
@@ -136,15 +136,10 @@
       list.forEach(function (m) {
         if (seen[m.id]) return;
         seen[m.id] = true; box.appendChild(bubble(m, all[all.length - 1])); all.push(m); added++;
-        if (m.id > lastId) lastId = m.id;
+        if (m.created_at > lastAt) lastAt = m.created_at;
       });
       if (!added) return;
       if (stick || list[list.length - 1].user_id === ME) scrollDown(); else toBottom.hidden = false;
-      markRead();
-    }
-    function markRead() {
-      clearTimeout(readTimer);
-      readTimer = setTimeout(function () { if (!document.hidden) api('/api/groups/' + G + '/read', { last_id: lastId }).catch(function () {}); }, 400);
     }
     function jumpTo(id) {
       var n = box.querySelector('[data-id="' + id + '"]');
@@ -181,7 +176,7 @@
     function poll() {
       if (polling) return;
       polling = true;
-      return api('/api/groups/' + G + '/messages?after=' + lastId)
+      return api('/api/groups/' + G + '/messages' + (lastAt ? '?after=' + encodeURIComponent(lastAt) : ''))
         .then(function (d) { append(d.messages); showPinned(d.pinned); })
         .catch(function () {})
         .then(function () { polling = false; });
@@ -189,14 +184,14 @@
 
     // Chargement initial
     api('/api/groups/' + G + '/messages').then(function (d) {
-      d.messages.forEach(function (m) { seen[m.id] = true; if (m.id > lastId) lastId = m.id; });
-      all = d.messages; renderAll(); scrollDown(); markRead();
+      d.messages.forEach(function (m) { seen[m.id] = true; if (m.created_at > lastAt) lastAt = m.created_at; });
+      all = d.messages; renderAll(); scrollDown();
       older.hidden = !d.has_more; showPinned(d.pinned);
     });
     older.onclick = function () {
       if (!all.length) return;
       var h = box.scrollHeight;
-      api('/api/groups/' + G + '/messages?before=' + all[0].id).then(function (d) {
+      api('/api/groups/' + G + '/messages?before=' + encodeURIComponent(all[0].created_at)).then(function (d) {
         d.messages.forEach(function (m) { seen[m.id] = true; });
         all = d.messages.concat(all); renderAll();
         box.scrollTop = box.scrollHeight - h; older.hidden = !d.has_more;
@@ -207,7 +202,7 @@
 
     // Nouveaux messages : interrogation toutes les 3 s (pause si l'onglet est caché)
     setInterval(function () { if (!document.hidden) poll(); }, 3000);
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) { poll(); markRead(); } });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(); });
 
     var inviteBtn = document.getElementById('invite-btn');
     if (inviteBtn) inviteBtn.onclick = function () { share(inviteBtn.dataset.link, document.title.replace(/ - SocialFeed$/, '')); };

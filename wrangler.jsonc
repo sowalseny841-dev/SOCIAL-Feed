@@ -4,11 +4,11 @@
   "compatibility_date": "2026-03-01",
   "pages_build_output_dir": "./dist",
   "compatibility_flags": ["nodejs_compat"],
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "social-feed-production",
-      "database_id": "local-dev-placeholder"
-    }
-  ]
+  // Base de données : Firebase (la même que l'application Android).
+  // Valeurs publiques (comme dans google-services.json) : Console Firebase →
+  // Paramètres du projet → Général → « ID du projet » et « Clé API Web ».
+  "vars": {
+    "FIREBASE_PROJECT_ID": "A_REMPLACER_ID_DU_PROJET",
+    "FIREBASE_API_KEY": "A_REMPLACER_CLE_API_WEB"
+  }
 }

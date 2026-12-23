@@ -127,7 +127,6 @@ class AuthActivity : AppCompatActivity() {
                         "uid" to uid,
                         "username" to username.lowercase(),
                         "displayName" to displayName,
-                        "email" to email.lowercase(),
                         "bio" to "",
                         "avatarUrl" to "",
                         "coverUrl" to "",

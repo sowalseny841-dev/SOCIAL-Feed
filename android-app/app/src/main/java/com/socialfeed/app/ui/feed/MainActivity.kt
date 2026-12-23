@@ -178,14 +178,26 @@ class FeedViewModel : ViewModel() {
                 val likeRef = db.collection("userLikes").document(uid)
                     .collection("likedPosts").document(post.id)
                 val postRef = db.collection("posts").document(post.id)
-
+                // Même format que le site : posts/{id}/likes/{uid} sert aux notifications et statistiques
+                val publicLikeRef = postRef.collection("likes").document(uid)
+                val batch = db.batch()
                 if (post.isLikedByMe) {
-                    likeRef.delete()
-                    postRef.update("likesCount", com.google.firebase.firestore.FieldValue.increment(-1))
+                    batch.delete(likeRef)
+                    batch.delete(publicLikeRef)
+                    batch.update(postRef, "likesCount", com.google.firebase.firestore.FieldValue.increment(-1))
                 } else {
-                    likeRef.set(mapOf("timestamp" to com.google.firebase.Timestamp.now()))
-                    postRef.update("likesCount", com.google.firebase.firestore.FieldValue.increment(1))
+                    val me = GroupRepository.me()
+                    batch.set(likeRef, mapOf("timestamp" to com.google.firebase.Timestamp.now()))
+                    batch.set(publicLikeRef, mapOf(
+                        "userId" to uid,
+                        "username" to me.username,
+                        "displayName" to me.displayName,
+                        "postOwnerId" to post.userId,
+                        "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                    ))
+                    batch.update(postRef, "likesCount", com.google.firebase.firestore.FieldValue.increment(1))
                 }
+                batch.commit().await()
             } catch (e: Exception) {
                 loadPosts()
             }
@@ -204,7 +216,8 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    fun addComment(postId: String, content: String, onDone: (Boolean) -> Unit) {
+    fun addComment(post: Post, content: String, onDone: (Boolean) -> Unit) {
+        val postId = post.id
         viewModelScope.launch {
             val uid = currentUserId
             if (uid.isEmpty()) { onDone(false); return@launch }
@@ -218,6 +231,7 @@ class FeedViewModel : ViewModel() {
                             "displayName" to (userDoc.getString("displayName") ?: ""),
                             "userAvatarUrl" to (userDoc.getString("avatarUrl") ?: ""),
                             "content" to content,
+                            "postOwnerId" to post.userId,
                             "createdAt" to com.google.firebase.Timestamp.now()
                         )
                     ).await()
@@ -522,7 +536,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Envoyer") { _, _ ->
                 val content = input.text.toString().trim()
                 if (content.isNotEmpty()) {
-                    viewModel.addComment(post.id, content) { success ->
+                    viewModel.addComment(post, content) { success ->
                         runOnUiThread {
                             if (success)
                                 Toast.makeText(this, "💬 Commentaire ajouté", Toast.LENGTH_SHORT).show()

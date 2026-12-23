@@ -1,6 +1,8 @@
 # 📱 SOCIAL-Feed
 
-Application Android de réseau social inspirée de Facebook, développée avec Kotlin + Firebase.
+Réseau social avec une **application Android** (Kotlin) et un **site web** (Hono sur Cloudflare Pages),
+qui partagent **la même base Firebase** : un seul compte, les mêmes publications et les mêmes groupes
+sur le téléphone et sur le site.
 
 ## ✅ Fonctionnalités implémentées
 
@@ -11,8 +13,11 @@ Application Android de réseau social inspirée de Facebook, développée avec K
 - **Profils** : Création automatique du profil à l'inscription
 - **Notifications FCM** : Push notifications Firebase
 - **Navigation** : Barre de navigation inférieure
-- **Groupes (web)** : discussions de groupe rejoignables par simple lien (sans numéro de téléphone),
-  réponses citées, épinglage, mode annonces, rôles admin, compteurs de non-lus — voir `src/groups.ts`
+- **Site web branché sur Firebase** : comptes, fil, J'aime, commentaires, profils, notifications,
+  statistiques et groupes lus et écrits dans Firestore avec le jeton de l'utilisateur (mêmes règles de
+  sécurité que l'appli) — `src/firebase.ts`, `src/index.tsx`, `src/groups.ts`
+- **Groupes (web + Android, partagés)** : un groupe créé sur le téléphone apparaît sur le site et
+  inversement ; rejoindre avec le code ABCD-2345 ou le lien `/g/ABCD2345`
 - **Groupes (Android)** : onglet Groupes avec badge de non-lus, rejoindre avec un code lisible (ABCD-2345,
   rempli automatiquement depuis le presse-papiers), messages en temps réel (Firestore), glisser pour répondre,
   épinglage, mode annonces, rôles admin — code dans `android-app/app/src/main/java/com/socialfeed/app/groups/`,
@@ -27,8 +32,9 @@ Application Android de réseau social inspirée de Facebook, développée avec K
 
 | Composant | Technologie |
 |-----------|-------------|
-| Langage | Kotlin |
-| Architecture | MVVM + Hilt DI |
+| Langage | Kotlin (Android), TypeScript (site) |
+| Architecture | MVVM (sans Hilt) |
+| Site web | Hono + Cloudflare Pages, API REST Firebase |
 | Base de données | Firebase Firestore |
 | Auth | Firebase Authentication |
 | Storage | Firebase Storage |
@@ -64,6 +70,24 @@ android-app/
 ├── build.gradle                          # Config Gradle racine
 ├── settings.gradle                       # Modules
 └── gradle.properties                     # Options JVM
+```
+
+## 🌐 Site web
+
+Le site utilise le **même projet Firebase** que l'application. Avant de le déployer, renseignez dans
+`wrangler.jsonc` (ou dans Cloudflare Pages → Paramètres → Variables) :
+
+- `FIREBASE_PROJECT_ID` : Console Firebase → Paramètres du projet → ID du projet
+- `FIREBASE_API_KEY` : même page, « Clé API Web » (valeur publique, comme dans google-services.json)
+
+Puis activez la connexion **E-mail/Mot de passe** dans Firebase Authentication (déjà fait pour l'appli),
+déployez les règles et index (`cd android-app && firebase deploy --only firestore`) et lancez `npm run deploy`.
+
+**Développement local, sans toucher à la vraie base** (émulateurs Firebase, Java 11+ requis) :
+
+```bash
+npm run emulators          # terminal 1 : émulateurs Auth + Firestore avec les règles
+npm run build && npm run dev:emulators   # terminal 2 : site sur http://localhost:8788
 ```
 
 ## ⚙️ Configuration CI/CD

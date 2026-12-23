@@ -1,111 +1,197 @@
 // ─── Groupes de discussion ──────────────────────────────────────────────────
-// Onglet « Groupes » : discussions de groupe simples, rejoignables par un lien
-// (pas de numéro de téléphone), avec réponses, épinglage, mode annonces et
-// compteurs de non-lus.
+// Mêmes groupes que l'application Android (Firestore) : un groupe créé sur le
+// téléphone apparaît sur le site, et inversement. Rejoindre avec un code lisible
+// (ABCD-2345) ou un lien /g/ABCD2345, réponses, épinglage, mode annonces, non-lus.
+//
+// Structure (identique à GroupRepository.kt) :
+//   groups/{id}                nom, emoji, membres, admins, dernier message, non-lus
+//   groups/{id}/messages/{id}  messages (texte ou système)
+//   invites/{code}             code d'invitation -> groupe (lisible seulement si on connaît le code)
 
 import type { Hono } from 'hono'
-import { getCookie } from 'hono/cookie'
+import { Firestore, FieldValue, FirebaseError, type Doc, type Write } from './firebase'
 
-type PageUser = { id: number; username: string; displayName: string; avatarUrl: string }
+type PageUser = { uid: string; username: string; displayName: string; avatarUrl: string }
 type Deps = {
   layout: (title: string, body: string, user?: { username: string; displayName: string; avatarUrl: string }) => string
   esc: (s: string) => string
   avatar: (url: string | null, name: string, size?: number) => string
-  ago: (d: string) => string
+  ago: (d: Date | string | null | undefined) => string
 }
 
 export const GROUP_EMOJIS = ['💬', '👨‍👩‍👧', '⚽', '🎓', '💼', '🎉', '🙏', '🏘️', '🎮', '🎵', '🍲', '✈️']
-const MAX_MEMBERS = 500
+const MAX_MEMBERS = 256 // limite des règles Firestore
 const MAX_MSG = 2000
 
-function inviteCode(): string {
-  const abc = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  const b = crypto.getRandomValues(new Uint8Array(10))
-  return Array.from(b, x => abc[x % abc.length]).join('')
+// ── Codes d'invitation (identiques à InviteCodes.kt) ───────────────────────
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+function newInviteCode(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), b => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('')
 }
-
-async function pageUser(c: any): Promise<PageUser | null> {
-  const sid = getCookie(c, 'sid')
-  if (!sid) return null
-  const r = await c.env.DB.prepare(
-    'SELECT u.id,u.username,u.display_name,u.avatar_url FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>datetime("now")'
-  ).bind(sid).first()
-  return r ? { id: r.id, username: r.username, displayName: r.display_name, avatarUrl: r.avatar_url || '' } : null
+/** "abcd-2345", "ABCD2345", un message collé… -> "ABCD2345" ou null */
+export function extractCode(text: string): string | null {
+  const m = /([A-HJ-KM-NP-Z2-9]{4})-?([A-HJ-KM-NP-Z2-9]{4})/.exec(String(text || '').toUpperCase())
+  return m ? m[1] + m[2] : null
 }
+const prettyCode = (c: string) => c.length === 8 ? `${c.slice(0, 4)}-${c.slice(4)}` : c
 
-async function membership(DB: any, gid: number, uid: number): Promise<{ role: string } | null> {
-  return DB.prepare('SELECT role FROM group_members WHERE group_id=? AND user_id=?').bind(gid, uid).first()
+// ── Modèle ─────────────────────────────────────────────────────────────────
+type Group = {
+  id: string; name: string; emoji: string; description: string; inviteCode: string; ownerId: string
+  adminIds: string[]; memberIds: string[]; memberNames: Record<string, string>; onlyAdminsPost: boolean
+  pinned: { id: string; name: string; text: string } | null
+  lastMessage: { text: string; senderId: string; senderName: string; system: boolean; at: Date | null } | null
+  unread: Record<string, number>; mutedBy: string[]; updatedAt: Date | null
 }
-
-function sysMsg(DB: any, gid: number, text: string) {
-  return DB.prepare("INSERT INTO group_messages(group_id,user_id,kind,content) VALUES(?,NULL,'system',?)").bind(gid, text)
-}
-
-const MSG_SELECT = `
-  SELECT m.id, m.user_id, m.kind, m.content, m.deleted, m.created_at, m.reply_to_id,
-         u.username, u.display_name,
-         r.content AS r_content, r.deleted AS r_deleted, ru.display_name AS r_name
-  FROM group_messages m
-  LEFT JOIN users u ON u.id = m.user_id
-  LEFT JOIN group_messages r ON r.id = m.reply_to_id
-  LEFT JOIN users ru ON ru.id = r.user_id`
-
-function toJson(m: any) {
+function toGroup(d: Doc): Group {
+  const x = d.data
   return {
-    id: m.id,
-    user_id: m.user_id,
-    system: m.kind === 'system',
-    name: m.display_name || (m.kind === 'system' ? '' : 'Ancien membre'),
-    username: m.username || '',
-    content: m.deleted ? '' : m.content,
+    id: d.id, name: String(x.name || 'Groupe'), emoji: String(x.emoji || '💬'), description: String(x.description || ''),
+    inviteCode: String(x.inviteCode || ''), ownerId: String(x.ownerId || ''),
+    adminIds: x.adminIds || [], memberIds: x.memberIds || [], memberNames: x.memberNames || {},
+    onlyAdminsPost: !!x.onlyAdminsPost, pinned: x.pinned && x.pinned.id ? x.pinned : null,
+    lastMessage: x.lastMessage || null, unread: x.unread || {}, mutedBy: x.mutedBy || [],
+    updatedAt: x.updatedAt instanceof Date ? x.updatedAt : null,
+  }
+}
+const isAdmin = (g: Group, uid: string) => g.adminIds.includes(uid)
+const canPost = (g: Group, uid: string) => !g.onlyAdminsPost || isAdmin(g, uid)
+const nameOf = (g: Group, uid: string) => g.memberNames[uid] || 'Membre'
+
+function lastMessage(text: string, me: PageUser, system: boolean) {
+  return { text: text.slice(0, 200), senderId: me.uid, senderName: me.displayName, system, at: new Date() }
+}
+function systemMessage(db: Firestore, gid: string, me: PageUser, text: string): Write {
+  return db.create(`groups/${gid}/messages/${db.newId()}`, {
+    senderId: me.uid, senderName: me.displayName, text, system: true, deleted: false, createdAt: FieldValue.serverTimestamp(),
+  })
+}
+
+/** Le groupe si je suis membre, sinon null (la lecture est réservée aux membres). */
+async function loadGroup(db: Firestore, gid: string, uid: string): Promise<Group | null> {
+  if (!/^[A-Za-z0-9]{1,40}$/.test(gid)) return null
+  try {
+    const d = await db.get(`groups/${gid}`)
+    const g = d && toGroup(d)
+    return g && g.memberIds.includes(uid) ? g : null
+  } catch (e) {
+    if (e instanceof FirebaseError && e.denied) return null
+    throw e
+  }
+}
+
+async function myGroups(db: Firestore, uid: string): Promise<Group[]> {
+  const docs = await db.query({ collection: 'groups', where: [['memberIds', 'array-contains', uid]] })
+  // Tri côté serveur web : pas d'index composite nécessaire
+  return docs.map(toGroup).sort((a, b) => (b.updatedAt?.getTime() || 0) - (a.updatedAt?.getTime() || 0))
+}
+
+// ── Actions (mêmes écritures que GroupRepository.kt) ───────────────────────
+
+async function addMembers(db: Firestore, g: Group, me: PageUser, users: { uid: string; displayName: string }[]) {
+  const fresh = users.filter(u => !g.memberIds.includes(u.uid))
+  if (!fresh.length) return
+  const sys = `${me.displayName} a ajouté ${fresh.map(u => u.displayName).join(', ')}`
+  const update: Record<string, any> = {
+    memberIds: FieldValue.arrayUnion(...fresh.map(u => u.uid)),
+    lastMessage: lastMessage(sys, me, true),
+    updatedAt: FieldValue.serverTimestamp(),
+  }
+  for (const u of fresh) { update[`memberNames.${u.uid}`] = u.displayName; update[`unread.${u.uid}`] = 0 }
+  await db.commit([db.update(`groups/${g.id}`, update), systemMessage(db, g.id, me, sys)])
+}
+
+async function deleteGroup(db: Firestore, g: Group) {
+  // Firestore ne supprime pas les sous-collections : messages effacés par lots de 400
+  for (let guard = 0; guard < 25; guard++) {
+    const msgs = await db.query({ collection: 'messages', parent: `groups/${g.id}`, limit: 400 })
+    if (!msgs.length) break
+    await db.commit(msgs.map(m => db.delete(m.path)))
+  }
+  await db.commit([db.delete(`invites/${g.inviteCode}`), db.delete(`groups/${g.id}`)])
+}
+
+async function leaveGroup(db: Firestore, g: Group, me: PageUser) {
+  const others = g.memberIds.filter(u => u !== me.uid)
+  if (!others.length) return deleteGroup(db, g)
+  const sys = `${me.displayName} a quitté le groupe`
+  const update: Record<string, any> = {
+    memberIds: FieldValue.arrayRemove(me.uid),
+    adminIds: FieldValue.arrayRemove(me.uid),
+    [`memberNames.${me.uid}`]: FieldValue.delete(),
+    [`unread.${me.uid}`]: FieldValue.delete(),
+    mutedBy: FieldValue.arrayRemove(me.uid),
+    lastMessage: lastMessage(sys, me, true),
+    updatedAt: FieldValue.serverTimestamp(),
+  }
+  // Le groupe ne reste jamais sans administrateur : le membre le plus ancien est promu
+  const remainingAdmins = g.adminIds.filter(u => u !== me.uid)
+  const successor = remainingAdmins[0] || others[0]
+  if (!remainingAdmins.length) update.adminIds = [successor]
+  if (g.ownerId === me.uid) update.ownerId = successor
+  // Message système écrit avant de partir (accepté car on est encore membre)
+  await db.commit([systemMessage(db, g.id, me, sys), db.update(`groups/${g.id}`, update)])
+}
+
+/** Suppression de compte : quitter tous ses groupes. */
+export async function leaveAllGroups(db: Firestore, me: PageUser) {
+  for (const g of await myGroups(db, me.uid)) await leaveGroup(db, g, me).catch(() => {})
+}
+
+// ── Format JSON des messages pour public/static/groups.js ─────────────────
+function msgJson(d: Doc) {
+  const m = d.data
+  return {
+    id: d.id,
+    user_id: String(m.senderId || ''),
+    system: !!m.system,
+    name: String(m.senderName || ''),
+    username: String(m.senderName || ''),
+    content: m.deleted ? '' : String(m.text || ''),
     deleted: !!m.deleted,
-    created_at: m.created_at,
-    reply: m.reply_to_id ? { id: m.reply_to_id, name: m.r_name || '', content: m.r_deleted ? 'Message supprimé' : (m.r_content || '') } : null,
+    created_at: (m.createdAt instanceof Date ? m.createdAt : new Date()).toISOString(),
+    reply: m.replyTo && m.replyTo.id ? { id: m.replyTo.id, name: m.replyTo.name || '', content: m.replyTo.text || '' } : null,
   }
 }
 
 export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Deps) {
-  const gid = (c: any) => {
-    const n = parseInt(c.req.param('id'))
-    return Number.isInteger(n) ? n : -1
-  }
+  const needLogin = (c: any, next: string) => c.redirect('/auth?next=' + encodeURIComponent(next))
 
   // ── Liste des groupes ────────────────────────────────────────────────────
   app.get('/groups', async (c) => {
-    const user = await pageUser(c)
-    if (!user) return c.redirect('/auth?next=/groups')
-    const { results } = await c.env.DB.prepare(`
-      SELECT g.id, g.name, g.emoji,
-        (SELECT COUNT(*) FROM group_members WHERE group_id=g.id) AS members,
-        lm.content AS last_content, lm.kind AS last_kind, lm.deleted AS last_deleted, lm.created_at AS last_at,
-        lm.user_id AS last_uid, lu.display_name AS last_name,
-        (SELECT COUNT(*) FROM group_messages WHERE group_id=g.id AND id>gm.last_read_id AND kind='text' AND user_id!=?1) AS unread
-      FROM group_members gm
-      JOIN chat_groups g ON g.id=gm.group_id
-      LEFT JOIN group_messages lm ON lm.id=(SELECT MAX(id) FROM group_messages WHERE group_id=g.id)
-      LEFT JOIN users lu ON lu.id=lm.user_id
-      WHERE gm.user_id=?1
-      ORDER BY COALESCE(lm.id,0) DESC, g.id DESC`).bind(user.id).all()
+    const user: PageUser | null = c.get('user')
+    if (!user) return needLogin(c, '/groups')
+    const groups = await myGroups(c.get('db'), user.uid)
+    const err = c.req.query('error') || ''
 
-    const items = (results as any[]).map(g => {
-      const who = g.last_kind === 'system' ? '' : (g.last_uid === user.id ? 'Vous : ' : (g.last_name ? g.last_name.split(' ')[0] + ' : ' : ''))
-      const preview = g.last_content == null ? 'Aucun message — dites bonjour 👋'
-        : g.last_deleted ? who + 'Message supprimé' : who + g.last_content
+    const items = groups.map(g => {
+      const lm = g.lastMessage
+      const unread = Number(g.unread[user.uid] || 0)
+      const who = !lm || lm.system ? '' : (lm.senderId === user.uid ? 'Vous : ' : (lm.senderName ? lm.senderName.split(' ')[0] + ' : ' : ''))
+      const preview = !lm ? 'Aucun message — dites bonjour 👋' : who + (lm.text || 'Message supprimé')
+      const muted = g.mutedBy.includes(user.uid)
       return `
       <a href="/groups/${g.id}" class="g-row" data-name="${esc(g.name.toLowerCase())}">
         <div class="g-emoji">${esc(g.emoji)}</div>
         <div class="g-main">
-          <div class="g-top"><span class="g-name">${esc(g.name)}</span><span class="g-time ${g.unread ? 'g-time-new' : ''}">${g.last_at ? ago(g.last_at) : ''}</span></div>
-          <div class="g-bottom"><span class="g-preview">${esc(preview.length > 70 ? preview.slice(0, 70) + '…' : preview)}</span>${g.unread ? `<span class="g-badge">${g.unread > 99 ? '99+' : g.unread}</span>` : ''}</div>
+          <div class="g-top"><span class="g-name">${esc(g.name)}${muted ? ' 🔕' : ''}</span><span class="g-time ${unread ? 'g-time-new' : ''}">${lm?.at ? ago(lm.at) : ''}</span></div>
+          <div class="g-bottom"><span class="g-preview">${esc(preview.length > 70 ? preview.slice(0, 70) + '…' : preview)}</span>${unread ? `<span class="g-badge">${unread > 99 ? '99+' : unread}</span>` : ''}</div>
         </div>
       </a>`
     }).join('')
+
+    const joinForm = `
+      <form method="POST" action="/api/groups/join" class="card" style="display:flex;gap:8px;align-items:center;padding:12px" data-nospin>
+        <span style="font-size:22px">🔑</span>
+        <input name="code" required placeholder="Code : ABCD-2345" autocomplete="off" class="code-input" style="flex:1;min-width:0;border-radius:20px" aria-label="Code d'invitation">
+        <button type="submit" class="btn-secondary" style="border-radius:20px">Rejoindre</button>
+      </form>`
 
     const empty = `
       <div class="card" style="text-align:center;padding:40px 20px">
         <div style="font-size:56px">👥</div>
         <h3 style="margin:12px 0 6px">Aucun groupe pour l'instant</h3>
-        <p style="color:#65676B;font-size:14px;margin-bottom:16px">Créez un groupe pour votre famille, vos amis ou votre équipe.<br>Invitez-les avec un simple lien, sans numéro de téléphone.</p>
+        <p style="color:#65676B;font-size:14px;margin-bottom:16px">Créez un groupe pour votre famille, vos amis ou votre équipe.<br>Invitez-les avec un code ou un lien, sans numéro de téléphone.</p>
         <a href="/groups/new" class="g-cta">＋ Créer mon premier groupe</a>
       </div>`
 
@@ -116,7 +202,9 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
         <h2>👥 Groupes</h2>
         <a href="/groups/new" class="g-cta">＋ Nouveau groupe</a>
       </div>
-      ${results.length ? `
+      ${err ? `<div class="error">${esc(err)}</div>` : ''}
+      ${joinForm}
+      ${groups.length ? `
       <input id="g-search" type="search" placeholder="🔍 Rechercher un groupe" style="margin-bottom:12px;border-radius:20px;background:#fff">
       <div class="card" style="padding:4px 0" id="g-list">${items}</div>
       <script>
@@ -131,8 +219,8 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
 
   // ── Création ─────────────────────────────────────────────────────────────
   app.get('/groups/new', async (c) => {
-    const user = await pageUser(c)
-    if (!user) return c.redirect('/auth?next=/groups/new')
+    const user: PageUser | null = c.get('user')
+    if (!user) return needLogin(c, '/groups/new')
     const err = c.req.query('error') || ''
     const emojis = GROUP_EMOJIS.map((e, i) => `
       <label class="emoji-pick"><input type="radio" name="emoji" value="${e}" ${i === 0 ? 'checked' : ''}><span>${e}</span></label>`).join('')
@@ -151,9 +239,9 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
           <input name="description" maxlength="200" placeholder="Description (facultatif)" style="margin-bottom:16px">
           <label class="g-label">3. Ajoutez des membres <span style="font-weight:400;color:#65676B">(facultatif)</span></label>
           <div id="chips" class="chips"></div>
-          <input id="member-q" type="search" placeholder="Rechercher un nom ou @utilisateur" autocomplete="off">
+          <input id="member-q" type="search" placeholder="Rechercher un @nom d'utilisateur" autocomplete="off">
           <div id="member-results" class="member-results"></div>
-          <p style="font-size:13px;color:#65676B;margin:10px 0 20px">💡 Vous recevrez aussi un <b>lien d'invitation</b> à partager sur WhatsApp, SMS ou e-mail.</p>
+          <p style="font-size:13px;color:#65676B;margin:10px 0 20px">💡 Vous recevrez aussi un <b>code et un lien d'invitation</b> à partager sur WhatsApp, SMS ou e-mail. Le code marche aussi dans l'application Android.</p>
           <button type="submit" class="btn-primary">Créer le groupe</button>
         </form>
       </div>
@@ -162,104 +250,120 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     return c.html(layout('Nouveau groupe', html, user))
   })
 
+  // Recherche par début de nom d'utilisateur (comme l'application Android)
   app.get('/api/groups/user-search', async (c) => {
-    const q = (c.req.query('q') || '').trim().replace(/^@/, '').replace(/[%_]/g, '')
-    if (q.length < 1) return c.json({ users: [] })
-    const { results } = await c.env.DB.prepare(
-      "SELECT id, username, display_name FROM users WHERE id!=? AND (username LIKE ?2 OR display_name LIKE ?2) ORDER BY display_name LIMIT 8"
-    ).bind(c.get('userId'), `%${q}%`).all()
-    return c.json({ users: results })
+    const user: PageUser = c.get('user')
+    const q = (c.req.query('q') || '').trim().replace(/^@/, '').toLowerCase()
+    if (!/^[a-z0-9_]{1,30}$/.test(q)) return c.json({ users: [] })
+    const docs: Doc[] = await (c.get('db') as Firestore).query({
+      collection: 'users', where: [['username', '>=', q], ['username', '<=', q + '\uf8ff']], orderBy: [['username', 'asc']], limit: 9,
+    })
+    return c.json({
+      users: docs.filter(d => d.id !== user.uid).slice(0, 8)
+        .map(d => ({ id: d.id, username: String(d.data.username || ''), display_name: String(d.data.displayName || d.data.username || '') })),
+    })
   })
 
+  /** Membres choisis dans le sélecteur : uid -> nom affiché (lu dans leur profil). */
+  async function pickedUsers(db: Firestore, raw: unknown, exclude: string) {
+    const list = raw == null ? [] : Array.isArray(raw) ? raw : [raw]
+    const ids = [...new Set(list.map(String).filter(s => /^[A-Za-z0-9]{1,128}$/.test(s) && s !== exclude))].slice(0, 50)
+    const docs = await db.getAll(ids.map(id => `users/${id}`))
+    return docs.filter((d): d is Doc => !!d).map(d => ({ uid: d.id, displayName: String(d.data.displayName || d.data.username || 'Membre') }))
+  }
+
   app.post('/api/groups', async (c) => {
-    const uid = c.get('userId') as number
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
     const body = await c.req.parseBody({ all: true })
     const name = String(body.name || '').trim()
     const description = String(body.description || '').trim().slice(0, 200)
     const emoji = GROUP_EMOJIS.includes(String(body.emoji)) ? String(body.emoji) : '💬'
-    if (!name || name.length > 50) return c.redirect('/groups/new?error=Le nom est requis (50 caractères max)')
-    const rawMembers = body.members == null ? [] : Array.isArray(body.members) ? body.members : [body.members]
-    const memberIds = [...new Set(rawMembers.map(x => parseInt(String(x))).filter(n => Number.isInteger(n) && n !== uid))].slice(0, 50)
+    if (!name || name.length > 50) return c.redirect('/groups/new?error=' + encodeURIComponent('Le nom est requis (50 caractères max)'))
 
-    const DB = c.env.DB
-    const g = await DB.prepare('INSERT INTO chat_groups(name,emoji,description,invite_code,owner_id) VALUES(?,?,?,?,?) RETURNING id')
-      .bind(name, emoji, description, inviteCode(), uid).first<{ id: number }>()
-    if (!g) return c.redirect('/groups/new?error=Erreur, réessayez')
-    const me = await DB.prepare('SELECT display_name FROM users WHERE id=?').bind(uid).first<{ display_name: string }>()
-    const stmts = [
-      DB.prepare("INSERT INTO group_members(group_id,user_id,role) VALUES(?,?,'admin')").bind(g.id, uid),
-      sysMsg(DB, g.id, `${me?.display_name || 'Quelqu\'un'} a créé le groupe « ${name} »`),
-    ]
-    for (const m of memberIds) {
-      stmts.push(DB.prepare("INSERT OR IGNORE INTO group_members(group_id,user_id,role) SELECT ?,id,'member' FROM users WHERE id=?").bind(g.id, m))
+    const gid = db.newId(), code = newInviteCode()
+    const sys = `${user.displayName} a créé le groupe « ${name} »`
+    await db.commit([
+      db.create(`groups/${gid}`, {
+        name, emoji, description, inviteCode: code, ownerId: user.uid,
+        adminIds: [user.uid], memberIds: [user.uid], memberNames: { [user.uid]: user.displayName },
+        onlyAdminsPost: false, unread: { [user.uid]: 0 }, lastMessage: lastMessage(sys, user, true),
+        createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+      }),
+      db.create(`invites/${code}`, { groupId: gid, name, emoji, createdBy: user.uid }),
+      systemMessage(db, gid, user, sys),
+    ])
+    const members = await pickedUsers(db, body.members, user.uid)
+    if (members.length) {
+      const g = await loadGroup(db, gid, user.uid)
+      if (g) await addMembers(db, g, user, members)
     }
-    if (memberIds.length) {
-      const ph = memberIds.map(() => '?').join(',')
-      const names = await DB.prepare(`SELECT display_name FROM users WHERE id IN (${ph})`).bind(...memberIds).all<{ display_name: string }>()
-      if (names.results.length) stmts.push(sysMsg(DB, g.id, `${me?.display_name} a ajouté ${names.results.map(n => n.display_name).join(', ')}`))
-    }
-    await DB.batch(stmts)
-    return c.redirect(`/groups/${g.id}/info?created=1`)
+    return c.redirect(`/groups/${gid}/info?created=1`)
   })
 
-  // ── Rejoindre par lien ───────────────────────────────────────────────────
+  // ── Rejoindre par code ou par lien ───────────────────────────────────────
   app.get('/g/:code', async (c) => {
-    const code = c.req.param('code')
-    const user = await pageUser(c)
-    const g = await c.env.DB.prepare(
-      'SELECT g.id,g.name,g.emoji,g.description,(SELECT COUNT(*) FROM group_members WHERE group_id=g.id) AS members FROM chat_groups g WHERE invite_code=?'
-    ).bind(code).first<any>()
-    if (!g) return c.html(layout('Lien invalide', `<div class="container" style="text-align:center;padding-top:60px"><div style="font-size:56px">🔗</div><h2 style="margin:12px 0">Ce lien d'invitation n'est plus valide</h2><p style="color:#65676B">Demandez un nouveau lien à un membre du groupe.</p></div>`, user || undefined), 404)
-    if (user && await membership(c.env.DB, g.id, user.id)) return c.redirect(`/groups/${g.id}`)
+    const user: PageUser | null = c.get('user')
+    const code = extractCode(c.req.param('code'))
+    if (!user) return needLogin(c, `/g/${code || ''}`)
+    const db: Firestore = c.get('db')
+    const inv = code ? await db.get(`invites/${code}`) : null
+    if (!inv) return c.html(layout('Lien invalide', `<div class="container" style="text-align:center;padding-top:60px"><div style="font-size:56px">🔗</div><h2 style="margin:12px 0">Ce lien d'invitation n'est plus valide</h2><p style="color:#65676B">Demandez un nouveau code à un membre du groupe.</p></div>`, user), 404)
+    const gid = String(inv.data.groupId || '')
+    if (await loadGroup(db, gid, user.uid)) return c.redirect(`/groups/${gid}`)
 
-    const action = user
-      ? `<form method="POST" action="/api/groups/join/${esc(code)}"><button class="btn-primary" type="submit">Rejoindre le groupe</button></form>`
-      : `<a class="btn-primary" style="display:block;text-align:center;border-radius:8px;font-weight:700" href="/auth?mode=register&next=/g/${esc(code)}">Créer un compte et rejoindre</a>
-         <a style="display:block;text-align:center;margin-top:12px" href="/auth?next=/g/${esc(code)}">J'ai déjà un compte</a>`
     const html = `
     <div class="container" style="max-width:420px;padding-top:40px">
       <div class="card" style="text-align:center;padding:32px 24px">
-        <div style="font-size:64px;line-height:1">${esc(g.emoji)}</div>
+        <div style="font-size:64px;line-height:1">${esc(inv.data.emoji || '💬')}</div>
         <p style="color:#65676B;font-size:14px;margin-top:12px">Vous êtes invité(e) à rejoindre</p>
-        <h2 style="margin:4px 0 6px">${esc(g.name)}</h2>
-        ${g.description ? `<p style="font-size:14px;margin-bottom:6px">${esc(g.description)}</p>` : ''}
-        <p style="color:#65676B;font-size:13px;margin-bottom:24px">👥 ${g.members} membre${g.members > 1 ? 's' : ''}</p>
-        ${action}
+        <h2 style="margin:4px 0 6px">${esc(inv.data.name || 'Groupe')}</h2>
+        <p style="color:#65676B;font-size:13px;margin-bottom:24px">Code ${esc(prettyCode(code!))}</p>
+        <form method="POST" action="/api/groups/join"><input type="hidden" name="code" value="${esc(code!)}"><button class="btn-primary" type="submit">Rejoindre le groupe</button></form>
       </div>
     </div>`
-    return c.html(layout(`Rejoindre ${g.name}`, html, user || undefined))
+    return c.html(layout(`Rejoindre ${inv.data.name || 'un groupe'}`, html, user))
   })
 
-  app.post('/api/groups/join/:code', async (c) => {
-    const uid = c.get('userId') as number
-    const DB = c.env.DB
-    const g = await DB.prepare('SELECT id,(SELECT COUNT(*) FROM group_members WHERE group_id=chat_groups.id) AS members FROM chat_groups WHERE invite_code=?')
-      .bind(c.req.param('code')).first<{ id: number; members: number }>()
-    if (!g) return c.redirect('/groups')
-    if (!(await membership(DB, g.id, uid))) {
-      if (g.members >= MAX_MEMBERS) return c.redirect(`/g/${c.req.param('code')}`)
-      const me = await DB.prepare('SELECT display_name FROM users WHERE id=?').bind(uid).first<{ display_name: string }>()
-      await DB.batch([
-        DB.prepare("INSERT OR IGNORE INTO group_members(group_id,user_id,role,last_read_id) VALUES(?,?,'member',(SELECT COALESCE(MAX(id),0) FROM group_messages WHERE group_id=?))").bind(g.id, uid, g.id),
-        sysMsg(DB, g.id, `${me?.display_name} a rejoint le groupe via le lien d'invitation`),
+  app.post('/api/groups/join', async (c) => {
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const body = await c.req.parseBody()
+    const code = extractCode(String(body.code || ''))
+    const fail = (m: string) => c.redirect('/groups?error=' + encodeURIComponent(m))
+    if (!code) return fail('Code invalide. Il ressemble à ABCD-2345.')
+    const inv = await db.get(`invites/${code}`)
+    if (!inv) return fail('Ce code n\'existe pas ou a été remplacé. Demandez un nouveau code.')
+    const gid = String(inv.data.groupId || '')
+    if (await loadGroup(db, gid, user.uid)) return c.redirect(`/groups/${gid}`)
+    const sys = `${user.displayName} a rejoint le groupe avec le code d'invitation`
+    try {
+      await db.commit([
+        db.update(`groups/${gid}`, {
+          memberIds: FieldValue.arrayUnion(user.uid),
+          [`memberNames.${user.uid}`]: user.displayName,
+          [`unread.${user.uid}`]: 0,
+          joinCode: code,
+          lastMessage: lastMessage(sys, user, true),
+          updatedAt: FieldValue.serverTimestamp(),
+        }),
+        systemMessage(db, gid, user, sys),
       ])
+    } catch (e) {
+      if (e instanceof FirebaseError && (e.denied || e.status === 404)) return fail('Impossible de rejoindre ce groupe (complet ou code remplacé).')
+      throw e
     }
-    return c.redirect(`/groups/${g.id}`)
+    return c.redirect(`/groups/${gid}`)
   })
 
   // ── Discussion ───────────────────────────────────────────────────────────
   app.get('/groups/:id', async (c) => {
-    const user = await pageUser(c)
-    if (!user) return c.redirect('/auth?next=/groups')
-    const id = gid(c)
-    const g = await c.env.DB.prepare(
-      'SELECT g.*, gm.role, (SELECT COUNT(*) FROM group_members WHERE group_id=g.id) AS members FROM chat_groups g JOIN group_members gm ON gm.group_id=g.id AND gm.user_id=? WHERE g.id=?'
-    ).bind(user.id, id).first<any>()
+    const user: PageUser | null = c.get('user')
+    if (!user) return needLogin(c, '/groups')
+    const g = await loadGroup(c.get('db'), c.req.param('id'), user.uid)
     if (!g) return c.redirect('/groups')
-    const isAdmin = g.role === 'admin'
-    const canPost = !g.only_admins_post || isAdmin
+    const admin = isAdmin(g, user.uid)
+    const n = g.memberIds.length
 
-    const composer = canPost ? `
+    const composer = canPost(g, user.uid) ? `
       <div id="reply-bar" class="reply-bar" hidden>
         <div class="reply-quote"><b id="reply-name"></b><span id="reply-text"></span></div>
         <button type="button" id="reply-cancel" aria-label="Annuler la réponse">✕</button>
@@ -272,18 +376,18 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
 
     const html = `
     ${GROUP_CSS}
-    <div class="chat" id="chat" data-group="${g.id}" data-me="${user.id}" data-admin="${isAdmin ? 1 : 0}">
+    <div class="chat" id="chat" data-group="${g.id}" data-me="${esc(user.uid)}" data-admin="${admin ? 1 : 0}">
       <header class="chat-head">
         <a href="/groups" class="chat-back" aria-label="Retour">←</a>
         <a href="/groups/${g.id}/info" class="chat-title">
           <span class="g-emoji g-emoji-sm">${esc(g.emoji)}</span>
-          <span><b>${esc(g.name)}</b><small>${g.members} membre${g.members > 1 ? 's' : ''} · touchez pour les infos</small></span>
+          <span><b>${esc(g.name)}</b><small>${n} membre${n > 1 ? 's' : ''} · touchez pour les infos</small></span>
         </a>
-        <button type="button" class="chat-invite" id="invite-btn" data-link="/g/${esc(g.invite_code)}" title="Inviter">＋👤</button>
+        <button type="button" class="chat-invite" id="invite-btn" data-link="/g/${esc(g.inviteCode)}" title="Inviter">＋👤</button>
       </header>
       <div id="pinned" class="pinned" hidden>
         <span>📌</span><button type="button" id="pinned-text" class="pinned-text"></button>
-        ${isAdmin ? '<button type="button" id="unpin" aria-label="Désépingler">✕</button>' : ''}
+        ${admin ? '<button type="button" id="unpin" aria-label="Désépingler">✕</button>' : ''}
       </div>
       <div id="msgs" class="msgs" aria-live="polite">
         <button type="button" id="load-older" class="load-older" hidden>Charger les messages précédents</button>
@@ -295,113 +399,134 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     return c.html(layout(g.name, html, user))
   })
 
-  // Messages (JSON) : ?after=ID (nouveaux), ?before=ID (anciens), sinon les 50 derniers
+  // Messages (JSON) : ?after=DATE ISO (nouveaux), ?before=DATE ISO (anciens), sinon les 50 derniers.
+  // Remet aussi mon compteur de non-lus à zéro (la discussion est affichée).
   app.get('/api/groups/:id/messages', async (c) => {
-    const uid = c.get('userId') as number, id = gid(c), DB = c.env.DB
-    if (!(await membership(DB, id, uid))) return c.json({ error: 'Pas membre' }, 403)
-    const after = parseInt(c.req.query('after') || '')
-    const before = parseInt(c.req.query('before') || '')
-    let rows: any[]
-    if (Number.isInteger(after)) {
-      rows = (await DB.prepare(`${MSG_SELECT} WHERE m.group_id=? AND m.id>? ORDER BY m.id LIMIT 100`).bind(id, after).all()).results
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const g = await loadGroup(db, c.req.param('id'), user.uid)
+    if (!g) return c.json({ error: 'Pas membre' }, 403)
+    const parse = (s?: string) => { const d = s ? new Date(s) : null; return d && !isNaN(d.getTime()) ? d : null }
+    const after = parse(c.req.query('after')), before = parse(c.req.query('before'))
+    let docs: Doc[]
+    if (after) {
+      docs = await db.query({ collection: 'messages', parent: `groups/${g.id}`, where: [['createdAt', '>=', after]], orderBy: [['createdAt', 'asc']], limit: 100 })
     } else {
-      const cond = Number.isInteger(before) ? 'AND m.id<?' : ''
-      const st = DB.prepare(`${MSG_SELECT} WHERE m.group_id=? ${cond} ORDER BY m.id DESC LIMIT 50`)
-      rows = (await (Number.isInteger(before) ? st.bind(id, before) : st.bind(id)).all()).results.reverse()
+      docs = (await db.query({
+        collection: 'messages', parent: `groups/${g.id}`,
+        where: before ? [['createdAt', '<', before]] : [], orderBy: [['createdAt', 'desc']], limit: 50,
+      })).reverse()
     }
-    const g = await DB.prepare(`SELECT g.pinned_message_id AS pid, pm.content, pm.deleted, pu.display_name AS name
-      FROM chat_groups g LEFT JOIN group_messages pm ON pm.id=g.pinned_message_id LEFT JOIN users pu ON pu.id=pm.user_id WHERE g.id=?`).bind(id).first<any>()
-    const pinned = g?.pid && g.content != null && !g.deleted ? { id: g.pid, name: g.name || '', content: g.content } : null
-    return c.json({ messages: rows.map(toJson), pinned, has_more: !Number.isInteger(after) && rows.length === 50 })
+    if (Number(g.unread[user.uid] || 0) > 0) {
+      await db.commit([db.update(`groups/${g.id}`, { [`unread.${user.uid}`]: 0 })]).catch(() => {})
+    }
+    const pinned = g.pinned ? { id: g.pinned.id, name: g.pinned.name || '', content: g.pinned.text || '' } : null
+    return c.json({ messages: docs.map(msgJson), pinned, has_more: !after && docs.length === 50 })
   })
 
   app.post('/api/groups/:id/messages', async (c) => {
-    const uid = c.get('userId') as number, id = gid(c), DB = c.env.DB
-    const m = await membership(DB, id, uid)
-    if (!m) return c.json({ error: 'Pas membre' }, 403)
-    const g = await DB.prepare('SELECT only_admins_post FROM chat_groups WHERE id=?').bind(id).first<any>()
-    if (g?.only_admins_post && m.role !== 'admin') return c.json({ error: 'Seuls les administrateurs peuvent écrire' }, 403)
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const g = await loadGroup(db, c.req.param('id'), user.uid)
+    if (!g) return c.json({ error: 'Pas membre' }, 403)
+    if (!canPost(g, user.uid)) return c.json({ error: 'Seuls les administrateurs peuvent écrire' }, 403)
     const body = await c.req.json().catch(() => ({})) as any
-    const content = String(body.content || '').trim()
-    if (!content || content.length > MAX_MSG) return c.json({ error: 'Message vide ou trop long' }, 400)
-    const replyTo = Number.isInteger(body.reply_to_id) ? body.reply_to_id : null
-    const row = await DB.prepare(
-      'INSERT INTO group_messages(group_id,user_id,content,reply_to_id) VALUES(?,?,?,(SELECT id FROM group_messages WHERE id=? AND group_id=?)) RETURNING id'
-    ).bind(id, uid, content, replyTo, id).first<{ id: number }>()
-    await DB.prepare('UPDATE group_members SET last_read_id=? WHERE group_id=? AND user_id=?').bind(row!.id, id, uid).run()
-    const full = await DB.prepare(`${MSG_SELECT} WHERE m.id=?`).bind(row!.id).first()
-    return c.json({ message: toJson(full) })
+    const text = String(body.content || '').trim()
+    if (!text || text.length > MAX_MSG) return c.json({ error: 'Message vide ou trop long' }, 400)
+    let replyTo: any = null
+    if (typeof body.reply_to_id === 'string' && /^[A-Za-z0-9]{1,40}$/.test(body.reply_to_id)) {
+      const r = await db.get(`groups/${g.id}/messages/${body.reply_to_id}`)
+      if (r && !r.data.deleted && !r.data.system) replyTo = { id: r.id, name: String(r.data.senderName || ''), text: String(r.data.text || '').slice(0, 200) }
+    }
+    const mid = db.newId()
+    const update: Record<string, any> = {
+      lastMessage: lastMessage(text, user, false),
+      updatedAt: FieldValue.serverTimestamp(),
+      [`unread.${user.uid}`]: 0,
+    }
+    for (const m of g.memberIds) if (m !== user.uid) update[`unread.${m}`] = FieldValue.increment(1)
+    await db.commit([
+      db.create(`groups/${g.id}/messages/${mid}`, {
+        senderId: user.uid, senderName: user.displayName, text, system: false, deleted: false, replyTo,
+        createdAt: FieldValue.serverTimestamp(),
+      }),
+      db.update(`groups/${g.id}`, update),
+    ])
+    const saved = await db.get(`groups/${g.id}/messages/${mid}`)
+    return c.json({ message: msgJson(saved!) })
   })
 
   app.post('/api/groups/:id/messages/:mid/delete', async (c) => {
-    const uid = c.get('userId') as number, id = gid(c), DB = c.env.DB
-    const m = await membership(DB, id, uid)
-    if (!m) return c.json({ error: 'Pas membre' }, 403)
-    const mid = parseInt(c.req.param('mid'))
-    const r = await DB.prepare(`UPDATE group_messages SET deleted=1 WHERE id=? AND group_id=? AND kind='text' AND (user_id=? OR ?=1)`)
-      .bind(mid, id, uid, m.role === 'admin' ? 1 : 0).run()
-    return c.json({ ok: !!r.meta.changes })
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const g = await loadGroup(db, c.req.param('id'), user.uid)
+    const mid = c.req.param('mid')
+    if (!g || !/^[A-Za-z0-9]{1,40}$/.test(mid)) return c.json({ error: 'Pas membre' }, 403)
+    const m = await db.get(`groups/${g.id}/messages/${mid}`)
+    if (!m || m.data.system || (m.data.senderId !== user.uid && !isAdmin(g, user.uid))) return c.json({ ok: false })
+    await db.commit([db.update(m.path, { deleted: true, text: '' })])
+    return c.json({ ok: true })
   })
 
   app.post('/api/groups/:id/read', async (c) => {
-    const uid = c.get('userId') as number, id = gid(c)
-    const body = await c.req.json().catch(() => ({})) as any
-    const last = parseInt(body.last_id)
-    if (Number.isInteger(last)) {
-      await c.env.DB.prepare('UPDATE group_members SET last_read_id=MAX(last_read_id,?) WHERE group_id=? AND user_id=?').bind(last, id, uid).run()
-    }
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const g = await loadGroup(db, c.req.param('id'), user.uid)
+    if (g && Number(g.unread[user.uid] || 0) > 0) await db.commit([db.update(`groups/${g.id}`, { [`unread.${user.uid}`]: 0 })])
     return c.json({ ok: true })
   })
 
   app.post('/api/groups/:id/pin', async (c) => {
-    const uid = c.get('userId') as number, id = gid(c), DB = c.env.DB
-    const m = await membership(DB, id, uid)
-    if (m?.role !== 'admin') return c.json({ error: 'Réservé aux administrateurs' }, 403)
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const g = await loadGroup(db, c.req.param('id'), user.uid)
+    if (!g || !isAdmin(g, user.uid)) return c.json({ error: 'Réservé aux administrateurs' }, 403)
     const body = await c.req.json().catch(() => ({})) as any
-    const mid = Number.isInteger(body.message_id) ? body.message_id : null
-    await DB.prepare("UPDATE chat_groups SET pinned_message_id=(SELECT id FROM group_messages WHERE id=? AND group_id=? AND kind='text' AND deleted=0) WHERE id=?")
-      .bind(mid, id, id).run()
+    let pinned: any = FieldValue.delete()
+    if (typeof body.message_id === 'string' && /^[A-Za-z0-9]{1,40}$/.test(body.message_id)) {
+      const m = await db.get(`groups/${g.id}/messages/${body.message_id}`)
+      if (m && !m.data.deleted && !m.data.system) pinned = { id: m.id, name: String(m.data.senderName || ''), text: String(m.data.text || '').slice(0, 200) }
+    }
+    await db.commit([db.update(`groups/${g.id}`, { pinned })])
     return c.json({ ok: true })
   })
 
   // Total des non-lus (badge de la barre de navigation)
   app.get('/api/groups/unread', async (c) => {
-    const r = await c.env.DB.prepare(`
-      SELECT COUNT(*) AS n FROM group_members gm
-      JOIN group_messages m ON m.group_id=gm.group_id AND m.id>gm.last_read_id AND m.kind='text' AND m.user_id!=gm.user_id
-      WHERE gm.user_id=?`).bind(c.get('userId')).first<{ n: number }>()
-    return c.json({ unread: r?.n || 0 })
+    const user: PageUser = c.get('user')
+    const groups = await myGroups(c.get('db'), user.uid)
+    return c.json({ unread: groups.reduce((s, g) => s + Number(g.unread[user.uid] || 0), 0) })
   })
 
   // ── Infos du groupe / administration ─────────────────────────────────────
   app.get('/groups/:id/info', async (c) => {
-    const user = await pageUser(c)
-    if (!user) return c.redirect('/auth?next=/groups')
-    const id = gid(c), DB = c.env.DB
-    const g = await DB.prepare('SELECT g.*, gm.role FROM chat_groups g JOIN group_members gm ON gm.group_id=g.id AND gm.user_id=? WHERE g.id=?').bind(user.id, id).first<any>()
+    const user: PageUser | null = c.get('user')
+    if (!user) return needLogin(c, '/groups')
+    const db: Firestore = c.get('db')
+    const g = await loadGroup(db, c.req.param('id'), user.uid)
     if (!g) return c.redirect('/groups')
-    const isAdmin = g.role === 'admin'
-    const isOwner = g.owner_id === user.id
-    const { results: members } = await DB.prepare(`
-      SELECT u.id,u.username,u.display_name,u.avatar_url,gm.role FROM group_members gm JOIN users u ON u.id=gm.user_id
-      WHERE gm.group_id=? ORDER BY gm.role='admin' DESC, u.display_name`).bind(id).all<any>()
-    const link = new URL(`/g/${g.invite_code}`, c.req.url).toString()
+    const admin = isAdmin(g, user.uid)
+    const owner = g.ownerId === user.uid
+    const profiles = await db.getAll(g.memberIds.map(u => `users/${u}`))
+    const members = g.memberIds.map((uid, i) => ({
+      uid, name: profiles[i]?.data.displayName || nameOf(g, uid), username: String(profiles[i]?.data.username || ''),
+      avatarUrl: String(profiles[i]?.data.avatarUrl || ''), admin: isAdmin(g, uid),
+    })).sort((a, b) => Number(b.admin) - Number(a.admin) || a.name.localeCompare(b.name, 'fr'))
+    const link = new URL(`/g/${g.inviteCode}`, c.req.url).toString()
+    const code = prettyCode(g.inviteCode)
+    const inviteText = `Rejoins le groupe « ${g.name} » sur SocialFeed 👥\nSur le site : ${link}\nDans l'appli Android : Groupes → Rejoindre → code ${code}`
     const created = c.req.query('created') === '1'
     const err = c.req.query('error') || ''
+    const muted = g.mutedBy.includes(user.uid)
 
     const memberRows = members.map(m => `
       <div class="m-row">
-        <a href="/profile/${esc(m.username)}">${avatar(m.avatar_url, m.display_name, 40)}</a>
+        <a href="${m.username ? `/profile/${esc(m.username)}` : '#'}">${avatar(m.avatarUrl || null, m.name, 40)}</a>
         <div style="flex:1;min-width:0">
-          <div style="font-weight:600">${esc(m.display_name)}${m.id === user.id ? ' <span style="color:#65676B;font-weight:400">(vous)</span>' : ''}</div>
-          <div style="font-size:12px;color:#65676B">@${esc(m.username)}</div>
+          <div style="font-weight:600">${esc(m.name)}${m.uid === user.uid ? ' <span style="color:#65676B;font-weight:400">(vous)</span>' : ''}</div>
+          <div style="font-size:12px;color:#65676B">${m.username ? '@' + esc(m.username) : ''}</div>
         </div>
-        ${m.role === 'admin' ? '<span class="role-tag">Admin</span>' : ''}
-        ${isAdmin && m.id !== user.id && m.id !== g.owner_id ? `
+        ${m.uid === g.ownerId ? '<span class="role-tag">Créateur</span>' : m.admin ? '<span class="role-tag">Admin</span>' : ''}
+        ${admin && m.uid !== user.uid && m.uid !== g.ownerId ? `
         <details class="m-menu"><summary aria-label="Actions">⋯</summary>
           <div>
-            <form method="POST" action="/api/groups/${id}/members/${m.id}/role"><button type="submit">${m.role === 'admin' ? 'Retirer les droits admin' : 'Nommer administrateur'}</button></form>
-            <form method="POST" action="/api/groups/${id}/members/${m.id}/remove" onsubmit="return confirm('Retirer ${esc(m.display_name).replace(/'/g, '')} du groupe ?')"><button type="submit" style="color:#c0392b">Retirer du groupe</button></form>
+            <form method="POST" action="/api/groups/${g.id}/members/${esc(m.uid)}/role"><button type="submit">${m.admin ? 'Retirer les droits admin' : 'Nommer administrateur'}</button></form>
+            <form method="POST" action="/api/groups/${g.id}/members/${esc(m.uid)}/remove" onsubmit="return confirm('Retirer ce membre du groupe ?')"><button type="submit" style="color:#c0392b">Retirer du groupe</button></form>
           </div>
         </details>` : ''}
       </div>`).join('')
@@ -411,33 +536,46 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     const html = `
     ${GROUP_CSS}
     <div class="container" style="max-width:600px">
-      <a href="/groups/${id}" style="display:inline-block;margin-bottom:8px">← Retour à la discussion</a>
-      ${created ? `<div class="success">🎉 Groupe créé ! Partagez le lien ci-dessous pour inviter vos proches.</div>` : ''}
+      <a href="/groups/${g.id}" style="display:inline-block;margin-bottom:8px">← Retour à la discussion</a>
+      ${created ? `<div class="success">🎉 Groupe créé ! Partagez le code ou le lien ci-dessous pour inviter vos proches.</div>` : ''}
       ${err ? `<div class="error">${esc(err)}</div>` : ''}
       <div class="card" style="text-align:center;padding:24px">
         <div style="font-size:64px;line-height:1">${esc(g.emoji)}</div>
         <h2 style="margin-top:8px">${esc(g.name)}</h2>
         ${g.description ? `<p style="color:#65676B;margin-top:4px">${esc(g.description)}</p>` : ''}
-        <p style="color:#65676B;font-size:13px;margin-top:4px">👥 ${members.length} membre${members.length > 1 ? 's' : ''}${g.only_admins_post ? ' · 📢 mode annonces' : ''}</p>
+        <p style="color:#65676B;font-size:13px;margin-top:4px">👥 ${members.length} membre${members.length > 1 ? 's' : ''}${g.onlyAdminsPost ? ' · 📢 mode annonces' : ''}</p>
       </div>
 
       <div class="card">
-        <h3 class="g-h3">🔗 Inviter avec un lien</h3>
-        <p style="font-size:13px;color:#65676B;margin-bottom:10px">Toute personne ayant ce lien peut rejoindre en un clic, même sans compte.</p>
-        <div class="invite-box"><input id="invite-link" readonly value="${esc(link)}"></div>
+        <h3 class="g-h3">🔗 Inviter</h3>
+        <p style="font-size:13px;color:#65676B;margin-bottom:10px">Partagez le lien (site) ou le code (application Android). La personne rejoint en un clic.</p>
+        <div style="text-align:center;font-size:30px;font-weight:800;letter-spacing:4px;background:#f0f2f5;border-radius:12px;padding:12px;margin-bottom:10px;font-family:monospace" aria-label="Code d'invitation">${esc(code)}</div>
+        <div class="invite-box"><input id="invite-link" readonly value="${esc(link)}" aria-label="Lien d'invitation"></div>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-          <button type="button" class="btn-secondary" style="flex:1" onclick="SFGroups.copy('${esc(link)}',this)">📋 Copier</button>
-          <button type="button" class="btn-secondary" style="flex:1" onclick="SFGroups.share('${esc(link)}','${esc(g.name).replace(/'/g, '')}')">📤 Partager</button>
-          <a class="btn-secondary" style="flex:1;text-align:center;padding:10px;border-radius:8px;font-weight:600" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(`Rejoins le groupe « ${g.name} » sur SocialFeed : ${link}`)}">WhatsApp</a>
+          <button type="button" class="btn-secondary" style="flex:1" id="copy-invite">📋 Copier l'invitation</button>
+          <button type="button" class="btn-secondary" style="flex:1" id="share-invite">📤 Partager</button>
+          <a class="btn-secondary" style="flex:1;text-align:center;padding:10px;border-radius:8px;font-weight:600" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(inviteText)}">WhatsApp</a>
         </div>
-        ${isAdmin ? `<form method="POST" action="/api/groups/${id}/invite/reset" onsubmit="return confirm('L\\'ancien lien ne fonctionnera plus. Continuer ?')" style="margin-top:10px"><button type="submit" class="link-btn">↻ Générer un nouveau lien (désactive l'ancien)</button></form>` : ''}
+        ${admin ? `<form method="POST" action="/api/groups/${g.id}/invite/reset" onsubmit="return confirm('L\\'ancien code et l\\'ancien lien ne fonctionneront plus. Continuer ?')" style="margin-top:10px"><button type="submit" class="link-btn">↻ Générer un nouveau code (désactive l'ancien)</button></form>` : ''}
+      </div>
+      <script>
+        (function(){var t=${JSON.stringify(inviteText).replace(/</g, '\\u003c')},l=${JSON.stringify(link).replace(/</g, '\\u003c')},n=${JSON.stringify(g.name).replace(/</g, '\\u003c')};
+        document.getElementById('copy-invite').onclick=function(){SFGroups.copy(t,this)};
+        document.getElementById('share-invite').onclick=function(){SFGroups.share(l,n)};})();
+      </script>
+
+      <div class="card">
+        <form method="POST" action="/api/groups/${g.id}/mute">
+          <input type="hidden" name="muted" value="${muted ? '0' : '1'}">
+          <button type="submit" class="btn-secondary" style="width:100%">${muted ? '🔕 Notifications coupées (appli Android) · Réactiver' : '🔔 Notifications activées (appli Android) · Couper'}</button>
+        </form>
       </div>
 
       <div class="card">
         <h3 class="g-h3">➕ Ajouter un membre</h3>
-        <form method="POST" action="/api/groups/${id}/members/add">
+        <form method="POST" action="/api/groups/${g.id}/members/add">
           <div id="chips" class="chips"></div>
-          <input id="member-q" type="search" placeholder="Rechercher un nom ou @utilisateur" autocomplete="off">
+          <input id="member-q" type="search" placeholder="Rechercher un @nom d'utilisateur" autocomplete="off">
           <div id="member-results" class="member-results"></div>
           <button type="submit" class="btn-primary" style="margin-top:10px">Ajouter</button>
         </form>
@@ -448,23 +586,23 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
         ${memberRows}
       </div>
 
-      ${isAdmin ? `
+      ${admin ? `
       <div class="card">
         <h3 class="g-h3">⚙️ Paramètres du groupe</h3>
-        <form method="POST" action="/api/groups/${id}/settings">
+        <form method="POST" action="/api/groups/${g.id}/settings">
           <div class="emoji-grid">${emojis}</div>
           <input name="name" required maxlength="50" value="${esc(g.name)}" style="margin-bottom:10px">
           <input name="description" maxlength="200" value="${esc(g.description)}" placeholder="Description" style="margin-bottom:10px">
-          <label class="toggle"><input type="checkbox" name="only_admins_post" value="1" ${g.only_admins_post ? 'checked' : ''}> 📢 Mode annonces : seuls les admins peuvent écrire</label>
+          <label class="toggle"><input type="checkbox" name="only_admins_post" value="1" ${g.onlyAdminsPost ? 'checked' : ''}> 📢 Mode annonces : seuls les admins peuvent écrire</label>
           <button type="submit" class="btn-primary" style="margin-top:12px">Enregistrer</button>
         </form>
       </div>` : ''}
 
       <div class="card">
-        <form method="POST" action="/api/groups/${id}/leave" onsubmit="return confirm('Quitter ce groupe ?')">
+        <form method="POST" action="/api/groups/${g.id}/leave" onsubmit="return confirm('Quitter ce groupe ?')">
           <button type="submit" class="danger-btn">🚪 Quitter le groupe</button>
         </form>
-        ${isOwner ? `<form method="POST" action="/api/groups/${id}/delete" onsubmit="return confirm('Supprimer définitivement le groupe et tous ses messages ?')" style="margin-top:8px">
+        ${owner ? `<form method="POST" action="/api/groups/${g.id}/delete" onsubmit="return confirm('Supprimer définitivement le groupe et tous ses messages ?')" style="margin-top:8px">
           <button type="submit" class="danger-btn">🗑️ Supprimer le groupe</button>
         </form>` : ''}
       </div>
@@ -474,111 +612,108 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
   })
 
   app.post('/api/groups/:id/members/add', async (c) => {
-    const uid = c.get('userId') as number, id = gid(c), DB = c.env.DB
-    if (!(await membership(DB, id, uid))) return c.redirect('/groups')
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const g = await loadGroup(db, c.req.param('id'), user.uid)
+    if (!g) return c.redirect('/groups')
     const body = await c.req.parseBody({ all: true })
-    const raw = body.members == null ? [] : Array.isArray(body.members) ? body.members : [body.members]
-    const ids = [...new Set(raw.map(x => parseInt(String(x))).filter(n => Number.isInteger(n)))].slice(0, 50)
-    if (!ids.length) return c.redirect(`/groups/${id}/info`)
-    const count = await DB.prepare('SELECT COUNT(*) AS n FROM group_members WHERE group_id=?').bind(id).first<{ n: number }>()
-    if ((count?.n || 0) + ids.length > MAX_MEMBERS) return c.redirect(`/groups/${id}/info?error=Limite de ${MAX_MEMBERS} membres atteinte`)
-    const ph = ids.map(() => '?').join(',')
-    const newOnes = (await DB.prepare(`SELECT id, display_name FROM users WHERE id IN (${ph}) AND id NOT IN (SELECT user_id FROM group_members WHERE group_id=?)`)
-      .bind(...ids, id).all<{ id: number; display_name: string }>()).results
-    if (newOnes.length) {
-      const me = await DB.prepare('SELECT display_name FROM users WHERE id=?').bind(uid).first<{ display_name: string }>()
-      await DB.batch([
-        ...newOnes.map(u => DB.prepare("INSERT OR IGNORE INTO group_members(group_id,user_id,role) VALUES(?,?,'member')").bind(id, u.id)),
-        sysMsg(DB, id, `${me?.display_name} a ajouté ${newOnes.map(u => u.display_name).join(', ')}`),
-      ])
-    }
-    return c.redirect(`/groups/${id}/info`)
+    const users = await pickedUsers(db, body.members, user.uid)
+    if (g.memberIds.length + users.length > MAX_MEMBERS) return c.redirect(`/groups/${g.id}/info?error=` + encodeURIComponent(`Limite de ${MAX_MEMBERS} membres atteinte`))
+    await addMembers(db, g, user, users)
+    return c.redirect(`/groups/${g.id}/info`)
   })
 
-  // Actions d'administration : vérification commune
-  async function requireAdmin(c: any): Promise<{ id: number; uid: number; owner: number | null } | null> {
-    const uid = c.get('userId') as number, id = gid(c)
-    const r = await c.env.DB.prepare('SELECT gm.role, g.owner_id FROM group_members gm JOIN chat_groups g ON g.id=gm.group_id WHERE gm.group_id=? AND gm.user_id=?')
-      .bind(id, uid).first()
-    return r?.role === 'admin' ? { id, uid, owner: r.owner_id } : null
+  app.post('/api/groups/:id/mute', async (c) => {
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const g = await loadGroup(db, c.req.param('id'), user.uid)
+    if (!g) return c.redirect('/groups')
+    const body = await c.req.parseBody()
+    const mute = String(body.muted) === '1'
+    await db.commit([db.update(`groups/${g.id}`, { mutedBy: mute ? FieldValue.arrayUnion(user.uid) : FieldValue.arrayRemove(user.uid) })])
+    return c.redirect(`/groups/${g.id}/info`)
+  })
+
+  /** Groupe dont je suis administrateur, sinon null. */
+  async function adminGroup(c: any) {
+    const user: PageUser = c.get('user')
+    const g = await loadGroup(c.get('db'), c.req.param('id'), user.uid)
+    return g && isAdmin(g, user.uid) ? g : null
   }
 
   app.post('/api/groups/:id/members/:uid/remove', async (c) => {
-    const a = await requireAdmin(c)
-    if (!a) return c.redirect('/groups')
-    const target = parseInt(c.req.param('uid'))
-    if (target === a.owner || target === a.uid) return c.redirect(`/groups/${a.id}/info`)
-    const DB = c.env.DB
-    const t = await DB.prepare('SELECT u.display_name FROM group_members gm JOIN users u ON u.id=gm.user_id WHERE gm.group_id=? AND gm.user_id=?').bind(a.id, target).first<any>()
-    if (t) await DB.batch([
-      DB.prepare('DELETE FROM group_members WHERE group_id=? AND user_id=?').bind(a.id, target),
-      sysMsg(DB, a.id, `${t.display_name} a été retiré(e) du groupe`),
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const g = await adminGroup(c)
+    if (!g) return c.redirect('/groups')
+    const target = c.req.param('uid')
+    if (target === g.ownerId || target === user.uid || !g.memberIds.includes(target)) return c.redirect(`/groups/${g.id}/info`)
+    const sys = `${nameOf(g, target)} a été retiré(e) du groupe`
+    await db.commit([
+      db.update(`groups/${g.id}`, {
+        memberIds: FieldValue.arrayRemove(target),
+        adminIds: FieldValue.arrayRemove(target),
+        [`memberNames.${target}`]: FieldValue.delete(),
+        [`unread.${target}`]: FieldValue.delete(),
+        mutedBy: FieldValue.arrayRemove(target),
+        lastMessage: lastMessage(sys, user, true),
+        updatedAt: FieldValue.serverTimestamp(),
+      }),
+      systemMessage(db, g.id, user, sys),
     ])
-    return c.redirect(`/groups/${a.id}/info`)
+    return c.redirect(`/groups/${g.id}/info`)
   })
 
   app.post('/api/groups/:id/members/:uid/role', async (c) => {
-    const a = await requireAdmin(c)
-    if (!a) return c.redirect('/groups')
-    const target = parseInt(c.req.param('uid'))
-    if (target !== a.owner && target !== a.uid) {
-      await c.env.DB.prepare("UPDATE group_members SET role=CASE role WHEN 'admin' THEN 'member' ELSE 'admin' END WHERE group_id=? AND user_id=?").bind(a.id, target).run()
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const g = await adminGroup(c)
+    if (!g) return c.redirect('/groups')
+    const target = c.req.param('uid')
+    if (target !== g.ownerId && target !== user.uid && g.memberIds.includes(target)) {
+      await db.commit([db.update(`groups/${g.id}`, {
+        adminIds: isAdmin(g, target) ? FieldValue.arrayRemove(target) : FieldValue.arrayUnion(target),
+      })])
     }
-    return c.redirect(`/groups/${a.id}/info`)
+    return c.redirect(`/groups/${g.id}/info`)
   })
 
   app.post('/api/groups/:id/settings', async (c) => {
-    const a = await requireAdmin(c)
-    if (!a) return c.redirect('/groups')
+    const db: Firestore = c.get('db')
+    const g = await adminGroup(c)
+    if (!g) return c.redirect('/groups')
     const body = await c.req.parseBody()
     const name = String(body.name || '').trim()
-    if (!name || name.length > 50) return c.redirect(`/groups/${a.id}/info?error=Nom requis (50 caractères max)`)
+    if (!name || name.length > 50) return c.redirect(`/groups/${g.id}/info?error=` + encodeURIComponent('Nom requis (50 caractères max)'))
     const emoji = GROUP_EMOJIS.includes(String(body.emoji)) ? String(body.emoji) : '💬'
-    await c.env.DB.prepare('UPDATE chat_groups SET name=?,emoji=?,description=?,only_admins_post=? WHERE id=?')
-      .bind(name, emoji, String(body.description || '').trim().slice(0, 200), body.only_admins_post ? 1 : 0, a.id).run()
-    return c.redirect(`/groups/${a.id}/info`)
+    await db.commit([
+      db.update(`groups/${g.id}`, { name, emoji, description: String(body.description || '').trim().slice(0, 200), onlyAdminsPost: !!body.only_admins_post }),
+      // L'aperçu de l'invitation suit le nouveau nom
+      db.update(`invites/${g.inviteCode}`, { name, emoji }),
+    ])
+    return c.redirect(`/groups/${g.id}/info`)
   })
 
   app.post('/api/groups/:id/invite/reset', async (c) => {
-    const a = await requireAdmin(c)
-    if (!a) return c.redirect('/groups')
-    await c.env.DB.prepare('UPDATE chat_groups SET invite_code=? WHERE id=?').bind(inviteCode(), a.id).run()
-    return c.redirect(`/groups/${a.id}/info`)
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const g = await adminGroup(c)
+    if (!g) return c.redirect('/groups')
+    const code = newInviteCode()
+    await db.commit([
+      db.delete(`invites/${g.inviteCode}`),
+      db.create(`invites/${code}`, { groupId: g.id, name: g.name, emoji: g.emoji, createdBy: user.uid }),
+      db.update(`groups/${g.id}`, { inviteCode: code }),
+    ])
+    return c.redirect(`/groups/${g.id}/info`)
   })
 
   app.post('/api/groups/:id/leave', async (c) => {
-    const uid = c.get('userId') as number, id = gid(c), DB = c.env.DB
-    const me = await DB.prepare('SELECT gm.role, u.display_name, g.owner_id FROM group_members gm JOIN users u ON u.id=gm.user_id JOIN chat_groups g ON g.id=gm.group_id WHERE gm.group_id=? AND gm.user_id=?')
-      .bind(id, uid).first<any>()
-    if (!me) return c.redirect('/groups')
-    const stmts = [
-      DB.prepare('DELETE FROM group_members WHERE group_id=? AND user_id=?').bind(id, uid),
-      sysMsg(DB, id, `${me.display_name} a quitté le groupe`),
-    ]
-    // Le groupe ne reste jamais sans administrateur : on promeut le membre le plus ancien.
-    stmts.push(DB.prepare(`UPDATE group_members SET role='admin' WHERE group_id=?1 AND NOT EXISTS(SELECT 1 FROM group_members WHERE group_id=?1 AND role='admin')
-      AND user_id=(SELECT user_id FROM group_members WHERE group_id=?1 ORDER BY joined_at, user_id LIMIT 1)`).bind(id))
-    if (me.owner_id === uid) {
-      stmts.push(DB.prepare("UPDATE chat_groups SET owner_id=(SELECT user_id FROM group_members WHERE group_id=?1 AND role='admin' ORDER BY joined_at LIMIT 1) WHERE id=?1").bind(id))
-    }
-    await DB.batch(stmts)
-    // Dernier membre parti : on supprime le groupe
-    const left = await DB.prepare('SELECT COUNT(*) AS n FROM group_members WHERE group_id=?').bind(id).first<{ n: number }>()
-    if (!left?.n) await DB.batch([
-      DB.prepare('DELETE FROM group_messages WHERE group_id=?').bind(id),
-      DB.prepare('DELETE FROM chat_groups WHERE id=?').bind(id),
-    ])
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const g = await loadGroup(db, c.req.param('id'), user.uid)
+    if (g) await leaveGroup(db, g, user)
     return c.redirect('/groups')
   })
 
   app.post('/api/groups/:id/delete', async (c) => {
-    const uid = c.get('userId') as number, id = gid(c), DB = c.env.DB
-    const g = await DB.prepare('SELECT 1 FROM chat_groups WHERE id=? AND owner_id=?').bind(id, uid).first()
-    if (g) await DB.batch([
-      DB.prepare('DELETE FROM group_messages WHERE group_id=?').bind(id),
-      DB.prepare('DELETE FROM group_members WHERE group_id=?').bind(id),
-      DB.prepare('DELETE FROM chat_groups WHERE id=?').bind(id),
-    ])
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const g = await loadGroup(db, c.req.param('id'), user.uid)
+    if (g && g.ownerId === user.uid) await deleteGroup(db, g)
     return c.redirect('/groups')
   })
 }
@@ -622,6 +757,8 @@ const GROUP_CSS = `<style>
 .m-menu>div button{display:block;width:100%;text-align:left;background:#fff;border-radius:0;font-weight:500;font-size:14px}
 .m-menu>div button:hover{background:#f0f2f5}
 .invite-box input{background:#f0f2f5;font-size:14px}
+.code-input{text-transform:uppercase;letter-spacing:1px}
+.code-input::placeholder{text-transform:none;letter-spacing:0}
 .link-btn{background:none;color:#1877F2;padding:4px 0;font-size:13px}
 .danger-btn{background:#fff5f5;color:#c0392b;width:100%}
 .toggle{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer}
