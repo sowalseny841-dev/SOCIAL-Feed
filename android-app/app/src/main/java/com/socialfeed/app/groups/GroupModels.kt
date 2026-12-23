@@ -33,8 +33,10 @@ data class Group(
     val pinned: PinnedRef?,
     val lastMessage: LastMessage?,
     val updatedAt: Timestamp?,
-    val unread: Map<String, Long>
+    val unread: Map<String, Long>,
+    val mutedBy: List<String> = emptyList()
 ) {
+    fun isMuted(uid: String) = uid in mutedBy
     fun isAdmin(uid: String) = uid in adminIds
     fun canPost(uid: String) = !onlyAdminsPost || isAdmin(uid)
     fun unreadFor(uid: String) = (unread[uid] ?: 0L).toInt()
@@ -67,6 +69,7 @@ data class Group(
                     )
                 },
                 updatedAt = doc.getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+                mutedBy = (doc.get("mutedBy") as? List<String>) ?: emptyList(),
                 unread = ((doc.get("unread") as? Map<String, Any?>) ?: emptyMap())
                     .mapValues { (it.value as? Number)?.toLong() ?: 0L }
             )

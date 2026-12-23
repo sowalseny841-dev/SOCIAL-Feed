@@ -9,3 +9,6 @@ cd android-app/firestore-tests
 npm install
 npm test        # nécessite Java 11+
 ```
+
+Ces tests et ceux des fonctions serveur (`android-app/functions`) tournent automatiquement
+sur GitHub à chaque modification (workflow « Tests Firebase »).

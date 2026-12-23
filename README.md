@@ -17,6 +17,10 @@ Application Android de réseau social inspirée de Facebook, développée avec K
   rempli automatiquement depuis le presse-papiers), messages en temps réel (Firestore), glisser pour répondre,
   épinglage, mode annonces, rôles admin — code dans `android-app/app/src/main/java/com/socialfeed/app/groups/`,
   règles de sécurité dans `android-app/firestore.rules` (tests : `android-app/firestore-tests/`)
+- **Notifications (Android)** : notification à chaque message de groupe (regroupée par groupe, ouvre
+  la discussion), groupes en sourdine — fonctions serveur dans `android-app/functions/` (voir son README)
+- **Sécurité des utilisateurs (Android)** : signaler une publication, un message ou une personne ; bloquer
+  (publications et messages masqués, plus de notifications) ; écran « Mon compte » avec suppression du compte
 - **Statistiques (web)** : page `/analytics` (engagement, audience, top publications)
 
 ## 🔧 Stack technique

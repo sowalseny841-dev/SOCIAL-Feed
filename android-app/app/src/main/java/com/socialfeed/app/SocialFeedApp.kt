@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
 import com.google.firebase.FirebaseApp
+import com.socialfeed.app.groups.GroupNotifications
 
 class SocialFeedApp : Application() {
     override fun onCreate() {
@@ -26,5 +27,6 @@ class SocialFeedApp : Application() {
             getSystemService(NotificationManager::class.java)
                 .createNotificationChannel(channel)
         }
+        GroupNotifications.createChannel(this)
     }
 }

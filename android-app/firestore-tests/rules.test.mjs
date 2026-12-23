@@ -181,6 +181,46 @@ await ko('bob ne modifie pas le texte du post d\'alice', updateDoc(doc(B, 'posts
 await ok('bob enregistre son like', setDoc(doc(B, 'userLikes', 'bob', 'likedPosts', 'p1'), { timestamp: Timestamp.now() }));
 await ko('bob ne lit pas les likes d\'alice', getDocs(collection(B, 'userLikes', 'alice', 'likedPosts')));
 
+// ── Étape 1 : notifications, blocage, signalements, suppression de compte ──
+await ok('bob enregistre son appareil', setDoc(doc(B, 'users', 'bob', 'devices', 'tok1'), { token: 'tok1', platform: 'android', updatedAt: Timestamp.now() }));
+await ko('token incohérent refusé', setDoc(doc(B, 'users', 'bob', 'devices', 'tok2'), { token: 'autre', platform: 'android' }));
+await ko('alice ne lit pas les appareils de bob', getDocs(collection(A, 'users', 'bob', 'devices')));
+await ok('bob bloque charlie', setDoc(doc(B, 'users', 'bob', 'blocked', 'charlie'), { name: 'Charlie', at: Timestamp.now() }));
+await ko('bob ne peut pas se bloquer lui-même', setDoc(doc(B, 'users', 'bob', 'blocked', 'bob'), { name: 'Bob' }));
+await ko('alice ne voit pas qui bob a bloqué', getDocs(collection(A, 'users', 'bob', 'blocked')));
+await ok('bob débloque charlie', deleteDoc(doc(B, 'users', 'bob', 'blocked', 'charlie')));
+await ok('bob signale un post', setDoc(doc(collection(B, 'reports')), { reporterId: 'bob', type: 'post', targetId: 'p1', reason: 'Spam', status: 'open', createdAt: Timestamp.now() }));
+await ko('signalement au nom d\'un autre refusé', setDoc(doc(collection(B, 'reports')), { reporterId: 'alice', type: 'post', targetId: 'p1', reason: 'x', status: 'open' }));
+await ko('signalement de type inconnu refusé', setDoc(doc(collection(B, 'reports')), { reporterId: 'bob', type: 'autre', targetId: 'p1', reason: 'x', status: 'open' }));
+await ko('personne ne lit les signalements depuis l\'appli', getDocs(collection(A, 'reports')));
+
+// Mise en sourdine d'un groupe
+const G2 = 'g2', CODE2 = 'MNPQ2345';
+{
+  const b = writeBatch(A);
+  b.set(doc(A, 'groups', G2), { name: 'Famille', emoji: '👨‍👩‍👧', description: '', inviteCode: CODE2, ownerId: 'alice', adminIds: ['alice'], memberIds: ['alice', 'bob'], memberNames: { alice: 'Alice', bob: 'Bob' }, onlyAdminsPost: false, unread: {}, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  b.set(doc(A, 'invites', CODE2), { groupId: G2, name: 'Famille', emoji: '👨‍👩‍👧', createdBy: 'alice' });
+  await t('setup groupe g2 (refusé : bob ajouté à la création)', b.commit(), false);
+}
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), 'groups', G2), { name: 'Famille', inviteCode: CODE2, ownerId: 'alice', adminIds: ['alice'], memberIds: ['alice', 'bob'], memberNames: { alice: 'Alice', bob: 'Bob' }, onlyAdminsPost: false, unread: {} });
+});
+await ok('bob coupe les notifications du groupe', updateDoc(doc(B, 'groups', G2), { mutedBy: arrayUnion('bob') }));
+await ko('bob ne coupe pas les notifications d\'alice', updateDoc(doc(B, 'groups', G2), { mutedBy: arrayUnion('alice') }));
+await ok('bob réactive les notifications', updateDoc(doc(B, 'groups', G2), { mutedBy: arrayRemove('bob') }));
+await ok('bob se remet en sourdine', updateDoc(doc(B, 'groups', G2), { mutedBy: arrayUnion('bob') }));
+{
+  const b = writeBatch(B);
+  b.set(...sysMsg(B, G2, 'bob', 'Bob a quitté le groupe'));
+  b.update(doc(B, 'groups', G2), { memberIds: arrayRemove('bob'), adminIds: arrayRemove('bob'), mutedBy: arrayRemove('bob'), 'memberNames.bob': deleteField(), 'unread.bob': deleteField(), lastMessage: lm('bob', 'quitte', true), updatedAt: serverTimestamp() });
+  await ok('bob quitte un groupe où il était en sourdine', b.commit());
+}
+
+// Suppression de compte : bob supprime son profil, alice ne peut pas supprimer celui de bob
+await ko('alice ne supprime pas le profil de bob', deleteDoc(doc(A, 'users', 'bob')));
+await ok('bob supprime son appareil', deleteDoc(doc(B, 'users', 'bob', 'devices', 'tok1')));
+await ok('bob supprime son profil', deleteDoc(doc(B, 'users', 'bob')));
+
 await env.cleanup();
 console.log(fails ? `\n${fails} ÉCHEC(S)` : '\nTOUS LES TESTS PASSENT');
 process.exit(fails ? 1 : 0);

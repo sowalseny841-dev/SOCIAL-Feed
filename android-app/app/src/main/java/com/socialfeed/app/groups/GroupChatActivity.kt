@@ -23,6 +23,8 @@ import com.socialfeed.app.R
 import com.socialfeed.app.databinding.ActivityGroupChatBinding
 import com.socialfeed.app.databinding.ItemMessageBinding
 import kotlinx.coroutines.launch
+import com.socialfeed.app.safety.Safety
+import com.socialfeed.app.safety.SafetyUi
 
 class MessageAdapter(
     private val myUid: String,
@@ -30,6 +32,10 @@ class MessageAdapter(
     private val onLongPress: (GroupMessage) -> Unit,
     private val onQuoteClick: (String) -> Unit
 ) : ListAdapter<GroupMessage, MessageAdapter.VH>(DIFF) {
+
+    /** Personnes bloquées : leurs messages sont masqués. */
+    var blocked: Set<String> = emptySet()
+        set(value) { if (field != value) { field = value; notifyDataSetChanged() } }
 
     class VH(val b: ItemMessageBinding) : RecyclerView.ViewHolder(b.root)
 
@@ -82,7 +88,13 @@ class MessageAdapter(
         }
 
         b.tvText.maxWidth = maxBubbleWidth
-        if (m.deleted) {
+        val hidden = !m.system && m.senderId in blocked
+        if (hidden) {
+            b.quote.visibility = View.GONE
+            b.tvText.text = "🙈 Message masqué (personne bloquée)"
+            b.tvText.setTextColor(0xFF8696A0.toInt())
+            b.tvText.setTypeface(null, android.graphics.Typeface.ITALIC)
+        } else if (m.deleted) {
             b.tvText.text = "🚫 Message supprimé"
             b.tvText.setTextColor(0xFF8696A0.toInt())
             b.tvText.setTypeface(null, android.graphics.Typeface.ITALIC)
@@ -94,7 +106,7 @@ class MessageAdapter(
         b.tvTime.text = if (m.pending) "🕓" else GroupUi.time(m.createdAt)
 
         val longPress = View.OnLongClickListener {
-            if (m.deleted) return@OnLongClickListener false
+            if (m.deleted || (m.senderId in blocked)) return@OnLongClickListener false
             it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             onLongPress(m); true
         }
@@ -172,6 +184,7 @@ class GroupChatActivity : AppCompatActivity() {
                         }
                     }
                 }
+                launch { Safety.blocked().collect { list -> adapter.blocked = list.map { it.uid }.toSet() } }
                 launch {
                     GroupRepository.messages(groupId).collect { list ->
                         val stick = firstLoad || isNearBottom()
@@ -233,6 +246,17 @@ class GroupChatActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        GroupNotifications.openGroupId = groupId
+        GroupNotifications.clear(this, groupId)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (GroupNotifications.openGroupId == groupId) GroupNotifications.openGroupId = null
+    }
+
     private fun showMessageActions(m: GroupMessage) {
         val g = group ?: return
         val me = GroupRepository.uid
@@ -254,6 +278,14 @@ class GroupChatActivity : AppCompatActivity() {
                 }
                 .setNegativeButton("Annuler", null)
                 .show()
+        }
+        if (m.senderId != me && m.senderId.isNotEmpty()) {
+            actions += act("🚩  Signaler") {
+                SafetyUi.report(this, lifecycleScope, "message", m.id, m.senderId, m.senderName, m.text, groupId)
+            }
+            actions += act("⛔  Bloquer ${m.senderName}") {
+                SafetyUi.confirmBlock(this, lifecycleScope, m.senderId, m.senderName)
+            }
         }
         AlertDialog.Builder(this)
             .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }

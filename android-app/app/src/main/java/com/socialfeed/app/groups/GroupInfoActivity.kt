@@ -17,6 +17,7 @@ import com.socialfeed.app.databinding.ItemMemberBinding
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import com.socialfeed.app.safety.SafetyUi
 
 class GroupInfoActivity : AppCompatActivity() {
 
@@ -41,6 +42,7 @@ class GroupInfoActivity : AppCompatActivity() {
         binding.btnNewCode.setOnClickListener { confirmNewCode() }
         binding.btnAddMember.setOnClickListener { showAddMember() }
         binding.btnSettings.setOnClickListener { showSettings() }
+        binding.btnMute.setOnClickListener { toggleMute() }
         binding.btnLeave.setOnClickListener { confirmLeave() }
         binding.btnDelete.setOnClickListener { confirmDelete() }
 
@@ -69,6 +71,9 @@ class GroupInfoActivity : AppCompatActivity() {
         binding.btnNewCode.visibility = if (admin) View.VISIBLE else View.GONE
         binding.btnSettings.visibility = if (admin) View.VISIBLE else View.GONE
         binding.btnDelete.visibility = if (g.ownerId == me) View.VISIBLE else View.GONE
+        val muted = g.isMuted(me)
+        binding.btnMute.text = if (muted) "🔕  Notifications coupées · touchez pour réactiver"
+                               else "🔔  Notifications activées · touchez pour couper"
         binding.tvMembersTitle.text = "Membres ($n)"
 
         // Admins d'abord, puis ordre alphabétique
@@ -90,31 +95,45 @@ class GroupInfoActivity : AppCompatActivity() {
     private fun memberOptions(g: Group, uid: String) {
         val me = GroupRepository.uid
         val name = g.nameOf(uid)
-        if (uid == me || !g.isAdmin(me) || uid == g.ownerId) {
-            AlertDialog.Builder(this).setTitle(name)
-                .setMessage(when {
-                    uid == g.ownerId -> "Créateur du groupe"
-                    g.isAdmin(uid) -> "Administrateur"
-                    else -> "Membre"
-                })
-                .setPositiveButton("OK", null).show()
+        val role = when {
+            uid == g.ownerId -> "Créateur du groupe"
+            g.isAdmin(uid) -> "Administrateur"
+            else -> "Membre"
+        }
+        if (uid == me) {
+            AlertDialog.Builder(this).setTitle("$name (vous)").setMessage(role).setPositiveButton("OK", null).show()
             return
         }
-        val items = arrayOf(
-            if (g.isAdmin(uid)) "Retirer les droits d'administrateur" else "Nommer administrateur",
-            "Retirer du groupe"
-        )
-        AlertDialog.Builder(this).setTitle(name).setItems(items) { _, which ->
-            when (which) {
-                0 -> run { lifecycleScope.launch { runCatching { GroupRepository.toggleAdmin(g, uid) }.onFailure(::fail) } }
-                1 -> AlertDialog.Builder(this)
+        val actions = mutableListOf<Pair<String, () -> Unit>>()
+        fun act(label: String, f: () -> Unit) = Pair(label, f)
+        if (g.isAdmin(me) && uid != g.ownerId) {
+            actions += act(if (g.isAdmin(uid)) "Retirer les droits d'administrateur" else "Nommer administrateur") {
+                lifecycleScope.launch { runCatching { GroupRepository.toggleAdmin(g, uid) }.onFailure(::fail) }
+            }
+            actions += act("Retirer du groupe") {
+                AlertDialog.Builder(this)
                     .setMessage("Retirer $name du groupe ?")
                     .setPositiveButton("Retirer") { _, _ ->
                         lifecycleScope.launch { runCatching { GroupRepository.removeMember(g, uid) }.onFailure(::fail) }
                     }
                     .setNegativeButton("Annuler", null).show()
             }
-        }.show()
+        }
+        actions += act("🚩  Signaler $name") { SafetyUi.report(this, lifecycleScope, "user", uid, uid, name, groupId = g.id) }
+        actions += act("⛔  Bloquer $name") { SafetyUi.confirmBlock(this, lifecycleScope, uid, name) }
+        AlertDialog.Builder(this).setTitle("$name · $role")
+            .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
+            .show()
+    }
+
+    private fun toggleMute() {
+        val g = group ?: return
+        val mute = !g.isMuted(GroupRepository.uid)
+        lifecycleScope.launch {
+            runCatching { GroupRepository.setMuted(g.id, mute) }
+                .onSuccess { GroupUi.toast(this@GroupInfoActivity, if (mute) "🔕 Notifications coupées pour ce groupe" else "🔔 Notifications réactivées") }
+                .onFailure(::fail)
+        }
     }
 
     /** Recherche par nom d'utilisateur, ajout en un appui. */

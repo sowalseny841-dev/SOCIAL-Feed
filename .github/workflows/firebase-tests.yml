@@ -1,0 +1,29 @@
+name: Tests Firebase (règles + fonctions)
+
+on:
+  push:
+    paths:
+      - 'android-app/firestore.rules'
+      - 'android-app/firestore-tests/**'
+      - 'android-app/functions/**'
+      - '.github/workflows/firebase-tests.yml'
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Règles Firestore (émulateur)
+        working-directory: android-app/firestore-tests
+        run: npm install --no-audit --no-fund && npm test
+      - name: Fonctions serveur (émulateur)
+        working-directory: android-app/functions
+        run: npm install --no-audit --no-fund && npm test

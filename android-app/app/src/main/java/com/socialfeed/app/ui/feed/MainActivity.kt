@@ -25,7 +25,12 @@ import com.socialfeed.app.databinding.ActivityMainBinding
 import com.socialfeed.app.databinding.ItemPostBinding
 import com.socialfeed.app.groups.GroupRepository
 import com.socialfeed.app.groups.GroupsActivity
+import com.socialfeed.app.safety.Safety
+import com.socialfeed.app.safety.SafetyUi
+import com.socialfeed.app.services.Push
+import com.socialfeed.app.ui.account.AccountActivity
 import com.socialfeed.app.ui.auth.AuthActivity
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -243,7 +248,7 @@ class PostAdapter(
     private val currentUserId: String,
     private val onLike: (Post) -> Unit,
     private val onComment: (Post) -> Unit,
-    private val onDelete: (Post) -> Unit,
+    private val onMore: (Post, View) -> Unit,
     private val onProfile: (Post) -> Unit
 ) : RecyclerView.Adapter<PostAdapter.PostViewHolder>() {
 
@@ -301,8 +306,7 @@ class PostAdapter(
         b.btnLike.text = if (post.isLikedByMe) "❤️ J'aime" else "🤍 J'aime"
         b.btnLike.setOnClickListener { onLike(post) }
         b.btnComment.setOnClickListener { onComment(post) }
-        b.btnDelete.visibility = if (post.userId == currentUserId) View.VISIBLE else View.GONE
-        b.btnDelete.setOnClickListener { onDelete(post) }
+        b.btnMore.setOnClickListener { onMore(post, it) }
         b.ivAvatar.setOnClickListener { onProfile(post) }
         b.tvDisplayName.setOnClickListener { onProfile(post) }
     }
@@ -333,6 +337,33 @@ class MainActivity : AppCompatActivity() {
         setupCreatePost()
         setupBottomNav()
         observeData()
+        setupNotifications()
+    }
+
+    // ── Notifications ────────────────────────────────────────────────────────
+    private val notifPermission = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { /* rien : l'appareil est enregistré dans tous les cas */ }
+
+    private fun setupNotifications() {
+        lifecycleScope.launch { Push.register() }
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            this, android.Manifest.permission.POST_NOTIFICATIONS
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val prefs = getSharedPreferences("socialfeed", MODE_PRIVATE)
+        if (granted || prefs.getBoolean("notif_asked", false)) return
+        prefs.edit().putBoolean("notif_asked", true).apply()
+        // Explication simple avant la demande Android
+        android.app.AlertDialog.Builder(this)
+            .setTitle("🔔 Activer les notifications ?")
+            .setMessage("Soyez prévenu(e) quand quelqu'un vous écrit dans un groupe. " +
+                    "Vous pourrez couper un groupe à tout moment.")
+            .setPositiveButton("Activer") { _, _ ->
+                notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+            .setNegativeButton("Plus tard", null)
+            .show()
     }
 
     private fun setupRecyclerView() {
@@ -341,11 +372,7 @@ class MainActivity : AppCompatActivity() {
             currentUserId = viewModel.currentUserId,
             onLike = { post -> viewModel.toggleLike(post) },
             onComment = { post -> showCommentDialog(post) },
-            onDelete = { post ->
-                viewModel.deletePost(post.id) {
-                    Toast.makeText(this, "Publication supprimée", Toast.LENGTH_SHORT).show()
-                }
-            },
+            onMore = { post, anchor -> showPostMenu(post, anchor) },
             onProfile = { post ->
                 Toast.makeText(this, "@${post.username}", Toast.LENGTH_SHORT).show()
             }
@@ -374,14 +401,18 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Notifications à venir", Toast.LENGTH_SHORT).show()
         }
         binding.btnNavProfile.setOnClickListener {
-            Toast.makeText(this, "Profil à venir", Toast.LENGTH_SHORT).show()
+            startActivity(Intent(this, AccountActivity::class.java))
         }
         binding.btnNavLogout.setOnClickListener {
-            viewModel.logout()
-            startActivity(Intent(this, AuthActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            })
-            finish()
+            lifecycleScope.launch {
+                Push.unregister()
+                GroupRepository.clearCache()
+                viewModel.logout()
+                startActivity(Intent(this@MainActivity, AuthActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                })
+                finish()
+            }
         }
     }
 
@@ -402,7 +433,11 @@ class MainActivity : AppCompatActivity() {
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.posts.collect { posts ->
+                // Les publications des personnes bloquées sont masquées
+                combine(viewModel.posts, Safety.blocked()) { posts, blocked ->
+                    val ids = blocked.map { it.uid }.toSet()
+                    posts.filter { it.userId !in ids }
+                }.collect { posts ->
                     adapter.updatePosts(posts)
                     binding.swipeRefresh.isRefreshing = false
                     binding.tvEmptyFeed.visibility =
@@ -419,6 +454,33 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** Menu ⋮ : supprimer sa publication, ou signaler / bloquer l'auteur. */
+    private fun showPostMenu(post: Post, anchor: View) {
+        val name = post.displayName.ifEmpty { "@${post.username}" }
+        val menu = androidx.appcompat.widget.PopupMenu(this, anchor)
+        if (post.userId == viewModel.currentUserId) {
+            menu.menu.add("🗑  Supprimer").setOnMenuItemClickListener {
+                android.app.AlertDialog.Builder(this)
+                    .setMessage("Supprimer cette publication ?")
+                    .setPositiveButton("Supprimer") { _, _ ->
+                        viewModel.deletePost(post.id) {
+                            Toast.makeText(this, "Publication supprimée", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .setNegativeButton("Annuler", null).show()
+                true
+            }
+        } else {
+            menu.menu.add("🚩  Signaler la publication").setOnMenuItemClickListener {
+                SafetyUi.report(this, lifecycleScope, "post", post.id, post.userId, name, post.content); true
+            }
+            menu.menu.add("⛔  Bloquer $name").setOnMenuItemClickListener {
+                SafetyUi.confirmBlock(this, lifecycleScope, post.userId, name); true
+            }
+        }
+        menu.show()
     }
 
     private fun showCreatePostDialog() {

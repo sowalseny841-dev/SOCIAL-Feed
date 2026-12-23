@@ -230,6 +230,7 @@ object GroupRepository {
             "adminIds" to FieldValue.arrayRemove(memberId),
             "memberNames.$memberId" to FieldValue.delete(),
             "unread.$memberId" to FieldValue.delete(),
+            "mutedBy" to FieldValue.arrayRemove(memberId),
             "lastMessage" to lastMessage(sys, me, system = true),
             "updatedAt" to FieldValue.serverTimestamp()
         ))
@@ -279,6 +280,7 @@ object GroupRepository {
             "adminIds" to FieldValue.arrayRemove(me.uid),
             "memberNames.${me.uid}" to FieldValue.delete(),
             "unread.${me.uid}" to FieldValue.delete(),
+            "mutedBy" to FieldValue.arrayRemove(me.uid),
             "lastMessage" to lastMessage(sys, me, system = true),
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -293,6 +295,16 @@ object GroupRepository {
         batch.update(groupRef(group.id), update)
         batch.commit().await()
     }
+
+    /** Couper ou réactiver les notifications de ce groupe (pour soi uniquement). */
+    suspend fun setMuted(groupId: String, muted: Boolean) {
+        groupRef(groupId).update(
+            "mutedBy", if (muted) FieldValue.arrayUnion(uid) else FieldValue.arrayRemove(uid)
+        ).await()
+    }
+
+    /** Oublie le profil en cache (déconnexion, suppression de compte). */
+    fun clearCache() { cachedMe = null }
 
     suspend fun deleteGroup(group: Group) {
         // Firestore ne supprime pas les sous-collections : on efface les messages par lots de 400.

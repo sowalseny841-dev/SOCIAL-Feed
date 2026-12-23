@@ -222,6 +222,13 @@
                     android:padding="12dp">
 
                     <TextView
+                        android:id="@+id/btnMute"
+                        style="@style/GroupActionRow"
+                        android:background="@drawable/bg_button_soft"
+                        android:text="🔔  Notifications activées"
+                        android:textColor="@color/primary" />
+
+                    <TextView
                         android:id="@+id/btnSettings"
                         style="@style/GroupActionRow"
                         android:background="@drawable/bg_button_soft"

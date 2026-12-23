@@ -8,17 +8,22 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.socialfeed.app.R
+import com.socialfeed.app.groups.GroupNotifications
 import com.socialfeed.app.ui.auth.AuthActivity
 
 class FCMService : FirebaseMessagingService() {
 
     override fun onNewToken(token: String) {
         super.onNewToken(token)
-        // Token FCM renouvelé - peut être envoyé au serveur ici
+        Push.save(token)
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
+        if (message.data["type"] == "group_message") {
+            GroupNotifications.show(this, message.data)
+            return
+        }
         val title = message.notification?.title ?: "SocialFeed"
         val body = message.notification?.body ?: return
 

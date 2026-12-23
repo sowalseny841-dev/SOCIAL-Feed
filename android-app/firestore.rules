@@ -21,7 +21,32 @@ service cloud.firestore {
       allow list: if signedIn() || request.query.limit <= 1;
       allow create: if signedIn() && uid() == userId;
       allow update: if signedIn() && uid() == userId && !('uid' in changedKeys());
-      allow delete: if false;
+      // Suppression du compte (obligation Google Play)
+      allow delete: if signedIn() && uid() == userId;
+
+      // Appareils pour les notifications (un document par token FCM)
+      match /devices/{token} {
+        allow read, delete: if signedIn() && uid() == userId;
+        allow create, update: if signedIn() && uid() == userId
+          && request.resource.data.token == token;
+      }
+
+      // Utilisateurs bloqués (liste privée)
+      match /blocked/{otherId} {
+        allow read, delete: if signedIn() && uid() == userId;
+        allow create: if signedIn() && uid() == userId && otherId != userId;
+      }
+    }
+
+    // ── Signalements (lus uniquement depuis la console / l'admin) ──────────
+    match /reports/{reportId} {
+      allow create: if signedIn()
+        && request.resource.data.reporterId == uid()
+        && request.resource.data.type in ['post', 'message', 'user']
+        && request.resource.data.targetId is string
+        && request.resource.data.reason is string && request.resource.data.reason.size() <= 500
+        && request.resource.data.status == 'open';
+      allow read, update, delete: if false;
     }
 
     // ── Publications ───────────────────────────────────────────────────────
@@ -77,9 +102,15 @@ service cloud.firestore {
           && changedKeys().hasOnly(['lastMessage', 'updatedAt', 'unread', 'memberIds', 'memberNames'])
           && next().memberIds.hasAll(resource.data.memberIds)
           && sizeOk())
+        // 2b. Couper / réactiver les notifications du groupe pour soi-même uniquement
+        || (isMember()
+          && changedKeys().hasOnly(['mutedBy'])
+          && next().mutedBy.toSet().difference(resource.data.get('mutedBy', []).toSet())
+               .union(resource.data.get('mutedBy', []).toSet().difference(next().mutedBy.toSet()))
+               == [uid()].toSet())
         // 3. Membre (non admin) qui quitte le groupe : il ne retire que lui-même.
         || (isMember()
-          && changedKeys().hasOnly(['memberIds', 'memberNames', 'unread', 'lastMessage', 'updatedAt'])
+          && changedKeys().hasOnly(['memberIds', 'memberNames', 'unread', 'lastMessage', 'updatedAt', 'mutedBy'])
           && next().memberIds.toSet() == resource.data.memberIds.toSet().difference([uid()].toSet()))
         // 4. Rejoindre avec le code d'invitation en cours : on ne s'ajoute que soi-même.
         || (signedIn() && !(uid() in resource.data.memberIds)

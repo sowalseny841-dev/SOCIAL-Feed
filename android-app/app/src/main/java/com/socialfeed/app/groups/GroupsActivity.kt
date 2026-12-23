@@ -49,7 +49,7 @@ class GroupAdapter(
         val g = getItem(position)
         val b = h.b
         b.tvEmoji.text = g.emoji
-        b.tvName.text = g.name
+        b.tvName.text = if (g.isMuted(myUid)) "${g.name} 🔕" else g.name
         val lm = g.lastMessage
         b.tvPreview.text = when {
             lm == null || lm.text.isEmpty() -> "Aucun message — dites bonjour 👋"
