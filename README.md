@@ -32,6 +32,14 @@ sur le téléphone et sur le site.
   (🎤 → parler → ➤, 5 min max, lecteur intégré). Fichiers dans Firebase Storage, visibles des seuls
   membres du groupe (`android-app/storage.rules`), effacés quand le message, la publication, le groupe
   ou le compte est supprimé
+- **Abonnements et fidélisation (web + Android)** : s'abonner à un membre, fil « Pour vous » /
+  « Abonnements », personnes à suivre (membres de vos groupes, auteurs récents), profils avec compteurs
+  et listes d'abonnés, écran Notifications (J'aime, commentaires, nouveaux abonnés) avec pastille 🔔,
+  notifications push d'activité désactivables (Mon compte / Paramètres) — `src/social.ts`,
+  `android-app/.../social/`, fonctions `notifyLike`, `notifyComment`, `notifyFollow`
+- **Tableau de bord administrateur (web, `/admin`)** : membres actifs par jour (DAU / WAU / MAU),
+  fidélité DAU/MAU, rétention par semaine d'inscription (J1, semaines 1, 2 et 4), inscriptions,
+  publications, traitement des signalements. Le contenu des groupes n'y est jamais visible
 
 ## 🔧 Stack technique
 
@@ -90,6 +98,12 @@ Puis activez la connexion **E-mail/Mot de passe** dans Firebase Authentication (
 déployez les règles, index et fonctions (`cd android-app && firebase deploy --only firestore,storage,functions`)
 et lancez `npm run deploy`.
 
+**Devenir administrateur** (accès à `/admin`) : Console Firebase → Authentication → copiez votre UID ;
+puis Firestore → créez la collection `admins` avec un document dont l'identifiant est cet UID
+(contenu libre, par ex. `note: "moi"`). Personne ne peut se nommer administrateur depuis l'appli ou le site.
+Les index nécessaires (activité, abonnés, signalements) sont dans `android-app/firestore.indexes.json` :
+pensez à `firebase deploy --only firestore` après la mise à jour.
+
 **Développement local, sans toucher à la vraie base** (émulateurs Firebase, Java 11+ requis) :
 
 ```bash
@@ -110,7 +124,7 @@ Le projet utilise GitHub Actions pour builder automatiquement l'APK et l'AAB à 
 
 ## 🚀 Prochaines étapes
 
-- [ ] Profil utilisateur complet (photo, bio, followers)
+- [ ] Photo de profil (envoi depuis le téléphone)
 - [ ] Messagerie privée
 - [ ] Reels / vidéos courtes
 - [ ] Système de monétisation

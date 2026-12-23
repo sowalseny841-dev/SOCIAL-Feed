@@ -331,6 +331,11 @@
       api('/api/groups/unread').then(function (d) { b.textContent = d.unread > 99 ? '99+' : d.unread; b.hidden = !d.unread; }).catch(function () {});
     }
     refresh(); setInterval(refresh, 20000);
+    // 🔔 : nouveautés (J'aime, commentaires, abonnés) depuis la dernière visite — une fois par page
+    var n = document.getElementById('nav-notif-badge');
+    if (n && location.pathname !== '/notifications') {
+      api('/api/notifications/count').then(function (d) { n.textContent = d.count > 99 ? '99+' : d.count; n.hidden = !d.count; }).catch(function () {});
+    }
   }
 
   window.SFGroups = { chat: chat, memberPicker: memberPicker, copy: copy, share: share, navBadge: navBadge };

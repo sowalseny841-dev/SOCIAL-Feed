@@ -7,6 +7,7 @@ const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { getStorage } = require('firebase-admin/storage');
 const {
   buildGroupNotification, sendGroupNotification, deleteUserData, cleanupDeletedPost,
+  buildActivityNotification, sendActivityNotification,
   cleanupMessageMedia, cleanupDeletedGroup, previewText,
 } = require('../src/logic');
 
@@ -136,12 +137,12 @@ test('suppression de compte : groupes, messages, posts, commentaires, likes, pro
   assert.equal((await db.doc('users/alice').get()).exists, false, 'profil supprimé');
   assert.equal((await db.doc('users/alice/devices/tok-alice').get()).exists, false, 'appareils supprimés');
   assert.equal((await db.collection('userLikes/alice/likedPosts').get()).size, 0);
-  assert.deepEqual(report, { groupsLeft: 1, groupsDeleted: 1, messagesAnonymized: 1, postsDeleted: 1, commentsDeleted: 1, likesRemoved: 1 });
+  assert.deepEqual(report, { groupsLeft: 1, groupsDeleted: 1, messagesAnonymized: 1, postsDeleted: 1, commentsDeleted: 1, likesRemoved: 1, followsRemoved: 0, followersRemoved: 0 });
 });
 
 test('suppression de compte : idempotente (rien à faire la 2e fois)', async () => {
   const report = await deleteUserData(db, 'alice');
-  assert.deepEqual(report, { groupsLeft: 0, groupsDeleted: 0, messagesAnonymized: 0, postsDeleted: 0, commentsDeleted: 0, likesRemoved: 0 });
+  assert.deepEqual(report, { groupsLeft: 0, groupsDeleted: 0, messagesAnonymized: 0, postsDeleted: 0, commentsDeleted: 0, likesRemoved: 0, followsRemoved: 0, followersRemoved: 0 });
 });
 
 test('publication supprimée : commentaires et J\'aime effacés', async () => {
@@ -200,6 +201,45 @@ test('suppression de compte : photos et vocaux effacés', async () => {
   assert.equal(await fileExists('groups/g1/bob/v1.m4a'), false);
   assert.equal(await fileExists('posts/bob/p1.jpg'), false);
   assert.equal(await fileExists('posts/alice/a1.jpg'), true, 'les fichiers des autres restent');
+});
+
+test('activité : J\'aime, commentaire (ancien format), abonné', async () => {
+  await seed();
+  await db.doc('posts/p1').set({ userId: 'alice', content: 'Coucou' });
+  const like = await buildActivityNotification(db, { kind: 'like', recipientId: 'alice', actorId: 'bob', actorName: 'Bob', postId: 'p1' });
+  assert.deepEqual(like.targets.map((t) => t.token), ['tok-alice']);
+  assert.equal(like.data.type, 'activity'); assert.equal(like.data.kind, 'like'); assert.equal(like.data.actorName, 'Bob');
+  // commentaire sans postOwnerId : l'auteur est retrouvé via la publication
+  const com = await buildActivityNotification(db, { kind: 'comment', actorId: 'bob', actorName: 'Bob', postId: 'p1', text: 'Bravo' });
+  assert.equal(com.targets[0].uid, 'alice'); assert.equal(com.data.text, 'Bravo');
+  const fol = await buildActivityNotification(db, { kind: 'follow', recipientId: 'alice', actorId: 'charlie', actorName: 'Charlie' });
+  assert.equal(fol.data.kind, 'follow'); assert.equal(fol.data.postId, '');
+});
+
+test('activité : rien pour soi-même, si coupé, si bloqué', async () => {
+  await seed();
+  assert.equal(await buildActivityNotification(db, { kind: 'like', recipientId: 'alice', actorId: 'alice', postId: 'p1' }), null);
+  // charlie a bloqué bob
+  assert.equal(await buildActivityNotification(db, { kind: 'follow', recipientId: 'charlie', actorId: 'bob' }), null);
+  await db.doc('users/alice').update({ notifyActivity: false });
+  assert.equal(await buildActivityNotification(db, { kind: 'like', recipientId: 'alice', actorId: 'bob', postId: 'p1' }), null);
+  const fake = fakeMessaging();
+  const r = await sendActivityNotification(db, fake, { kind: 'follow', recipientId: 'dina', actorId: 'bob', actorName: 'Bob' });
+  assert.equal(r.sent, 1);
+  assert.equal(fake.calls[0].android.collapseKey, 'follow-bob');
+});
+
+test('suppression de compte : abonnements retirés chez les autres', async () => {
+  await seed();
+  await db.doc('users/alice/following/bob').set({ userId: 'bob' });
+  await db.doc('users/bob/followers/alice').set({ userId: 'alice' });
+  await db.doc('users/bob/following/alice').set({ userId: 'alice' });
+  await db.doc('users/alice/followers/bob').set({ userId: 'bob' });
+  await db.doc('users/bob/following/charlie').set({ userId: 'charlie' });
+  await deleteUserData(db, 'alice');
+  assert.equal((await db.doc('users/bob/followers/alice').get()).exists, false);
+  assert.equal((await db.doc('users/bob/following/alice').get()).exists, false);
+  assert.equal((await db.doc('users/bob/following/charlie').get()).exists, true);
 });
 
 test.after(() => FieldValue && reset());

@@ -20,6 +20,7 @@ const { getMessaging } = require('firebase-admin/messaging');
 const { getStorage } = require('firebase-admin/storage');
 const {
   sendGroupNotification, deleteUserData, cleanupDeletedPost, cleanupMessageMedia, cleanupDeletedGroup,
+  sendActivityNotification,
 } = require('./src/logic');
 
 const REGION = 'europe-west1';
@@ -33,6 +34,32 @@ exports.notifyGroupMessage = onDocumentCreated('groups/{groupId}/messages/{messa
   const { groupId, messageId } = event.params;
   const res = await sendGroupNotification(getFirestore(), getMessaging(), groupId, messageId, message);
   logger.info('notification de groupe', { groupId, messageId, ...res });
+});
+
+/** Quelqu'un aime une publication → notification à son auteur. */
+exports.notifyLike = onDocumentCreated('posts/{postId}/likes/{likerId}', async (event) => {
+  const d = (event.data && event.data.data()) || {};
+  await sendActivityNotification(getFirestore(), getMessaging(), {
+    kind: 'like', recipientId: d.postOwnerId, actorId: event.params.likerId,
+    actorName: d.displayName, postId: event.params.postId,
+  });
+});
+
+/** Nouveau commentaire → notification à l'auteur de la publication. */
+exports.notifyComment = onDocumentCreated('posts/{postId}/comments/{commentId}', async (event) => {
+  const d = (event.data && event.data.data()) || {};
+  await sendActivityNotification(getFirestore(), getMessaging(), {
+    kind: 'comment', recipientId: d.postOwnerId, actorId: d.userId,
+    actorName: d.displayName, postId: event.params.postId, text: d.content,
+  });
+});
+
+/** Nouvel abonné → notification à la personne suivie. */
+exports.notifyFollow = onDocumentCreated('users/{userId}/followers/{followerId}', async (event) => {
+  const d = (event.data && event.data.data()) || {};
+  await sendActivityNotification(getFirestore(), getMessaging(), {
+    kind: 'follow', recipientId: event.params.userId, actorId: event.params.followerId, actorName: d.displayName,
+  });
 });
 
 /** Publication supprimée (appli ou site) → suppression de ses commentaires et « J'aime ». */

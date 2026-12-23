@@ -29,9 +29,9 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.socialfeed.app.groups.GroupsActivity
 import com.socialfeed.app.safety.Safety
-import com.socialfeed.app.safety.SafetyUi
 import com.socialfeed.app.services.Push
-import com.socialfeed.app.ui.account.AccountActivity
+import com.socialfeed.app.social.Social
+import com.socialfeed.app.social.Track
 import com.socialfeed.app.ui.auth.AuthActivity
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,19 +85,53 @@ class FeedViewModel : ViewModel() {
 
     val currentUserId get() = auth.currentUser?.uid ?: ""
 
-    init { loadPosts() }
+    companion object {
+        const val MODE_ALL = "all"            // « Pour vous » : toutes les publications récentes
+        const val MODE_FOLLOWING = "following" // « Abonnements » : personnes suivies
+        const val MODE_PROFILE = "profile"     // publications d'un membre
+    }
+
+    var mode = MODE_ALL
+        private set
+    private var profileId = ""
+    private var started = false
+
+    /** Choisit le fil à afficher (recharge seulement s'il change). */
+    fun show(newMode: String, newProfileId: String = "") {
+        if (started && newMode == mode && newProfileId == profileId) return
+        started = true
+        mode = newMode
+        profileId = newProfileId
+        _posts.value = emptyList()
+        loadPosts()
+    }
+
+    private suspend fun fetchDocs(): List<com.google.firebase.firestore.DocumentSnapshot> {
+        val posts = db.collection("posts")
+        return when (mode) {
+            MODE_PROFILE -> posts.whereEqualTo("userId", profileId)
+                .orderBy("createdAt", Query.Direction.DESCENDING).limit(50).get().await().documents
+            MODE_FOLLOWING -> {
+                // Requêtes « in » par paquets de 30 (limite Firestore), fusionnées par date
+                val ids = com.socialfeed.app.social.Social.followingIds()
+                ids.chunked(30).take(10).flatMap { chunk ->
+                    posts.whereIn("userId", chunk).orderBy("createdAt", Query.Direction.DESCENDING)
+                        .limit(30).get().await().documents
+                }.sortedByDescending { it.getTimestamp("createdAt")?.seconds ?: 0L }.take(30)
+            }
+            else -> posts.orderBy("createdAt", Query.Direction.DESCENDING).limit(30).get().await().documents
+        }
+    }
 
     fun loadPosts() {
+        val requested = mode to profileId
         viewModelScope.launch {
             _loading.value = true
             try {
                 val uid = currentUserId
-                val snapshot = db.collection("posts")
-                    .orderBy("createdAt", Query.Direction.DESCENDING)
-                    .limit(30)
-                    .get().await()
+                val documents = fetchDocs()
 
-                val postList = snapshot.documents.mapNotNull { doc ->
+                val postList = documents.mapNotNull { doc ->
                     try {
                         Post(
                             id = doc.id,
@@ -124,7 +158,9 @@ class FeedViewModel : ViewModel() {
                     } catch (e: Exception) { emptySet() }
                 } else emptySet<String>()
 
-                _posts.value = postList.map { it.copy(isLikedByMe = it.id in likedPostIds) }
+                // Ignorer une réponse arrivée après un changement d'onglet
+                if (requested == mode to profileId)
+                    _posts.value = postList.map { it.copy(isLikedByMe = it.id in likedPostIds) }
 
             } catch (e: Exception) {
                 // Ne pas crasher — garder l'état actuel
@@ -361,10 +397,46 @@ class MainActivity : AppCompatActivity() {
         viewModel = ViewModelProvider(this)[FeedViewModel::class.java]
 
         setupRecyclerView()
+        setupTabs()
         setupCreatePost()
         setupBottomNav()
         observeData()
         setupNotifications()
+        viewModel.show(viewModel.mode) // 1er affichage ; rien à recharger après une recréation
+    }
+
+    override fun onStart() {
+        super.onStart()
+        lifecycleScope.launch { Social.recordActive() }
+        refreshNotifBadge()
+    }
+
+    /** Onglets « Pour vous » / « Abonnements ». */
+    private fun setupTabs() {
+        val tabs = binding.tabsFeed
+        tabs.addTab(tabs.newTab().setText("🌍 Pour vous"))
+        tabs.addTab(tabs.newTab().setText("👥 Abonnements"))
+        if (viewModel.mode == FeedViewModel.MODE_FOLLOWING) tabs.getTabAt(1)?.select()
+        tabs.addOnTabSelectedListener(object : com.google.android.material.tabs.TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: com.google.android.material.tabs.TabLayout.Tab) {
+                val following = tab.position == 1
+                Track.event(this@MainActivity, "feed_tab", "tab" to if (following) "following" else "all")
+                viewModel.show(if (following) FeedViewModel.MODE_FOLLOWING else FeedViewModel.MODE_ALL)
+                binding.rvFeed.scrollToPosition(0)
+            }
+            override fun onTabUnselected(tab: com.google.android.material.tabs.TabLayout.Tab) {}
+            override fun onTabReselected(tab: com.google.android.material.tabs.TabLayout.Tab) { binding.rvFeed.smoothScrollToPosition(0) }
+        })
+        binding.btnSuggestions.setOnClickListener { PostUi.suggestions(this) }
+    }
+
+    private fun refreshNotifBadge() {
+        lifecycleScope.launch {
+            val n = runCatching { Social.unseenCount() }.getOrDefault(0)
+            binding.tvNotifBadge.visibility = if (n > 0) View.VISIBLE else View.GONE
+            binding.tvNotifBadge.text = if (n > 99) "99+" else n.toString()
+            binding.btnNavNotifications.contentDescription = if (n > 0) "Notifications, $n nouvelles" else "Notifications"
+        }
     }
 
     // ── Notifications ────────────────────────────────────────────────────────
@@ -384,8 +456,8 @@ class MainActivity : AppCompatActivity() {
         // Explication simple avant la demande Android
         android.app.AlertDialog.Builder(this)
             .setTitle("🔔 Activer les notifications ?")
-            .setMessage("Soyez prévenu(e) quand quelqu'un vous écrit dans un groupe. " +
-                    "Vous pourrez couper un groupe à tout moment.")
+            .setMessage("Soyez prévenu(e) des messages de vos groupes, des « J'aime », " +
+                    "des commentaires et de vos nouveaux abonnés. Réglable à tout moment.")
             .setPositiveButton("Activer") { _, _ ->
                 notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
@@ -397,12 +469,13 @@ class MainActivity : AppCompatActivity() {
         adapter = PostAdapter(
             posts = emptyList(),
             currentUserId = viewModel.currentUserId,
-            onLike = { post -> viewModel.toggleLike(post) },
-            onComment = { post -> showCommentDialog(post) },
-            onMore = { post, anchor -> showPostMenu(post, anchor) },
-            onProfile = { post ->
-                Toast.makeText(this, "@${post.username}", Toast.LENGTH_SHORT).show()
-            }
+            onLike = { post ->
+                if (!post.isLikedByMe) Track.event(this, "like_post")
+                viewModel.toggleLike(post)
+            },
+            onComment = { post -> PostUi.commentDialog(this, viewModel, post) },
+            onMore = { post, anchor -> PostUi.menu(this, viewModel, post, anchor) },
+            onProfile = { post -> ProfileActivity.open(this, post.userId) }
         )
         binding.rvFeed.layoutManager = LinearLayoutManager(this)
         binding.rvFeed.adapter = adapter
@@ -425,10 +498,11 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, GroupsActivity::class.java))
         }
         binding.btnNavNotifications.setOnClickListener {
-            Toast.makeText(this, "Notifications à venir", Toast.LENGTH_SHORT).show()
+            binding.tvNotifBadge.visibility = View.GONE
+            startActivity(Intent(this, NotificationsActivity::class.java))
         }
         binding.btnNavProfile.setOnClickListener {
-            startActivity(Intent(this, AccountActivity::class.java))
+            ProfileActivity.open(this, viewModel.currentUserId)
         }
         binding.btnNavLogout.setOnClickListener {
             lifecycleScope.launch {
@@ -461,14 +535,19 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // Les publications des personnes bloquées sont masquées
-                combine(viewModel.posts, Safety.blocked()) { posts, blocked ->
+                combine(viewModel.posts, Safety.blocked(), viewModel.loading) { posts, blocked, _ ->
                     val ids = blocked.map { it.uid }.toSet()
                     posts.filter { it.userId !in ids }
                 }.collect { posts ->
                     adapter.updatePosts(posts)
                     binding.swipeRefresh.isRefreshing = false
+                    binding.tvEmptyFeed.text = if (viewModel.mode == FeedViewModel.MODE_FOLLOWING)
+                        "Rien ici pour l'instant.\nAbonnez-vous à des membres pour voir leurs publications."
+                    else "Aucune publication pour l'instant.\nSoyez le premier à publier !"
+                    binding.btnSuggestions.visibility =
+                        if (posts.isEmpty() && viewModel.mode == FeedViewModel.MODE_FOLLOWING) View.VISIBLE else View.GONE
                     binding.tvEmptyFeed.visibility =
-                        if (posts.isEmpty()) View.VISIBLE else View.GONE
+                        if (posts.isEmpty() && !viewModel.loading.value) View.VISIBLE else View.GONE
                 }
             }
         }
@@ -481,33 +560,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-    }
-
-    /** Menu ⋮ : supprimer sa publication, ou signaler / bloquer l'auteur. */
-    private fun showPostMenu(post: Post, anchor: View) {
-        val name = post.displayName.ifEmpty { "@${post.username}" }
-        val menu = androidx.appcompat.widget.PopupMenu(this, anchor)
-        if (post.userId == viewModel.currentUserId) {
-            menu.menu.add("🗑  Supprimer").setOnMenuItemClickListener {
-                android.app.AlertDialog.Builder(this)
-                    .setMessage("Supprimer cette publication ?")
-                    .setPositiveButton("Supprimer") { _, _ ->
-                        viewModel.deletePost(post.id) {
-                            Toast.makeText(this, "Publication supprimée", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    .setNegativeButton("Annuler", null).show()
-                true
-            }
-        } else {
-            menu.menu.add("🚩  Signaler la publication").setOnMenuItemClickListener {
-                SafetyUi.report(this, lifecycleScope, "post", post.id, post.userId, name, post.content); true
-            }
-            menu.menu.add("⛔  Bloquer $name").setOnMenuItemClickListener {
-                SafetyUi.confirmBlock(this, lifecycleScope, post.userId, name); true
-            }
-        }
-        menu.show()
     }
 
     // Photo d'une publication : choisie dans la galerie (sélecteur système, sans permission)
@@ -572,35 +624,12 @@ class MainActivity : AppCompatActivity() {
                     if (image != null) Toast.makeText(this, "⏫ Envoi de la photo…", Toast.LENGTH_SHORT).show()
                     viewModel.createPost(content, image) { success ->
                         runOnUiThread {
-                            if (success)
+                            if (success) {
+                                Track.event(this, "post_created", "photo" to (image != null).toString())
                                 Toast.makeText(this, "✅ Publié !", Toast.LENGTH_SHORT).show()
+                            }
                             else
                                 Toast.makeText(this, "❌ Erreur de connexion", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-            }
-            .setNegativeButton("Annuler", null)
-            .show()
-    }
-
-    private fun showCommentDialog(post: Post) {
-        val input = android.widget.EditText(this).apply {
-            hint = "Écrire un commentaire…"
-            setPadding(48, 32, 48, 32)
-        }
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Commenter")
-            .setView(input)
-            .setPositiveButton("Envoyer") { _, _ ->
-                val content = input.text.toString().trim()
-                if (content.isNotEmpty()) {
-                    viewModel.addComment(post, content) { success ->
-                        runOnUiThread {
-                            if (success)
-                                Toast.makeText(this, "💬 Commentaire ajouté", Toast.LENGTH_SHORT).show()
-                            else
-                                Toast.makeText(this, "Erreur réseau", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }

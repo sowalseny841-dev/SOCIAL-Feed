@@ -71,6 +71,19 @@
 
         </LinearLayout>
 
+        <!-- Onglets du fil -->
+        <com.google.android.material.tabs.TabLayout
+            android:id="@+id/tabsFeed"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="@color/surface"
+            app:tabIndicatorColor="@color/primary"
+            app:tabSelectedTextColor="@color/primary"
+            app:tabTextColor="@color/text_secondary"
+            app:tabTextAppearance="@style/FeedTabText"
+            app:tabGravity="fill"
+            app:tabMode="fixed" />
+
         <!-- ProgressBar -->
         <ProgressBar
             android:id="@+id/progressBar"
@@ -90,6 +103,15 @@
             android:textSize="16sp"
             android:gravity="center"
             android:padding="32dp"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSuggestions"
+            android:layout_width="wrap_content"
+            android:layout_height="52dp"
+            android:layout_gravity="center_horizontal"
+            android:text="✨ Personnes à suivre"
+            android:textAllCaps="false"
             android:visibility="gone" />
 
         <!-- Feed + SwipeRefresh -->
@@ -160,15 +182,39 @@
                     android:visibility="gone" />
             </FrameLayout>
 
-            <ImageButton
-                android:id="@+id/btnNavNotifications"
+            <!-- Notifications + pastille des nouveautés -->
+            <FrameLayout
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:src="@android:drawable/ic_popup_reminder"
-                android:tint="@color/text_secondary"
-                android:background="?attr/selectableItemBackground"
-                android:contentDescription="Notifications" />
+                android:layout_weight="1">
+
+                <ImageButton
+                    android:id="@+id/btnNavNotifications"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:src="@android:drawable/ic_popup_reminder"
+                    android:tint="@color/text_secondary"
+                    android:background="?attr/selectableItemBackground"
+                    android:contentDescription="Notifications" />
+
+                <TextView
+                    android:id="@+id/tvNotifBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:layout_marginStart="14dp"
+                    android:layout_marginBottom="14dp"
+                    android:background="@drawable/bg_badge_red"
+                    android:gravity="center"
+                    android:minWidth="20dp"
+                    android:paddingStart="5dp"
+                    android:paddingEnd="5dp"
+                    android:textColor="@color/white"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
+            </FrameLayout>
 
             <ImageButton
                 android:id="@+id/btnNavProfile"

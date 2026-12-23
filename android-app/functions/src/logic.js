@@ -88,6 +88,55 @@ async function cleanupDeletedGroup(bucket, groupId) {
 /** Envoie la notification et supprime les tokens devenus invalides. */
 async function sendGroupNotification(db, messaging, groupId, messageId, message) {
   const built = await buildGroupNotification(db, groupId, messageId, message);
+  return deliver(db, messaging, built, groupId);
+}
+
+/**
+ * Notification d'activité (fidélisation) : « J'aime », commentaire ou nouvel abonné.
+ * Pas de notification à soi-même, ni si le destinataire a coupé ces notifications
+ * (users/{uid}.notifyActivity == false) ou a bloqué l'auteur.
+ * @param {{kind: 'like'|'comment'|'follow', recipientId?: string, actorId: string, actorName?: string,
+ *          postId?: string, text?: string}} ev
+ */
+async function buildActivityNotification(db, ev) {
+  let recipientId = ev.recipientId;
+  // Anciens commentaires (appli < 1.8) : l'auteur de la publication n'était pas enregistré
+  if (!recipientId && ev.postId) {
+    const post = await db.doc(`posts/${ev.postId}`).get();
+    recipientId = post.exists ? post.get('userId') : null;
+  }
+  if (!recipientId || !ev.actorId || recipientId === ev.actorId) return null;
+  const [profile, blocked, devices] = await Promise.all([
+    db.doc(`users/${recipientId}`).get(),
+    db.doc(`users/${recipientId}/blocked/${ev.actorId}`).get(),
+    db.collection(`users/${recipientId}/devices`).get(),
+  ]);
+  if (!profile.exists || profile.get('notifyActivity') === false || blocked.exists) return null;
+  const targets = [];
+  devices.forEach((d) => { if (d.get('token')) targets.push({ uid: recipientId, token: d.get('token') }); });
+  if (!targets.length) return null;
+  const text = String(ev.text || '');
+  return {
+    targets,
+    data: {
+      type: 'activity',
+      kind: ev.kind,
+      actorId: ev.actorId,
+      actorName: String(ev.actorName || 'Quelqu\'un'),
+      postId: String(ev.postId || ''),
+      text: text.length > MAX_PREVIEW ? text.slice(0, MAX_PREVIEW) + '…' : text,
+    },
+  };
+}
+
+async function sendActivityNotification(db, messaging, ev) {
+  const built = await buildActivityNotification(db, ev);
+  // Regroupement : une notification par publication (ou par nouvel abonné)
+  return deliver(db, messaging, built, `${ev.kind}-${ev.postId || ev.actorId}`);
+}
+
+/** Envoi FCM (par paquets de 500) et suppression des tokens devenus invalides. */
+async function deliver(db, messaging, built, collapseKey) {
   if (!built) return { sent: 0, pruned: 0 };
   let sent = 0, pruned = 0;
   // FCM accepte au plus 500 tokens par envoi
@@ -96,7 +145,7 @@ async function sendGroupNotification(db, messaging, groupId, messageId, message)
     const res = await messaging.sendEachForMulticast({
       tokens: chunk.map((t) => t.token),
       data: built.data,
-      android: { priority: 'high', collapseKey: groupId },
+      android: { priority: 'high', collapseKey: collapseKey.slice(0, 100) },
     });
     sent += res.successCount;
     const deletions = [];
@@ -168,6 +217,13 @@ async function deleteUserData(db, uid, bucket = null) {
   await Promise.all(msgs.docs.map((m) => deleteFile(bucket, m.get('mediaPath'))));
   report.messagesAnonymized = msgs.size;
 
+  // Abonnements : retirer ce compte des listes des autres membres
+  for (const sub of ['followers', 'following']) {
+    const rel = await db.collectionGroup(sub).where('userId', '==', uid).get();
+    await Promise.all(rel.docs.map((d) => d.ref.delete()));
+    report[sub === 'followers' ? 'followsRemoved' : 'followersRemoved'] = rel.size;
+  }
+
   // 3. Commentaires sur les posts des autres
   const comments = await db.collectionGroup('comments').where('userId', '==', uid).get();
   for (const c of comments.docs) {
@@ -210,5 +266,6 @@ async function cleanupDeletedPost(db, postId, data = null, bucket = null) {
 
 module.exports = {
   buildGroupNotification, sendGroupNotification, deleteUserData, cleanupDeletedPost,
+  buildActivityNotification, sendActivityNotification,
   cleanupMessageMedia, cleanupDeletedGroup, previewText,
 };

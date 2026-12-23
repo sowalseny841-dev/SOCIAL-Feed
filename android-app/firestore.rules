@@ -13,6 +13,14 @@ service cloud.firestore {
     function uid() { return request.auth.uid; }
     function changedKeys() { return request.resource.data.diff(resource.data).affectedKeys(); }
     function groupPath(gid) { return /databases/$(database)/documents/groups/$(gid); }
+    function userPath(id) { return /databases/$(database)/documents/users/$(id); }
+    // Administrateurs : document admins/{uid} créé à la main dans la console Firebase
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(uid())); }
+
+    match /admins/{adminId} {
+      allow get: if signedIn() && uid() == adminId;
+      allow list, write: if false;
+    }
 
     // ── Profils ────────────────────────────────────────────────────────────
     match /users/{userId} {
@@ -36,6 +44,42 @@ service cloud.firestore {
         allow read, delete: if signedIn() && uid() == userId;
         allow create: if signedIn() && uid() == userId && otherId != userId;
       }
+
+      // Abonnements : deux documents écrits ensemble (batch)
+      //   users/{moi}/following/{lui}  et  users/{lui}/followers/{moi}
+      match /following/{otherId} {
+        allow read: if signedIn();
+        allow create: if signedIn() && uid() == userId && otherId != userId
+          && request.resource.data.userId == otherId
+          && exists(userPath(otherId))
+          && !exists(/databases/$(database)/documents/users/$(otherId)/blocked/$(userId))
+          && existsAfter(/databases/$(database)/documents/users/$(otherId)/followers/$(userId));
+        allow delete: if signedIn() && uid() == userId;
+      }
+      match /followers/{followerId} {
+        allow read: if signedIn();
+        allow create: if signedIn() && uid() == followerId && followerId != userId
+          && request.resource.data.userId == followerId
+          && existsAfter(/databases/$(database)/documents/users/$(followerId)/following/$(userId));
+        // Retiré par l'abonné (se désabonner) ou par la personne suivie (bloquer)
+        allow delete: if signedIn() && (uid() == followerId || uid() == userId);
+      }
+
+      // Jours d'activité (statistiques de rétention) : un document par jour, écrit par l'utilisateur
+      match /activity/{day} {
+        allow read: if signedIn() && (uid() == userId || isAdmin());
+        allow create, update: if signedIn() && uid() == userId
+          && day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && request.resource.data.day == day
+          && request.resource.data.keys().hasOnly(['day', 'at', 'platforms']);
+        // Suppression du compte
+        allow delete: if signedIn() && uid() == userId;
+      }
+    }
+
+    // Tableau de bord administrateur : activité de tous les membres
+    match /{path=**}/activity/{day} {
+      allow read: if isAdmin();
     }
 
     // ── Signalements (lus uniquement depuis la console / l'admin) ──────────
@@ -46,7 +90,13 @@ service cloud.firestore {
         && request.resource.data.targetId is string
         && request.resource.data.reason is string && request.resource.data.reason.size() <= 500
         && request.resource.data.status == 'open';
-      allow read, update, delete: if false;
+      // Modération : les administrateurs lisent et traitent les signalements
+      allow read: if isAdmin();
+      allow update: if isAdmin()
+        && changedKeys().hasOnly(['status', 'resolvedBy', 'resolvedAt'])
+        && request.resource.data.status in ['resolved', 'dismissed']
+        && request.resource.data.resolvedBy == uid();
+      allow delete: if false;
     }
 
     // ── Publications ───────────────────────────────────────────────────────

@@ -21,6 +21,7 @@ import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.firestore.FirebaseFirestore
 import com.socialfeed.app.databinding.ActivityAccountBinding
 import com.socialfeed.app.databinding.ItemMemberBinding
+import com.socialfeed.app.social.Social
 import com.socialfeed.app.groups.GroupRepository
 import com.socialfeed.app.groups.GroupUi
 import com.socialfeed.app.safety.BlockedUser
@@ -54,6 +55,18 @@ class AccountActivity : AppCompatActivity() {
         }
 
         binding.btnNotifSettings.setOnClickListener { openNotificationSettings() }
+        // Notifications d'activité (lu par les Cloud Functions : users/{uid}.notifyActivity)
+        lifecycleScope.launch {
+            binding.swActivity.isChecked = runCatching { Social.notifyActivity() }.getOrDefault(true)
+            binding.swActivity.setOnCheckedChangeListener { sw, on ->
+                lifecycleScope.launch {
+                    runCatching { Social.setNotifyActivity(on) }.onFailure {
+                        sw.isChecked = !on
+                        GroupUi.toast(this@AccountActivity, GroupUi.errorText(it))
+                    }
+                }
+            }
+        }
         binding.btnLogout.setOnClickListener { logout() }
         binding.btnDeleteAccount.setOnClickListener { confirmDelete() }
         binding.tvVersion.text = runCatching {
@@ -204,6 +217,7 @@ class AccountActivity : AppCompatActivity() {
         runCatching { GroupRepository.myGroups().first() }.getOrDefault(emptyList()).forEach { g ->
             runCatching { GroupRepository.leave(g) }
         }
+        Social.deleteMyData()
         val userRef = db.collection("users").document(uid)
         for (sub in listOf("devices", "blocked")) {
             runCatching { userRef.collection(sub).get().await().documents.forEach { it.reference.delete().await() } }

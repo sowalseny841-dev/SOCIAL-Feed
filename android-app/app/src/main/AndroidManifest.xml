@@ -57,6 +57,17 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".ui.feed.ProfileActivity"
+            android:exported="false"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".ui.feed.NotificationsActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait" />
+
+        <activity
             android:name=".ui.account.AccountActivity"
             android:exported="false"
             android:screenOrientation="portrait"

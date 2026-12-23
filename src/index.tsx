@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { serveStatic } from 'hono/cloudflare-workers'
 import { registerGroups, leaveAllGroups } from './groups'
+import { registerSocial, activityWrite, dayOf, followingIds, followCounts, followingFeed, suggestions, followButton, isAdmin, SOCIAL_CSS } from './social'
 import { Auth, Firestore, FieldValue, FirebaseError, Storage, MEDIA_TYPES, MAX_IMAGE_BYTES, baseType, verifyIdToken, authMessage, type FirebaseEnv, type Doc } from './firebase'
 
 // Le site partage la base Firebase de l'application Android : mêmes comptes, mêmes publications,
@@ -122,7 +123,16 @@ app.use('*', async (c, next) => {
     const profile = await db.get(`users/${claims.uid}`).catch(() => null)
     c.set('db', db)
     c.set('idToken', token)
-    if (profile) c.set('user', toUser(claims.uid, profile.data))
+    if (profile) {
+      c.set('user', toUser(claims.uid, profile.data))
+      // Rétention : « actif aujourd'hui », enregistré une fois par jour (cookie sf_d)
+      const today = dayOf(Date.now())
+      if (getCookie(c, 'sf_d') !== today) {
+        const p = db.commit([activityWrite(db, claims.uid, 'web')]).catch(() => {})
+        try { c.executionCtx.waitUntil(p) } catch { await p }
+        setCookie(c, 'sf_d', today, { httpOnly: true, sameSite: 'Lax', maxAge: 172800, path: '/' })
+      }
+    }
   }
   return next()
 })
@@ -148,7 +158,7 @@ function layout(title: string, body: string, user?: {username:string;displayName
     <div style="display:flex;gap:8px;align-items:center;">
       <a href="/groups" title="Groupes" style="position:relative;color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">👥<span id="nav-groups-badge" hidden style="position:absolute;top:-4px;right:-6px;background:#E41E3F;color:#fff;border-radius:10px;font-size:11px;font-weight:700;min-width:18px;height:18px;padding:0 5px;display:flex;align-items:center;justify-content:center;border:2px solid #1877F2"></span></a>
       <a href="/analytics" title="Statistiques" style="color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">📊</a>
-      <a href="/notifications" style="color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">🔔</a>
+      <a href="/notifications" title="Notifications" style="position:relative;color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">🔔<span id="nav-notif-badge" hidden style="position:absolute;top:-4px;right:-6px;background:#E41E3F;color:#fff;border-radius:10px;font-size:11px;font-weight:700;min-width:18px;height:18px;padding:0 5px;display:flex;align-items:center;justify-content:center;border:2px solid #1877F2"></span></a>
       <a href="/profile/${esc(user.username)}" style="text-decoration:none;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.15);padding:4px 10px 4px 4px;border-radius:20px;">
         ${avatar(user.avatarUrl||null, user.displayName, 28)}
         <span style="color:#fff;font-weight:600;font-size:14px;">${esc(user.displayName)}</span>
@@ -260,18 +270,28 @@ app.get('/', async (c) => {
   }
 
   const db = c.get('db')
-  const [docs, blocked] = await Promise.all([
-    db.query({ collection: 'posts', orderBy: [['createdAt', 'desc']], limit: 30 }),
-    blockedIds(db, user.uid),
+  const tab = c.req.query('tab') === 'abonnements' ? 'abonnements' : 'tous'
+  const [following, blocked] = await Promise.all([followingIds(db, user.uid), blockedIds(db, user.uid)])
+  const followSet = new Set(following)
+  const [docs, sugg] = await Promise.all([
+    tab === 'abonnements'
+      ? followingFeed(db, following)
+      : db.query({ collection: 'posts', orderBy: [['createdAt', 'desc']], limit: 30 }),
+    suggestions(db, user.uid, new Set([...following, ...blocked]), 5).catch(() => []),
   ])
   const posts = docs.map(toPost).filter(p => !blocked.has(p.userId))
   const liked = await db.getAll(posts.map(p => `userLikes/${user.uid}/likedPosts/${p.id}`))
 
   const postsHtml = posts.length === 0
-    ? `<div class="card" style="text-align:center;padding:40px;color:#65676B">
+    ? (tab === 'abonnements'
+      ? `<div class="card" style="text-align:center;padding:40px;color:#65676B">
+        <div style="font-size:40px;margin-bottom:12px">👋</div>
+        <p>${following.length ? 'Les personnes que vous suivez n\'ont rien publié pour l\'instant.' : 'Vous ne suivez encore personne.'}<br>Abonnez-vous à des membres pour voir leurs publications ici.</p>
+       </div>`
+      : `<div class="card" style="text-align:center;padding:40px;color:#65676B">
         <div style="font-size:40px;margin-bottom:12px">🌟</div>
         <p>Aucune publication pour l'instant.<br>Soyez le premier à publier !</p>
-       </div>`
+       </div>`)
     : posts.map((p, i) => {
       const likedByMe = !!liked[i]
       return `
@@ -282,7 +302,7 @@ app.get('/', async (c) => {
           <a href="/profile/${esc(p.username)}" style="font-weight:700;color:#050505">${esc(p.displayName)}</a>
           <div style="font-size:12px;color:#65676B">@${esc(p.username)} · ${ago(p.createdAt)}</div>
         </div>
-        ${p.userId === user.uid ? `<form method="POST" action="/api/posts/${p.id}/delete" style="display:inline" onsubmit="return confirm('Supprimer ?')"><button class="btn-delete" type="submit" aria-label="Supprimer">🗑️</button></form>` : ''}
+        ${p.userId === user.uid ? `<form method="POST" action="/api/posts/${p.id}/delete" style="display:inline" onsubmit="return confirm('Supprimer ?')"><button class="btn-delete" type="submit" aria-label="Supprimer">🗑️</button></form>` : (followSet.has(p.userId) ? '' : followButton(p.userId, false, true))}
       </div>
       <p style="font-size:15px;line-height:1.5;white-space:pre-wrap;margin-bottom:10px">${esc(p.content)}</p>
       ${p.imageUrl && isHttpUrl(p.imageUrl) ? `<img src="${esc(p.imageUrl)}" style="width:100%;border-radius:8px;margin-bottom:10px;max-height:400px;object-fit:cover;" loading="lazy" alt="">` : ''}
@@ -325,7 +345,7 @@ app.get('/', async (c) => {
               <img alt="Photo choisie" style="width:100%;max-height:300px;object-fit:cover;border-radius:12px">
               <button type="button" id="post-photo-remove" aria-label="Retirer la photo" style="position:absolute;top:8px;right:8px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;font-size:16px">✕</button>
             </div>
-            ${c.req.query('err') === 'photo' ? '<div class="alert alert-error" style="margin-top:8px">Cette photo n\'a pas pu être envoyée (format JPEG, PNG ou WebP, 10 Mo maximum).</div>' : ''}
+            ${c.req.query('err') === 'photo' ? '<div class="error" style="margin-top:8px">Cette photo n\'a pas pu être envoyée (format JPEG, PNG ou WebP, 10 Mo maximum).</div>' : ''}
             <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
               <label style="cursor:pointer;color:#45bd62;font-weight:600;padding:8px 12px;border-radius:20px;background:#f0f2f5">📷 Photo
                 <input type="file" name="image" accept="image/jpeg,image/png,image/webp" id="post-photo" hidden>
@@ -336,8 +356,21 @@ app.get('/', async (c) => {
         </div>
       </div>
     </div>
+    <nav class="tabs" aria-label="Fil">
+      <a href="/" class="${tab === 'tous' ? 'on' : ''}" ${tab === 'tous' ? 'aria-current="page"' : ''}>🌍 Pour vous</a>
+      <a href="/?tab=abonnements" class="${tab === 'abonnements' ? 'on' : ''}" ${tab === 'abonnements' ? 'aria-current="page"' : ''}>👥 Abonnements${following.length ? ` (${following.length})` : ''}</a>
+    </nav>
+    ${sugg.length ? `<div class="card sugg">
+      <h3>✨ Personnes à suivre</h3>
+      ${sugg.map(s => `<div class="sugg-row">
+        <a href="/profile/${esc(s.username)}">${avatar(s.avatarUrl, s.displayName, 40)}</a>
+        <div style="flex:1;min-width:0"><a href="/profile/${esc(s.username)}" style="font-weight:700;color:#050505">${esc(s.displayName)}</a><small>${esc(s.reason)}</small></div>
+        ${followButton(s.uid, false, true)}
+      </div>`).join('')}
+    </div>` : ''}
     ${postsHtml}
   </div>
+  ${SOCIAL_CSS}
   <script src="/static/media.js"></script>
   <script>
   SFMedia.postForm(document.getElementById('post-form'))
@@ -647,6 +680,11 @@ app.get('/profile/:username', async (c) => {
   })).map(toPost)
 
   const isOwn = viewer.uid === profileUser.uid
+  const [counts, followsThem, totalPosts] = await Promise.all([
+    followCounts(db, profileUser.uid),
+    isOwn ? Promise.resolve(null) : db.get(`users/${viewer.uid}/following/${profileUser.uid}`).catch(() => null),
+    db.count({ collection: 'posts', where: [['userId', '==', profileUser.uid]] }).catch(() => userPosts.length),
+  ])
   const postsHtml = userPosts.map(p => `
     <a href="/post/${p.id}" style="display:block;text-decoration:none;color:inherit">
       <div class="card" style="margin-bottom:8px">
@@ -673,9 +711,16 @@ app.get('/profile/:username', async (c) => {
         <p style="color:#65676B;margin-bottom:4px">@${esc(profileUser.username)}</p>
         ${profileUser.bio ? `<p style="margin-top:8px;font-size:14px">${esc(profileUser.bio)}</p>` : ''}
         ${createdAt ? `<p style="margin-top:8px;font-size:13px;color:#65676B">Membre depuis ${createdAt.toLocaleDateString('fr-FR')}</p>` : ''}
+        <div class="counts">
+          <span><b>${totalPosts}</b> publication${totalPosts > 1 ? 's' : ''}</span>
+          <a href="/profile/${esc(profileUser.username)}/abonnes"><b>${counts.followers}</b> abonné${counts.followers > 1 ? 's' : ''}</a>
+          <a href="/profile/${esc(profileUser.username)}/abonnements"><b>${counts.following}</b> abonnement${counts.following > 1 ? 's' : ''}</a>
+        </div>
+        ${isOwn ? '' : `<div style="margin-top:14px">${followButton(profileUser.uid, !!followsThem)}</div>`}
       </div>
     </div>
-    <h3 style="margin:16px 0 8px;font-size:16px">Publications (${userPosts.length})</h3>
+    ${SOCIAL_CSS}
+    <h3 style="margin:16px 0 8px;font-size:16px">Publications (${totalPosts})</h3>
     ${postsHtml || '<div class="card" style="text-align:center;padding:32px;color:#65676B">Aucune publication</div>'}
   </div>`
 
@@ -690,6 +735,9 @@ app.get('/settings', async (c) => {
   const err = c.req.query('error') || ''
   const ok = c.req.query('ok') || ''
 
+  const db = c.get('db')
+  const [profile, admin] = await Promise.all([db.get(`users/${user.uid}`).catch(() => null), isAdmin(db, user.uid)])
+  const notifyActivity = profile?.data.notifyActivity !== false
   const html = `
   <div class="container" style="max-width:520px">
     <div class="card">
@@ -709,8 +757,13 @@ app.get('/settings', async (c) => {
           <label style="display:block;font-weight:600;margin-bottom:6px">URL avatar (image)</label>
           <input name="avatar_url" type="url" value="${esc(user.avatarUrl)}" placeholder="https://...">
         </div>
+        <label style="display:flex;gap:10px;align-items:flex-start;margin-bottom:20px;cursor:pointer">
+          <input type="checkbox" name="notify_activity" value="1" ${notifyActivity ? 'checked' : ''} style="width:20px;height:20px;flex-shrink:0;margin-top:2px">
+          <span><b>Notifications d'activité sur le téléphone</b><br><span style="font-size:13px;color:#65676B">« J'aime », commentaires et nouveaux abonnés (application Android)</span></span>
+        </label>
         <button type="submit" class="btn-primary">Enregistrer</button>
       </form>
+      ${admin ? '<p style="margin-top:14px;text-align:center"><a href="/admin">🛡️ Administration</a></p>' : ''}
       <hr class="divider" style="margin:20px 0">
       <a href="/profile/${esc(user.username)}" style="display:block;text-align:center;color:#65676B">← Voir mon profil</a>
     </div>
@@ -743,7 +796,7 @@ app.post('/api/settings', async (c) => {
   if (displayName.length > 60 || bio.length > 300) return c.redirect('/settings?error=Nom (60) ou bio (300) trop long')
   if (avatarUrl && (!isHttpUrl(avatarUrl) || avatarUrl.length > 500)) return c.redirect('/settings?error=URL d\'avatar invalide (http/https)')
 
-  await db.commit([db.update(`users/${user.uid}`, { displayName, bio, avatarUrl })])
+  await db.commit([db.update(`users/${user.uid}`, { displayName, bio, avatarUrl, notifyActivity: body.notify_activity === '1' })])
   return c.redirect('/settings?ok=1')
 })
 
@@ -764,12 +817,18 @@ app.post('/api/account/delete', async (c) => {
   // 2. Nettoyage (même logique que l'application Android)
   const db = new Firestore(c.env, t.idToken)
   await leaveAllGroups(db, user).catch(() => {})
-  const owned = await db.query({ collection: 'posts', where: [['userId', '==', user.uid]], limit: 300 }).catch((): Doc[] => [])
-  for (const sub of ['devices', 'blocked']) {
-    const docs = await db.query({ collection: sub, parent: `users/${user.uid}` }).catch((): Doc[] => [])
-    owned.push(...docs)
+  // Chaque catégorie est supprimée séparément : un refus n'empêche pas le reste
+  const remove = async (paths: string[]) => {
+    for (let i = 0; i < paths.length; i += 400) await db.commit(paths.slice(i, i + 400).map(p => db.delete(p))).catch(() => {})
   }
-  for (let i = 0; i < owned.length; i += 400) await db.commit(owned.slice(i, i + 400).map(d => db.delete(d.path))).catch(() => {})
+  const posts = await db.query({ collection: 'posts', where: [['userId', '==', user.uid]], limit: 300 }).catch((): Doc[] => [])
+  await remove(posts.map(d => d.path))
+  for (const sub of ['devices', 'blocked', 'following', 'followers', 'activity']) {
+    const docs = await db.query({ collection: sub, parent: `users/${user.uid}`, limit: 2000 }).catch((): Doc[] => [])
+    // Se retirer aussi des listes d'abonnés des personnes suivies
+    if (sub === 'following') await remove(docs.map(d => `users/${d.id}/followers/${user.uid}`))
+    await remove(docs.map(d => d.path))
+  }
   await db.commit([db.delete(`users/${user.uid}`)]).catch(() => {})
   // 3. Suppression du compte ; la fonction serveur cleanupDeletedUser termine le ménage
   await auth.deleteAccount(t.idToken)
@@ -805,14 +864,20 @@ app.get('/notifications', async (c) => {
   const db = c.get('db')
 
   // « J'aime » et commentaires reçus sur mes publications (requêtes sur toutes les publications)
-  const [likes, comments] = await Promise.all([
+  const [likes, comments, followers, mine] = await Promise.all([
     db.query({ collection: 'likes', group: true, where: [['postOwnerId', '==', user.uid]], orderBy: [['createdAt', 'desc']], limit: 30 }),
     db.query({ collection: 'comments', group: true, where: [['postOwnerId', '==', user.uid]], orderBy: [['createdAt', 'desc']], limit: 30 }),
+    db.query({ collection: 'followers', parent: `users/${user.uid}`, orderBy: [['createdAt', 'desc']], limit: 30 }),
+    followingIds(db, user.uid),
   ])
+  // Les notifications sont « vues » : la pastille 🔔 repart de zéro
+  await db.commit([db.update(`users/${user.uid}`, { notificationsSeenAt: FieldValue.serverTimestamp() })]).catch(() => {})
+  const iFollow = new Set(mine)
   const postIdOf = (d: Doc) => d.path.split('/')[1]
   const notifs = [
     ...likes.map(d => ({ type: 'like', d })),
     ...comments.map(d => ({ type: 'comment', d })),
+    ...followers.map(d => ({ type: 'follow', d })),
   ].filter(n => n.d.data.userId !== user.uid)
     .sort((a, b) => (b.d.data.createdAt?.getTime?.() || 0) - (a.d.data.createdAt?.getTime?.() || 0)).slice(0, 30)
 
@@ -828,17 +893,19 @@ app.get('/notifications', async (c) => {
           <span style="font-weight:700">${esc(name)}</span>
           ${type === 'like'
             ? ` a aimé votre <a href="/post/${postIdOf(d)}">publication</a>`
+            : type === 'follow' ? ' s\'est abonné(e) à vous'
             : ` a commenté : <em>"${esc(n.content)}"</em> sur votre <a href="/post/${postIdOf(d)}">publication</a>`}
           <div style="font-size:12px;color:#65676B;margin-top:2px">${ago(n.createdAt)}</div>
         </div>
-        <span style="font-size:20px">${type==='like'?'❤️':'💬'}</span>
+        ${type === 'follow' && !iFollow.has(n.userId) ? followButton(n.userId, false, true) : `<span style="font-size:20px">${type==='like'?'❤️':type==='follow'?'👤':'💬'}</span>`}
       </div>`}).join('')
 
   const html = `
   <div class="container" style="max-width:600px">
     <h2 style="margin-bottom:16px">🔔 Notifications</h2>
     ${notifsHtml}
-  </div>`
+  </div>
+  ${SOCIAL_CSS}`
 
   return c.html(layout('Notifications', html, user))
 })
@@ -850,10 +917,12 @@ app.get('/analytics', async (c) => {
   if (!user) return needLogin(c)
   const db = c.get('db')
 
-  const [myPosts, likeDocs, commentDocs] = await Promise.all([
+  const [myPosts, likeDocs, commentDocs, followerDocs, admin] = await Promise.all([
     db.query({ collection: 'posts', where: [['userId', '==', user.uid]], limit: 500 }),
     db.query({ collection: 'likes', group: true, where: [['postOwnerId', '==', user.uid]], limit: 3000 }),
     db.query({ collection: 'comments', group: true, where: [['postOwnerId', '==', user.uid]], limit: 3000 }),
+    db.query({ collection: 'followers', parent: `users/${user.uid}`, limit: 5000 }),
+    isAdmin(db, user.uid),
   ])
   // Interactions des autres membres uniquement
   type Ev = { postId: string; uid: string; username: string; name: string; at: number; kind: 'like' | 'comment' }
@@ -875,6 +944,9 @@ app.get('/analytics', async (c) => {
   const cur = events.filter(e => e.at >= now - 7 * DAY).length
   const prev = events.filter(e => e.at >= now - 14 * DAY && e.at < now - 7 * DAY).length
   const perPost = t.posts ? ((t.likes + t.comments) / t.posts) : 0
+  const followedAt = followerDocs.map(d => (d.data.createdAt instanceof Date ? d.data.createdAt.getTime() : 0))
+  const newFollowers = followedAt.filter(x => x >= now - 7 * DAY).length
+  const prevFollowers = followedAt.filter(x => x >= now - 14 * DAY && x < now - 7 * DAY).length
   const delta = prev ? Math.round((cur - prev) / prev * 100) : null
 
   // Série journalière complète (jours sans activité = 0), en UTC
@@ -971,7 +1043,9 @@ app.get('/analytics', async (c) => {
       ${tile('Commentaires reçus', String(t.comments))}
       ${tile('Engagement / post', perPost.toFixed(1), 'likes + commentaires')}
       ${tile('Audience touchée', String(t.reach), 'membres uniques ayant interagi')}
+      ${tile('Abonnés', String(followerDocs.length), `+${newFollowers} en 7 j (${prevFollowers} les 7 j précédents)`)}
     </div>
+    ${admin ? '<p style="margin-bottom:12px"><a href="/admin">🛡️ Tableau de bord administrateur →</a></p>' : ''}
 
     <div class="card">
       <h3 style="font-size:16px;margin-bottom:4px">Interactions reçues par jour</h3>
@@ -1012,6 +1086,7 @@ app.get('/analytics', async (c) => {
 })
 
 registerGroups(app, { layout, esc, avatar, ago })
+registerSocial(app, { layout, esc, avatar, ago })
 
 // ─── Manifest PWA ───────────────────────────────────────────────────────────
 

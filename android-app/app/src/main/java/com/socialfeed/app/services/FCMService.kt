@@ -24,6 +24,10 @@ class FCMService : FirebaseMessagingService() {
             GroupNotifications.show(this, message.data)
             return
         }
+        if (message.data["type"] == "activity") {
+            com.socialfeed.app.social.ActivityNotifications.show(this, message.data)
+            return
+        }
         val title = message.notification?.title ?: "SocialFeed"
         val body = message.notification?.body ?: return
 

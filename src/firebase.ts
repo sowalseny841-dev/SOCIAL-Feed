@@ -134,6 +134,24 @@ export class Firestore {
     return paths.map(p => byName.get(this.name(p)) ?? null)
   }
 
+  private structured(q: Query) {
+    const sq: any = { from: [{ collectionId: q.collection, ...(q.group ? { allDescendants: true } : {}) }] }
+    const filters = (q.where || []).map(([f, op, v]) => ({ fieldFilter: { field: { fieldPath: fieldPath(f) }, op: OPS[op], value: enc(v) } }))
+    if (filters.length === 1) sq.where = filters[0]
+    else if (filters.length > 1) sq.where = { compositeFilter: { op: 'AND', filters } }
+    return sq
+  }
+
+  /** Nombre de documents (agrégation côté serveur : 1 lecture facturée par tranche de 1000). */
+  async count(q: Query): Promise<number> {
+    const parent = q.parent ? this.name(q.parent) : this.root
+    const res: any[] = await this.call('POST', `${parent}:runAggregationQuery`, {
+      structuredAggregationQuery: { structuredQuery: this.structured(q), aggregations: [{ alias: 'n', count: {} }] },
+    })
+    const v = res.find(r => r.result)?.result?.aggregateFields?.n
+    return Number(v?.integerValue || 0)
+  }
+
   async query(q: Query): Promise<Doc[]> {
     const sq: any = { from: [{ collectionId: q.collection, ...(q.group ? { allDescendants: true } : {}) }] }
     const filters = (q.where || []).map(([f, op, v]) => ({ fieldFilter: { field: { fieldPath: fieldPath(f) }, op: OPS[op], value: enc(v) } }))
@@ -175,6 +193,12 @@ export class Firestore {
     }
     const w: Write = { update: { name: this.name(path), fields }, currentDocument: { exists: true }, ...this.transforms(plain) }
     w.updateMask = { fieldPaths: mask }
+    return w
+  }
+  /** Crée ou complète le document (sans condition d'existence). */
+  upsert(path: string, data: Record<string, any>): Write {
+    const w = this.update(path, data)
+    delete (w as any).currentDocument
     return w
   }
   delete(path: string): Write { return { delete: this.name(path) } }
