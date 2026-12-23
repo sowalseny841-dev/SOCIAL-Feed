@@ -23,6 +23,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.socialfeed.app.databinding.ActivityMainBinding
 import com.socialfeed.app.databinding.ItemPostBinding
+import com.socialfeed.app.groups.GroupRepository
+import com.socialfeed.app.groups.GroupsActivity
 import com.socialfeed.app.ui.auth.AuthActivity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -365,6 +367,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupBottomNav() {
         binding.btnNavFeed.setOnClickListener { /* déjà ici */ }
+        binding.btnNavGroups.setOnClickListener {
+            startActivity(Intent(this, GroupsActivity::class.java))
+        }
         binding.btnNavNotifications.setOnClickListener {
             Toast.makeText(this, "Notifications à venir", Toast.LENGTH_SHORT).show()
         }
@@ -381,6 +386,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun observeData() {
+        // Badge : total des messages non lus dans les groupes (temps réel)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                if (GroupRepository.uid.isEmpty()) return@repeatOnLifecycle
+                GroupRepository.myGroups().collect { groups ->
+                    val total = groups.sumOf { it.unreadFor(GroupRepository.uid) }
+                    binding.tvGroupsBadge.visibility = if (total > 0) View.VISIBLE else View.GONE
+                    binding.tvGroupsBadge.text = if (total > 99) "99+" else total.toString()
+                    binding.btnNavGroups.contentDescription =
+                        if (total > 0) "Groupes, $total messages non lus" else "Groupes"
+                }
+            }
+        }
+
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.posts.collect { posts ->

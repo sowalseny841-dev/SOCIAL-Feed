@@ -1,0 +1,135 @@
+package com.socialfeed.app.groups
+
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentSnapshot
+
+/** Emojis proposés comme icône de groupe (même liste que la version web). */
+val GROUP_EMOJIS = listOf("💬", "👨‍👩‍👧", "⚽", "🎓", "💼", "🎉", "🙏", "🏘️", "🎮", "🎵", "🍲", "✈️")
+
+const val MAX_MESSAGE_LENGTH = 2000
+const val MAX_GROUP_NAME = 50
+
+data class LastMessage(
+    val text: String = "",
+    val senderId: String = "",
+    val senderName: String = "",
+    val system: Boolean = false,
+    val at: Timestamp? = null
+)
+
+data class PinnedRef(val id: String, val name: String, val text: String)
+
+data class Group(
+    val id: String,
+    val name: String,
+    val emoji: String,
+    val description: String,
+    val inviteCode: String,
+    val ownerId: String,
+    val adminIds: List<String>,
+    val memberIds: List<String>,
+    val memberNames: Map<String, String>,
+    val onlyAdminsPost: Boolean,
+    val pinned: PinnedRef?,
+    val lastMessage: LastMessage?,
+    val updatedAt: Timestamp?,
+    val unread: Map<String, Long>
+) {
+    fun isAdmin(uid: String) = uid in adminIds
+    fun canPost(uid: String) = !onlyAdminsPost || isAdmin(uid)
+    fun unreadFor(uid: String) = (unread[uid] ?: 0L).toInt()
+    fun nameOf(uid: String) = memberNames[uid] ?: "Membre"
+
+    companion object {
+        @Suppress("UNCHECKED_CAST")
+        fun from(doc: DocumentSnapshot): Group? = try {
+            val lm = doc.get("lastMessage") as? Map<String, Any?>
+            val pin = doc.get("pinned") as? Map<String, Any?>
+            Group(
+                id = doc.id,
+                name = doc.getString("name") ?: "Groupe",
+                emoji = doc.getString("emoji") ?: "💬",
+                description = doc.getString("description") ?: "",
+                inviteCode = doc.getString("inviteCode") ?: "",
+                ownerId = doc.getString("ownerId") ?: "",
+                adminIds = (doc.get("adminIds") as? List<String>) ?: emptyList(),
+                memberIds = (doc.get("memberIds") as? List<String>) ?: emptyList(),
+                memberNames = (doc.get("memberNames") as? Map<String, String>) ?: emptyMap(),
+                onlyAdminsPost = doc.getBoolean("onlyAdminsPost") ?: false,
+                pinned = pin?.let { PinnedRef(it["id"] as? String ?: "", it["name"] as? String ?: "", it["text"] as? String ?: "") },
+                lastMessage = lm?.let {
+                    LastMessage(
+                        text = it["text"] as? String ?: "",
+                        senderId = it["senderId"] as? String ?: "",
+                        senderName = it["senderName"] as? String ?: "",
+                        system = it["system"] as? Boolean ?: false,
+                        at = it["at"] as? Timestamp
+                    )
+                },
+                updatedAt = doc.getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+                unread = ((doc.get("unread") as? Map<String, Any?>) ?: emptyMap())
+                    .mapValues { (it.value as? Number)?.toLong() ?: 0L }
+            )
+        } catch (e: Exception) {
+            null
+        }
+    }
+}
+
+data class ReplyRef(val id: String, val name: String, val text: String)
+
+data class GroupMessage(
+    val id: String,
+    val senderId: String,
+    val senderName: String,
+    val text: String,
+    val system: Boolean,
+    val deleted: Boolean,
+    val replyTo: ReplyRef?,
+    val createdAt: Timestamp?,
+    /** true tant que le message n'a pas été confirmé par le serveur */
+    val pending: Boolean
+) {
+    companion object {
+        @Suppress("UNCHECKED_CAST")
+        fun from(doc: DocumentSnapshot): GroupMessage? = try {
+            val r = doc.get("replyTo") as? Map<String, Any?>
+            GroupMessage(
+                id = doc.id,
+                senderId = doc.getString("senderId") ?: "",
+                senderName = doc.getString("senderName") ?: "",
+                text = doc.getString("text") ?: "",
+                system = doc.getBoolean("system") ?: false,
+                deleted = doc.getBoolean("deleted") ?: false,
+                replyTo = r?.let { ReplyRef(it["id"] as? String ?: "", it["name"] as? String ?: "", it["text"] as? String ?: "") },
+                createdAt = doc.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+                pending = doc.metadata.hasPendingWrites()
+            )
+        } catch (e: Exception) {
+            null
+        }
+    }
+}
+
+data class UserLite(val uid: String, val username: String, val displayName: String)
+
+/** Codes d'invitation lisibles : 8 caractères sans lettres ambiguës (pas de O/0, I/1/L). */
+object InviteCodes {
+    private const val ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+    private val PATTERN = Regex("""\b([A-HJ-KM-NP-Z2-9]{4})-?([A-HJ-KM-NP-Z2-9]{4})\b""")
+
+    fun generate(): String {
+        val rnd = java.security.SecureRandom()
+        return (1..8).map { ALPHABET[rnd.nextInt(ALPHABET.length)] }.joinToString("")
+    }
+
+    /** "ABCD2345" -> "ABCD-2345" */
+    fun pretty(code: String) = if (code.length == 8) code.substring(0, 4) + "-" + code.substring(4) else code
+
+    /** Extrait un code d'un texte quelconque (message d'invitation collé, code tapé à la main…). */
+    fun extract(text: String?): String? {
+        if (text.isNullOrBlank()) return null
+        val m = PATTERN.find(text.uppercase()) ?: return null
+        return m.groupValues[1] + m.groupValues[2]
+    }
+}

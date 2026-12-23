@@ -1,0 +1,333 @@
+package com.socialfeed.app.groups
+
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.WriteBatch
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.tasks.await
+
+/**
+ * Accès Firestore pour les groupes.
+ *
+ * Structure :
+ *   groups/{groupId}                 nom, emoji, membres, admins, dernier message, compteurs de non-lus
+ *   groups/{groupId}/messages/{id}   messages (texte ou système)
+ *   invites/{code}                   code d'invitation -> groupId (lisible seulement si on connaît le code)
+ *
+ * Les règles de sécurité correspondantes sont dans android-app/firestore.rules.
+ */
+object GroupRepository {
+
+    private val auth get() = FirebaseAuth.getInstance()
+    private val db get() = FirebaseFirestore.getInstance()
+    private fun groupRef(id: String) = db.collection("groups").document(id)
+    private fun messagesCol(id: String) = groupRef(id).collection("messages")
+
+    val uid: String get() = auth.currentUser?.uid ?: ""
+
+    class GroupException(message: String) : Exception(message)
+
+    // ── Profil courant (nom affiché dans les messages) ───────────────────────
+    private var cachedMe: UserLite? = null
+
+    suspend fun me(): UserLite {
+        cachedMe?.takeIf { it.uid == uid }?.let { return it }
+        val u = auth.currentUser ?: throw GroupException("Non connecté")
+        val doc = db.collection("users").document(u.uid).get().await()
+        val me = UserLite(
+            uid = u.uid,
+            username = doc.getString("username") ?: "",
+            displayName = doc.getString("displayName")?.takeIf { it.isNotBlank() } ?: u.displayName ?: "Moi"
+        )
+        cachedMe = me
+        return me
+    }
+
+    // ── Flux temps réel ──────────────────────────────────────────────────────
+    fun myGroups(): Flow<List<Group>> = callbackFlow {
+        val reg = db.collection("groups").whereArrayContains("memberIds", uid)
+            .addSnapshotListener { snap, err ->
+                if (err != null || snap == null) return@addSnapshotListener
+                // Tri côté client : évite d'exiger un index composite Firestore
+                val list = snap.documents.mapNotNull { Group.from(it) }
+                    .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                trySend(list)
+            }
+        awaitClose { reg.remove() }
+    }
+
+    /** Émet null si le groupe n'existe plus ou si on n'en est plus membre. */
+    fun group(id: String): Flow<Group?> = callbackFlow {
+        val reg = groupRef(id).addSnapshotListener { snap, err ->
+            if (err != null) { trySend(null); return@addSnapshotListener }
+            val g = snap?.takeIf { it.exists() }?.let { Group.from(it) }
+            trySend(g?.takeIf { uid in it.memberIds })
+        }
+        awaitClose { reg.remove() }
+    }
+
+    fun messages(id: String, limit: Long = 300): Flow<List<GroupMessage>> = callbackFlow {
+        val reg = messagesCol(id).orderBy("createdAt", Query.Direction.ASCENDING).limitToLast(limit)
+            .addSnapshotListener { snap, err ->
+                if (err != null || snap == null) return@addSnapshotListener
+                trySend(snap.documents.mapNotNull { GroupMessage.from(it) })
+            }
+        awaitClose { reg.remove() }
+    }
+
+    // ── Création / adhésion ──────────────────────────────────────────────────
+    suspend fun createGroup(name: String, emoji: String, description: String): String {
+        val me = me()
+        val ref = db.collection("groups").document()
+        val code = InviteCodes.generate()
+        val sys = "${me.displayName} a créé le groupe « $name »"
+        val batch = db.batch()
+        batch.set(ref, mapOf(
+            "name" to name.take(MAX_GROUP_NAME),
+            "emoji" to (emoji.takeIf { it in GROUP_EMOJIS } ?: "💬"),
+            "description" to description.take(200),
+            "inviteCode" to code,
+            "ownerId" to me.uid,
+            "adminIds" to listOf(me.uid),
+            "memberIds" to listOf(me.uid),
+            "memberNames" to mapOf(me.uid to me.displayName),
+            "onlyAdminsPost" to false,
+            "unread" to mapOf(me.uid to 0),
+            "lastMessage" to lastMessage(sys, me, system = true),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        ))
+        batch.set(db.collection("invites").document(code), mapOf(
+            "groupId" to ref.id, "name" to name, "emoji" to emoji, "createdBy" to me.uid
+        ))
+        addSystemMessage(batch, ref.id, me, sys)
+        batch.commit().await()
+        return ref.id
+    }
+
+    data class InvitePreview(val code: String, val groupId: String, val name: String, val emoji: String)
+
+    suspend fun previewInvite(rawCode: String): InvitePreview {
+        val code = InviteCodes.extract(rawCode) ?: throw GroupException("Code invalide. Il ressemble à ABCD-2345.")
+        val doc = db.collection("invites").document(code).get().await()
+        if (!doc.exists()) throw GroupException("Ce code n'existe pas ou a été remplacé. Demandez un nouveau code.")
+        return InvitePreview(code, doc.getString("groupId") ?: "", doc.getString("name") ?: "Groupe", doc.getString("emoji") ?: "💬")
+    }
+
+    /** Rejoint le groupe ; renvoie son id. Sans effet si on est déjà membre. */
+    suspend fun join(invite: InvitePreview): String {
+        val me = me()
+        val ref = groupRef(invite.groupId)
+        // Déjà membre ? (la lecture n'est autorisée qu'aux membres)
+        try {
+            val g = ref.get().await()
+            val members = g.get("memberIds") as? List<*>
+            if (g.exists() && members?.any { it == me.uid } == true) return invite.groupId
+        } catch (e: FirebaseFirestoreException) { /* pas encore membre : normal */ }
+
+        val sys = "${me.displayName} a rejoint le groupe avec le code d'invitation"
+        val batch = db.batch()
+        batch.update(ref, mapOf(
+            "memberIds" to FieldValue.arrayUnion(me.uid),
+            "memberNames.${me.uid}" to me.displayName,
+            "unread.${me.uid}" to 0,
+            "joinCode" to invite.code,
+            "lastMessage" to lastMessage(sys, me, system = true),
+            "updatedAt" to FieldValue.serverTimestamp()
+        ))
+        addSystemMessage(batch, invite.groupId, me, sys)
+        try {
+            batch.commit().await()
+        } catch (e: FirebaseFirestoreException) {
+            throw GroupException("Impossible de rejoindre ce groupe. Le code a peut-être été remplacé.")
+        }
+        return invite.groupId
+    }
+
+    // ── Messages ─────────────────────────────────────────────────────────────
+    suspend fun send(group: Group, text: String, replyTo: GroupMessage?) {
+        val me = me()
+        val clean = text.trim().take(MAX_MESSAGE_LENGTH)
+        if (clean.isEmpty()) return
+        if (!group.canPost(me.uid)) throw GroupException("Seuls les administrateurs peuvent écrire dans ce groupe")
+        val batch = db.batch()
+        val msg = messagesCol(group.id).document()
+        batch.set(msg, mapOf(
+            "senderId" to me.uid,
+            "senderName" to me.displayName,
+            "text" to clean,
+            "system" to false,
+            "deleted" to false,
+            "replyTo" to replyTo?.let { mapOf("id" to it.id, "name" to it.senderName, "text" to it.text.take(200)) },
+            "createdAt" to FieldValue.serverTimestamp()
+        ))
+        val update = mutableMapOf<String, Any>(
+            "lastMessage" to lastMessage(clean, me, system = false),
+            "updatedAt" to FieldValue.serverTimestamp(),
+            "unread.${me.uid}" to 0
+        )
+        // +1 non-lu pour chaque autre membre
+        group.memberIds.filter { it != me.uid }.forEach { update["unread.$it"] = FieldValue.increment(1) }
+        batch.update(groupRef(group.id), update)
+        batch.commit().await()
+    }
+
+    fun markRead(group: Group) {
+        if (group.unreadFor(uid) > 0) groupRef(group.id).update("unread.$uid", 0)
+    }
+
+    suspend fun deleteMessage(groupId: String, messageId: String) {
+        messagesCol(groupId).document(messageId).update(mapOf("deleted" to true, "text" to "")).await()
+    }
+
+    suspend fun pin(groupId: String, msg: GroupMessage?) {
+        groupRef(groupId).update("pinned",
+            msg?.let { mapOf("id" to it.id, "name" to it.senderName, "text" to it.text.take(200)) } ?: FieldValue.delete()
+        ).await()
+    }
+
+    // ── Membres ──────────────────────────────────────────────────────────────
+    suspend fun searchUsers(query: String): List<UserLite> {
+        val q = query.trim().removePrefix("@").lowercase()
+        if (q.isEmpty()) return emptyList()
+        val snap = db.collection("users").orderBy("username")
+            .startAt(q).endAt(q + "\uf8ff").limit(8).get().await()
+        return snap.documents.filter { it.id != uid }.map {
+            UserLite(it.id, it.getString("username") ?: "", it.getString("displayName") ?: "")
+        }
+    }
+
+    suspend fun addMember(group: Group, user: UserLite) {
+        if (user.uid in group.memberIds) return
+        val me = me()
+        val sys = "${me.displayName} a ajouté ${user.displayName}"
+        val batch = db.batch()
+        batch.update(groupRef(group.id), mapOf(
+            "memberIds" to FieldValue.arrayUnion(user.uid),
+            "memberNames.${user.uid}" to user.displayName,
+            "unread.${user.uid}" to 0,
+            "lastMessage" to lastMessage(sys, me, system = true),
+            "updatedAt" to FieldValue.serverTimestamp()
+        ))
+        addSystemMessage(batch, group.id, me, sys)
+        batch.commit().await()
+    }
+
+    suspend fun removeMember(group: Group, memberId: String) {
+        if (memberId == group.ownerId) throw GroupException("Le créateur du groupe ne peut pas être retiré")
+        val me = me()
+        val sys = "${group.nameOf(memberId)} a été retiré(e) du groupe"
+        val batch = db.batch()
+        batch.update(groupRef(group.id), mapOf(
+            "memberIds" to FieldValue.arrayRemove(memberId),
+            "adminIds" to FieldValue.arrayRemove(memberId),
+            "memberNames.$memberId" to FieldValue.delete(),
+            "unread.$memberId" to FieldValue.delete(),
+            "lastMessage" to lastMessage(sys, me, system = true),
+            "updatedAt" to FieldValue.serverTimestamp()
+        ))
+        addSystemMessage(batch, group.id, me, sys)
+        batch.commit().await()
+    }
+
+    suspend fun toggleAdmin(group: Group, memberId: String) {
+        if (memberId == group.ownerId) return
+        val op = if (group.isAdmin(memberId)) FieldValue.arrayRemove(memberId) else FieldValue.arrayUnion(memberId)
+        groupRef(group.id).update("adminIds", op).await()
+    }
+
+    suspend fun updateSettings(group: Group, name: String, emoji: String, description: String, onlyAdminsPost: Boolean) {
+        val batch = db.batch()
+        batch.update(groupRef(group.id), mapOf(
+            "name" to name.take(MAX_GROUP_NAME),
+            "emoji" to (emoji.takeIf { it in GROUP_EMOJIS } ?: group.emoji),
+            "description" to description.take(200),
+            "onlyAdminsPost" to onlyAdminsPost
+        ))
+        // L'aperçu affiché avant de rejoindre suit le nouveau nom
+        batch.update(db.collection("invites").document(group.inviteCode), mapOf("name" to name, "emoji" to emoji))
+        batch.commit().await()
+    }
+
+    /** Remplace le code d'invitation : l'ancien ne fonctionne plus. */
+    suspend fun regenerateInvite(group: Group): String {
+        val code = InviteCodes.generate()
+        val batch = db.batch()
+        batch.delete(db.collection("invites").document(group.inviteCode))
+        batch.set(db.collection("invites").document(code), mapOf(
+            "groupId" to group.id, "name" to group.name, "emoji" to group.emoji, "createdBy" to uid
+        ))
+        batch.update(groupRef(group.id), "inviteCode", code)
+        batch.commit().await()
+        return code
+    }
+
+    suspend fun leave(group: Group) {
+        val me = me()
+        val others = group.memberIds.filter { it != me.uid }
+        if (others.isEmpty()) { deleteGroup(group); return }
+        val sys = "${me.displayName} a quitté le groupe"
+        val update = mutableMapOf<String, Any>(
+            "memberIds" to FieldValue.arrayRemove(me.uid),
+            "adminIds" to FieldValue.arrayRemove(me.uid),
+            "memberNames.${me.uid}" to FieldValue.delete(),
+            "unread.${me.uid}" to FieldValue.delete(),
+            "lastMessage" to lastMessage(sys, me, system = true),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        // Le groupe ne reste jamais sans administrateur : le membre le plus ancien est promu.
+        val remainingAdmins = group.adminIds.filter { it != me.uid }
+        val successor = remainingAdmins.firstOrNull() ?: others.first()
+        if (remainingAdmins.isEmpty()) update["adminIds"] = listOf(successor)
+        if (group.ownerId == me.uid) update["ownerId"] = successor
+        val batch = db.batch()
+        // Message système écrit avant de partir (les règles l'acceptent car on est encore membre)
+        addSystemMessage(batch, group.id, me, sys)
+        batch.update(groupRef(group.id), update)
+        batch.commit().await()
+    }
+
+    suspend fun deleteGroup(group: Group) {
+        // Firestore ne supprime pas les sous-collections : on efface les messages par lots de 400.
+        while (true) {
+            val snap = messagesCol(group.id).limit(400).get().await()
+            if (snap.isEmpty) break
+            val batch = db.batch()
+            snap.documents.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+        }
+        val batch = db.batch()
+        batch.delete(db.collection("invites").document(group.inviteCode))
+        batch.delete(groupRef(group.id))
+        batch.commit().await()
+    }
+
+    // ── Utilitaires ──────────────────────────────────────────────────────────
+    private fun lastMessage(text: String, me: UserLite, system: Boolean) = mapOf(
+        "text" to text.take(200),
+        "senderId" to me.uid,
+        "senderName" to me.displayName,
+        "system" to system,
+        "at" to Timestamp.now()
+    )
+
+    private fun addSystemMessage(batch: WriteBatch, groupId: String, me: UserLite, text: String): DocumentReference {
+        val ref = messagesCol(groupId).document()
+        batch.set(ref, mapOf(
+            "senderId" to me.uid,
+            "senderName" to me.displayName,
+            "text" to text,
+            "system" to true,
+            "deleted" to false,
+            "createdAt" to FieldValue.serverTimestamp()
+        ))
+        return ref
+    }
+}

@@ -111,6 +111,7 @@ class AuthActivity : AppCompatActivity() {
                 // Vérifier username unique
                 val existing = db.collection("users")
                     .whereEqualTo("username", username.lowercase())
+                    .limit(1) // requis par les règles Firestore (lecture avant connexion)
                     .get().await()
                 if (!existing.isEmpty) {
                     setLoading(false)

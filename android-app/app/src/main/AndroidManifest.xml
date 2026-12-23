@@ -35,6 +35,25 @@
             android:windowSoftInputMode="adjustPan"
             android:launchMode="singleTop" />
 
+        <!-- Groupes -->
+        <activity
+            android:name=".groups.GroupsActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".groups.GroupChatActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".groups.GroupInfoActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".services.FCMService"
             android:exported="false">

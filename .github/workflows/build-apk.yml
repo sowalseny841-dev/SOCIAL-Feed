@@ -164,6 +164,6 @@ jobs:
       - name: Build Summary
         if: success()
         run: |
-          echo "BUILD SUCCESS - v1.5.0"
+          echo "BUILD SUCCESS - v1.6.0"
           echo "Theme: Theme.MaterialComponents.Light.NoActionBar"
           ls -lh android-app/app/build/outputs/apk/debug/app-debug.apk

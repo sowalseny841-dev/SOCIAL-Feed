@@ -1,0 +1,186 @@
+// Tests des règles Firestore : rejoue les écritures exactes de GroupRepository.kt
+import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
+import {
+  doc, collection, getDoc, deleteDoc, getDocs, setDoc, updateDoc, writeBatch, query, where, limit, orderBy,
+  arrayUnion, arrayRemove, increment, serverTimestamp, deleteField, Timestamp
+} from 'firebase/firestore';
+import { readFileSync } from 'node:fs';
+
+const env = await initializeTestEnvironment({
+  projectId: 'socialfeed-rules-test',
+  firestore: { rules: readFileSync(process.argv[2], 'utf8'), host: '127.0.0.1', port: 8080 },
+});
+
+let fails = 0;
+async function t(name, p, expectOk) {
+  try { await (expectOk ? assertSucceeds(p) : assertFails(p)); console.log('PASS', name); }
+  catch (e) { fails++; console.log('FAIL', name, '-', e.message.split('\n')[0]); }
+}
+const ok = (n, p) => t(n, p, true);
+const ko = (n, p) => t(n, p, false);
+
+const db = (uid) => uid ? env.authenticatedContext(uid).firestore() : env.unauthenticatedContext().firestore();
+const A = db('alice'), B = db('bob'), C = db('charlie'), anon = db(null);
+const names = { alice: 'Alice', bob: 'Bob', charlie: 'Charlie' };
+
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const f = ctx.firestore();
+  for (const [u, n] of Object.entries(names)) await setDoc(doc(f, 'users', u), { uid: u, username: u, displayName: n, email: u + '@x.fr' });
+  await setDoc(doc(f, 'posts', 'p1'), { userId: 'alice', content: 'hello', likesCount: 0, commentsCount: 0 });
+});
+
+const lm = (uid, text, system) => ({ text, senderId: uid, senderName: names[uid], system, at: Timestamp.now() });
+const sysMsg = (d, gid, uid, text) => [doc(collection(d, 'groups', gid, 'messages')),
+  { senderId: uid, senderName: names[uid], text, system: true, deleted: false, createdAt: serverTimestamp() }];
+
+// ── createGroup ──
+const GID = 'g1', CODE = 'ABCD2345';
+{
+  const b = writeBatch(A);
+  b.set(doc(A, 'groups', GID), {
+    name: 'Foot', emoji: '⚽', description: '', inviteCode: CODE, ownerId: 'alice',
+    adminIds: ['alice'], memberIds: ['alice'], memberNames: { alice: 'Alice' }, onlyAdminsPost: false,
+    unread: { alice: 0 }, lastMessage: lm('alice', 'créé', true), createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  b.set(doc(A, 'invites', CODE), { groupId: GID, name: 'Foot', emoji: '⚽', createdBy: 'alice' });
+  b.set(...sysMsg(A, GID, 'alice', 'Alice a créé le groupe'));
+  await ok('alice crée un groupe (groupe + invitation + message système)', b.commit());
+}
+{
+  const b = writeBatch(B);
+  b.set(doc(B, 'groups', 'fake'), { name: 'X', inviteCode: 'ZZZZ9999', ownerId: 'alice', adminIds: ['alice'], memberIds: ['alice'] });
+  b.set(doc(B, 'invites', 'ZZZZ9999'), { groupId: 'fake', createdBy: 'bob' });
+  await ko('bob ne peut pas créer un groupe au nom d\'alice', b.commit());
+}
+
+// ── Accès non-membre ──
+await ko('bob (non membre) ne lit pas le groupe', getDoc(doc(B, 'groups', GID)));
+await ko('bob (non membre) ne lit pas les messages', getDocs(collection(B, 'groups', GID, 'messages')));
+await ok('bob lit l\'invitation s\'il connaît le code', getDoc(doc(B, 'invites', CODE)));
+await ko('personne ne peut lister les invitations', getDocs(collection(B, 'invites')));
+await ko('un visiteur non connecté ne lit pas l\'invitation', getDoc(doc(anon, 'invites', CODE)));
+
+// ── join ──
+function joinBatch(d, uid, code) {
+  const b = writeBatch(d);
+  b.update(doc(d, 'groups', GID), {
+    memberIds: arrayUnion(uid), [`memberNames.${uid}`]: names[uid], [`unread.${uid}`]: 0, joinCode: code,
+    lastMessage: lm(uid, 'a rejoint', true), updatedAt: serverTimestamp(),
+  });
+  b.set(...sysMsg(d, GID, uid, `${names[uid]} a rejoint le groupe`));
+  return b.commit();
+}
+await ko('bob ne rejoint pas avec un mauvais code', joinBatch(B, 'bob', 'WRNG2345'));
+await ok('bob rejoint avec le bon code', joinBatch(B, 'bob', CODE));
+await ok('bob lit maintenant le groupe', getDoc(doc(B, 'groups', GID)));
+await ok('liste "mes groupes" (array-contains)', getDocs(query(collection(B, 'groups'), where('memberIds', 'array-contains', 'bob'))));
+await ko('liste des groupes sans filtre refusée', getDocs(collection(B, 'groups')));
+await ok('lecture des messages par un membre', getDocs(query(collection(B, 'groups', GID, 'messages'), orderBy('createdAt'))));
+
+// ── send ──
+function sendBatch(d, uid, text, members) {
+  const b = writeBatch(d);
+  const m = doc(collection(d, 'groups', GID, 'messages'));
+  b.set(m, { senderId: uid, senderName: names[uid], text, system: false, deleted: false, replyTo: null, createdAt: serverTimestamp() });
+  const up = { lastMessage: lm(uid, text, false), updatedAt: serverTimestamp(), [`unread.${uid}`]: 0 };
+  members.filter(x => x !== uid).forEach(x => { up[`unread.${x}`] = increment(1); });
+  b.update(doc(d, 'groups', GID), up);
+  return b.commit().then(() => m.id);
+}
+let bobMsg;
+await ok('bob envoie un message (+1 non-lu pour alice)', sendBatch(B, 'bob', 'Salut', ['alice', 'bob']).then(id => { bobMsg = id; }));
+let g1; await env.withSecurityRulesDisabled(async c => { g1 = (await getDoc(doc(c.firestore(), 'groups', GID))).data(); });
+if (g1.unread.alice !== 1) { fails++; console.log('FAIL compteur non-lu alice =', g1.unread.alice); } else console.log('PASS compteur non-lu alice = 1');
+await ok('alice marque comme lu', updateDoc(doc(A, 'groups', GID), { 'unread.alice': 0 }));
+let aliceMsg;
+await ok('alice envoie un message', sendBatch(A, 'alice', 'Match à 10h', ['alice', 'bob']).then(id => { aliceMsg = id; }));
+await ko('bob ne peut pas usurper l\'expéditeur', setDoc(doc(collection(B, 'groups', GID, 'messages')), { senderId: 'alice', senderName: 'Alice', text: 'faux', system: false, deleted: false }));
+await ko('message trop long refusé', setDoc(doc(collection(B, 'groups', GID, 'messages')), { senderId: 'bob', senderName: 'Bob', text: 'x'.repeat(2001), system: false, deleted: false }));
+
+// ── Droits des membres ──
+await ko('bob (membre) ne renomme pas le groupe', updateDoc(doc(B, 'groups', GID), { name: 'Piraté' }));
+await ko('bob (membre) n\'épingle pas', updateDoc(doc(B, 'groups', GID), { pinned: { id: 'x', name: 'Bob', text: 'x' } }));
+await ko('bob (membre) ne retire pas alice', updateDoc(doc(B, 'groups', GID), { memberIds: arrayRemove('alice') }));
+await ko('bob (membre) ne se nomme pas admin', updateDoc(doc(B, 'groups', GID), { adminIds: arrayUnion('bob') }));
+await ko('bob ne supprime pas le message d\'alice', updateDoc(doc(B, 'groups', GID, 'messages', aliceMsg), { deleted: true, text: '' }));
+await ok('bob supprime son propre message', updateDoc(doc(B, 'groups', GID, 'messages', bobMsg), { deleted: true, text: '' }));
+await ko('bob ne modifie pas le texte d\'un message', updateDoc(doc(B, 'groups', GID, 'messages', aliceMsg), { text: 'modifié' }));
+await ok('alice (admin) épingle un message', updateDoc(doc(A, 'groups', GID), { pinned: { id: aliceMsg, name: 'Alice', text: 'Match à 10h' } }));
+
+// ── addMember (membre ajoute charlie) ──
+{
+  const b = writeBatch(B);
+  b.update(doc(B, 'groups', GID), { memberIds: arrayUnion('charlie'), 'memberNames.charlie': 'Charlie', 'unread.charlie': 0, lastMessage: lm('bob', 'ajout', true), updatedAt: serverTimestamp() });
+  b.set(...sysMsg(B, GID, 'bob', 'Bob a ajouté Charlie'));
+  await ok('bob (membre) ajoute charlie', b.commit());
+}
+
+// ── Mode annonces ──
+await ok('alice active le mode annonces', updateDoc(doc(A, 'groups', GID), { onlyAdminsPost: true }));
+await ko('mode annonces : bob ne peut plus écrire', sendBatch(B, 'bob', 'test', ['alice', 'bob', 'charlie']));
+await ok('mode annonces : alice (admin) écrit', sendBatch(A, 'alice', 'Annonce', ['alice', 'bob', 'charlie']));
+await ok('alice désactive le mode annonces', updateDoc(doc(A, 'groups', GID), { onlyAdminsPost: false }));
+
+// ── Retrait d'un membre par un admin ──
+{
+  const b = writeBatch(A);
+  b.update(doc(A, 'groups', GID), { memberIds: arrayRemove('charlie'), adminIds: arrayRemove('charlie'), 'memberNames.charlie': deleteField(), 'unread.charlie': deleteField(), lastMessage: lm('alice', 'retrait', true), updatedAt: serverTimestamp() });
+  b.set(...sysMsg(A, GID, 'alice', 'Charlie a été retiré(e)'));
+  await ok('alice (admin) retire charlie', b.commit());
+}
+await ko('charlie (retiré) ne lit plus les messages', getDocs(collection(C, 'groups', GID, 'messages')));
+await ok('charlie rejoint à nouveau avec le code', joinBatch(C, 'charlie', CODE));
+
+// ── leave (membre simple) ──
+{
+  const b = writeBatch(C);
+  b.set(...sysMsg(C, GID, 'charlie', 'Charlie a quitté le groupe'));
+  b.update(doc(C, 'groups', GID), { memberIds: arrayRemove('charlie'), adminIds: arrayRemove('charlie'), 'memberNames.charlie': deleteField(), 'unread.charlie': deleteField(), lastMessage: lm('charlie', 'quitte', true), updatedAt: serverTimestamp() });
+  await ok('charlie (membre) quitte le groupe', b.commit());
+}
+
+// ── leave (créateur et seul admin) → bob promu admin et créateur ──
+{
+  const b = writeBatch(A);
+  b.set(...sysMsg(A, GID, 'alice', 'Alice a quitté le groupe'));
+  b.update(doc(A, 'groups', GID), { memberIds: arrayRemove('alice'), adminIds: ['bob'], ownerId: 'bob', 'memberNames.alice': deleteField(), 'unread.alice': deleteField(), lastMessage: lm('alice', 'quitte', true), updatedAt: serverTimestamp() });
+  await ok('alice (créatrice) quitte : bob devient admin et créateur', b.commit());
+}
+
+// ── regenerateInvite par le nouvel admin ──
+const NEW = 'WXYZ6789';
+{
+  const b = writeBatch(B);
+  b.delete(doc(B, 'invites', CODE));
+  b.set(doc(B, 'invites', NEW), { groupId: GID, name: 'Foot', emoji: '⚽', createdBy: 'bob' });
+  b.update(doc(B, 'groups', GID), { inviteCode: NEW });
+  await ok('bob (admin) génère un nouveau code', b.commit());
+}
+await ko('l\'ancien code ne permet plus de rejoindre', joinBatch(A, 'alice', CODE));
+await ok('le nouveau code fonctionne', joinBatch(A, 'alice', NEW));
+await ko('alice (simple membre) ne peut pas supprimer le groupe', deleteDoc(doc(A, 'groups', GID)));
+
+// ── deleteGroup par le créateur (bob) ──
+{
+  const msgs = await getDocs(collection(B, 'groups', GID, 'messages'));
+  const b = writeBatch(B);
+  msgs.docs.forEach(d => b.delete(d.ref));
+  await ok('bob (créateur) supprime les messages', b.commit());
+  const b2 = writeBatch(B);
+  b2.delete(doc(B, 'invites', NEW));
+  b2.delete(doc(B, 'groups', GID));
+  await ok('bob (créateur) supprime le groupe et l\'invitation', b2.commit());
+}
+
+// ── Collections existantes de l'appli ──
+await ok('inscription : vérif. pseudo sans connexion avec limit(1)', getDocs(query(collection(anon, 'users'), where('username', '==', 'bob'), limit(1))));
+await ko('sans connexion : liste complète des profils refusée', getDocs(collection(anon, 'users')));
+await ok('recherche de membres (connecté)', getDocs(query(collection(B, 'users'), orderBy('username'), limit(8))));
+await ok('bob like le post d\'alice (compteur)', updateDoc(doc(B, 'posts', 'p1'), { likesCount: increment(1) }));
+await ko('bob ne modifie pas le texte du post d\'alice', updateDoc(doc(B, 'posts', 'p1'), { content: 'piraté' }));
+await ok('bob enregistre son like', setDoc(doc(B, 'userLikes', 'bob', 'likedPosts', 'p1'), { timestamp: Timestamp.now() }));
+await ko('bob ne lit pas les likes d\'alice', getDocs(collection(B, 'userLikes', 'alice', 'likedPosts')));
+
+await env.cleanup();
+console.log(fails ? `\n${fails} ÉCHEC(S)` : '\nTOUS LES TESTS PASSENT');
+process.exit(fails ? 1 : 0);

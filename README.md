@@ -13,6 +13,10 @@ Application Android de réseau social inspirée de Facebook, développée avec K
 - **Navigation** : Barre de navigation inférieure
 - **Groupes (web)** : discussions de groupe rejoignables par simple lien (sans numéro de téléphone),
   réponses citées, épinglage, mode annonces, rôles admin, compteurs de non-lus — voir `src/groups.ts`
+- **Groupes (Android)** : onglet Groupes avec badge de non-lus, rejoindre avec un code lisible (ABCD-2345,
+  rempli automatiquement depuis le presse-papiers), messages en temps réel (Firestore), glisser pour répondre,
+  épinglage, mode annonces, rôles admin — code dans `android-app/app/src/main/java/com/socialfeed/app/groups/`,
+  règles de sécurité dans `android-app/firestore.rules` (tests : `android-app/firestore-tests/`)
 - **Statistiques (web)** : page `/analytics` (engagement, audience, top publications)
 
 ## 🔧 Stack technique
