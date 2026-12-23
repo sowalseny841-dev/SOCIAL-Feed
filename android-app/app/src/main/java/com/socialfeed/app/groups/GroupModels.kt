@@ -13,6 +13,11 @@ const val MAX_MESSAGE_LENGTH = 2000
 const val TYPE_TEXT = "text"
 const val TYPE_IMAGE = "image"
 const val TYPE_AUDIO = "audio"
+const val TYPE_VIDEO = "video"
+const val TYPE_FILE = "file"
+/** Vidéos : 3 minutes et 25 Mo au plus ; documents : 25 Mo (mêmes limites que les règles) */
+const val MAX_VIDEO_MS = 3 * 60 * 1000L
+const val MAX_FILE_BYTES = 25L * 1024 * 1024
 /** Durée maximale d'un message vocal */
 const val MAX_VOICE_MS = 5 * 60 * 1000L
 const val MAX_GROUP_NAME = 50
@@ -125,8 +130,16 @@ data class GroupMessage(
     val mediaUrl: String = "",
     val durationMs: Long = 0,
     /** Réactions : uid → emoji (une par personne) */
-    val reactions: Map<String, String> = emptyMap()
+    val reactions: Map<String, String> = emptyMap(),
+    /** Vidéo : miniature JPEG en base64 */
+    val thumb: String = "",
+    /** Document : nom, taille (octets) et type */
+    val fileName: String = "",
+    val fileSize: Long = 0,
+    val mime: String = ""
 ) {
+    val isVideo get() = !deleted && type == TYPE_VIDEO && mediaUrl.isNotEmpty()
+    val isFile get() = !deleted && type == TYPE_FILE && mediaUrl.isNotEmpty()
     /** Réactions regroupées, les plus fréquentes d'abord : [(❤️, 3), (👍, 1)] */
     fun reactionCounts(): List<Pair<String, Int>> =
         reactions.values.groupingBy { it }.eachCount().toList().sortedByDescending { it.second }
@@ -138,6 +151,8 @@ data class GroupMessage(
     fun preview(): String = when (type) {
         TYPE_IMAGE -> if (text.isNotBlank()) "📷 ${text.trim()}" else "📷 Photo"
         TYPE_AUDIO -> "🎤 Message vocal"
+        TYPE_VIDEO -> if (text.isNotBlank()) "🎬 ${text.trim()}" else "🎬 Vidéo"
+        TYPE_FILE -> "📄 ${fileName.ifBlank { "Document" }}"
         else -> text
     }
 
@@ -158,6 +173,10 @@ data class GroupMessage(
                 type = doc.getString("type") ?: TYPE_TEXT,
                 mediaUrl = doc.getString("mediaUrl") ?: "",
                 durationMs = doc.getLong("durationMs") ?: 0L,
+                thumb = doc.getString("thumb") ?: "",
+                fileName = doc.getString("fileName") ?: "",
+                fileSize = doc.getLong("fileSize") ?: 0L,
+                mime = doc.getString("mime") ?: "",
                 reactions = ((doc.get("reactions") as? Map<String, Any?>) ?: emptyMap())
                     .mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
             )

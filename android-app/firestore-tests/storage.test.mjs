@@ -45,6 +45,11 @@ await ok('membre : message vocal du site (webm)', put(st('bob'), 'groups/g1/bob/
 await ko('membre : pas dans le dossier d\'un autre', put(st('alice'), 'groups/g1/bob/x.jpg', 'image/jpeg'));
 await ko('non-membre : envoi refusé', put(st('charlie'), 'groups/g1/charlie/x.jpg', 'image/jpeg'));
 await ko('non connecté : envoi refusé', put(st(null), 'groups/g1/alice/y.jpg', 'image/jpeg'));
+await ok('membre : envoie une vidéo (mp4)', put(st('alice'), 'groups/g1/alice/v.mp4', 'video/mp4'));
+await ok('membre : envoie un PDF', put(st('alice'), 'groups/g1/alice/d.pdf', 'application/pdf'));
+await ok('membre : envoie un document Word', put(st('alice'), 'groups/g1/alice/d.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'));
+await ko('archive zip refusée', put(st('alice'), 'groups/g1/alice/x.zip', 'application/zip'));
+await ko('vidéo trop lourde (> 26 Mo)', put(st('alice'), 'groups/g1/alice/big.mp4', 'video/mp4', 27 * 1024 * 1024));
 await ko('type interdit (exécutable)', put(st('alice'), 'groups/g1/alice/x.apk', 'application/vnd.android.package-archive'));
 await ko('photo trop lourde (> 10 Mo)', put(st('alice'), 'groups/g1/alice/big.jpg', 'image/jpeg', 11 * 1024 * 1024));
 await ok('membre : voit les photos du groupe', st('alice').ref('groups/g1/bob/old.jpg').getMetadata());
@@ -80,7 +85,12 @@ await ok('message vocal valide (durée)', msgDoc(A, { type: 'audio', mediaUrl: '
 await ko('média pointant vers le dossier de bob', msgDoc(A, { type: 'image', mediaUrl: 'https://f/x', mediaPath: 'groups/g1/bob/old.jpg' }));
 await ko('média d\'un autre groupe', msgDoc(A, { type: 'image', mediaUrl: 'https://f/x', mediaPath: 'groups/g2/alice/a.jpg' }));
 await ko('photo sans adresse', msgDoc(A, { type: 'image', mediaUrl: '', mediaPath: 'groups/g1/alice/a.jpg' }));
-await ko('type inconnu', msgDoc(A, { type: 'video', mediaUrl: 'https://f/x', mediaPath: 'groups/g1/alice/a.mp4' }));
+await ok('message vidéo avec miniature', msgDoc(A, { type: 'video', mediaUrl: 'https://f/x', mediaPath: 'groups/g1/alice/a.mp4', durationMs: 30000, thumb: 'data' }));
+await ko('vidéo : miniature trop grosse', msgDoc(A, { type: 'video', mediaUrl: 'https://f/x', mediaPath: 'groups/g1/alice/a.mp4', thumb: 'x'.repeat(90000) }));
+await ok('message document', msgDoc(A, { type: 'file', mediaUrl: 'https://f/x', mediaPath: 'groups/g1/alice/d.pdf', fileName: 'facture.pdf', fileSize: 120000, mime: 'application/pdf' }));
+await ko('document sans nom', msgDoc(A, { type: 'file', mediaUrl: 'https://f/x', mediaPath: 'groups/g1/alice/d.pdf', fileName: '', fileSize: 120000, mime: 'application/pdf' }));
+await ko('document trop lourd', msgDoc(A, { type: 'file', mediaUrl: 'https://f/x', mediaPath: 'groups/g1/alice/d.pdf', fileName: 'a.pdf', fileSize: 30000000, mime: 'application/pdf' }));
+await ko('type inconnu', msgDoc(A, { type: 'sticker', mediaUrl: 'https://f/x', mediaPath: 'groups/g1/alice/a.webp' }));
 await ko('vocal de plus de 10 minutes', msgDoc(A, { type: 'audio', mediaUrl: 'https://f/x', mediaPath: 'groups/g1/alice/v.m4a', durationMs: 700000 }));
 
 await ok('supprimer pour tout le monde efface aussi le média', updateDoc(doc(fs('bob'), 'groups', 'g1', 'messages', 'old'), { deleted: true, text: '', mediaUrl: '', mediaPath: '' }));

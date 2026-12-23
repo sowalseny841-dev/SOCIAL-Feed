@@ -2,7 +2,7 @@ rules_version = '2';
 // Règles Firebase Storage — SocialFeed (application Android ET site web)
 //  avatars/{uid}/{fichier}        photos de profil : lisibles par les membres connectés
 //  posts/{uid}/{fichier}          photos des publications : lisibles par les membres connectés
-//  groups/{gid}/{uid}/{fichier}   photos et messages vocaux d'un groupe : membres du groupe seulement
+//  groups/{gid}/{uid}/{fichier}   photos, vocaux, vidéos et documents d'un groupe : membres du groupe seulement
 // Les fichiers ne sont jamais modifiés ; ils sont supprimés par leur auteur ou par les
 // fonctions serveur (message supprimé, groupe supprimé, compte supprimé).
 service firebase.storage {
@@ -14,6 +14,12 @@ service firebase.storage {
     }
     function isImage() { return request.resource.contentType.matches('image/(jpeg|png|webp)'); }
     function isAudio() { return request.resource.contentType.matches('audio/(mp4|m4a|x-m4a|aac|mpeg|ogg|webm)'); }
+    function isVideo() { return request.resource.contentType.matches('video/(mp4|3gpp|webm|quicktime)'); }
+    // Documents courants uniquement (pas d'exécutables ni d'archives)
+    function isDoc() {
+      return request.resource.contentType.matches(
+        'application/(pdf|msword|vnd[.]ms-excel|vnd[.]ms-powerpoint|vnd[.]oasis[.]opendocument[.](text|spreadsheet|presentation)|vnd[.]openxmlformats-officedocument[.](wordprocessingml[.]document|spreadsheetml[.]sheet|presentationml[.]presentation))|text/plain');
+    }
 
     match /avatars/{uid}/{file} {
       allow read: if signedIn();
@@ -33,7 +39,8 @@ service firebase.storage {
       allow read: if isMember(gid);
       allow create: if isMember(gid) && request.auth.uid == uid
         && ((isImage() && request.resource.size < 10 * 1024 * 1024)
-            || (isAudio() && request.resource.size < 15 * 1024 * 1024));
+            || (isAudio() && request.resource.size < 15 * 1024 * 1024)
+            || ((isVideo() || isDoc()) && request.resource.size < 26 * 1024 * 1024));
       allow delete: if signedIn() && request.auth.uid == uid;
     }
   }

@@ -165,6 +165,9 @@ test('aperçu : photo et message vocal', () => {
   assert.equal(previewText({ type: 'image', text: 'Le gâteau' }), '📷 Le gâteau');
   assert.equal(previewText({ type: 'audio', text: '' }), '🎤 Message vocal');
   assert.equal(previewText({ text: 'Salut' }), 'Salut');
+  assert.equal(previewText({ type: 'video', text: '' }), '🎬 Vidéo');
+  assert.equal(previewText({ type: 'video', text: 'Le but !' }), '🎬 Le but !');
+  assert.equal(previewText({ type: 'file', fileName: 'facture.pdf' }), '📄 facture.pdf');
 });
 
 test('notification d\'une photo', async () => {

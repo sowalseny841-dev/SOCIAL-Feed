@@ -223,14 +223,20 @@ service cloud.firestore {
         function before() { return get(groupPath(gid)).data; }
         function after() { return getAfter(groupPath(gid)).data; }
         function msg() { return request.resource.data; }
-        // Photo / message vocal : le fichier doit être dans le dossier du groupe et de l'auteur
+        // Photo / vocal / vidéo / document : le fichier doit être dans le dossier du groupe et de l'auteur
         function validMedia() {
           return !('type' in msg()) || msg().type == 'text'
-            || (msg().type in ['image', 'audio']
+            || (msg().type in ['image', 'audio', 'video', 'file']
                 && msg().mediaUrl is string && msg().mediaUrl.size() > 0 && msg().mediaUrl.size() <= 2048
                 && msg().mediaPath is string
                 && msg().mediaPath.matches('groups/' + gid + '/' + uid() + '/[A-Za-z0-9_.-]+')
-                && msg().get('durationMs', 0) is int && msg().get('durationMs', 0) <= 600000);
+                && msg().get('durationMs', 0) is int && msg().get('durationMs', 0) <= 600000
+                // Vidéo : miniature JPEG intégrée (base64, ~20 Ko) facultative
+                && (msg().type != 'video' || (msg().get('thumb', '') is string && msg().get('thumb', '').size() <= 80000))
+                // Document : nom, taille et type affichés dans la bulle
+                && (msg().type != 'file' || (msg().fileName is string && msg().fileName.size() > 0 && msg().fileName.size() <= 200
+                    && msg().fileSize is int && msg().fileSize > 0 && msg().fileSize <= 26214400
+                    && msg().mime is string && msg().mime.size() <= 120)));
         }
 
         allow read: if signedIn() && uid() in before().memberIds;
@@ -256,7 +262,7 @@ service cloud.firestore {
         // « Supprimer pour tout le monde » : l'auteur ou un admin, contenu effacé
         allow update: if signedIn()
           && resource.data.system == false
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted', 'text', 'mediaUrl', 'mediaPath'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted', 'text', 'mediaUrl', 'mediaPath', 'thumb', 'fileName'])
           && request.resource.data.deleted == true
           && request.resource.data.text == ''
           && request.resource.data.get('mediaUrl', '') == ''

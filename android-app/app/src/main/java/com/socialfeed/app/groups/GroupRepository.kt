@@ -192,20 +192,27 @@ object GroupRepository {
      */
     suspend fun sendMedia(
         group: Group, type: String, bytes: ByteArray, contentType: String, ext: String,
-        caption: String, durationMs: Long, replyTo: GroupMessage?
+        caption: String, durationMs: Long, replyTo: GroupMessage?,
+        extra: Map<String, Any> = emptyMap()
     ) {
         val me = me()
         if (!group.canPost(me.uid)) throw GroupException("Seuls les administrateurs peuvent écrire dans ce groupe")
         // Le texte part même hors connexion, mais une photo ou un vocal doit d'abord être téléversé
         if (!com.socialfeed.app.services.Net.isOnline)
-            throw GroupException(if (type == TYPE_IMAGE) "Pas de connexion : la photo n'a pas été envoyée" else "Pas de connexion : le message vocal n'a pas été envoyé")
+            throw GroupException("Pas de connexion : " + when (type) {
+                TYPE_IMAGE -> "la photo n'a pas été envoyée"
+                TYPE_VIDEO -> "la vidéo n'a pas été envoyée"
+                TYPE_FILE -> "le document n'a pas été envoyé"
+                else -> "le message vocal n'a pas été envoyé"
+            })
         val msg = messagesCol(group.id).document()
         val path = "groups/${group.id}/${me.uid}/${msg.id}.$ext"
         val url = Media.upload(path, bytes, contentType)
         val media = mutableMapOf<String, Any>("type" to type, "mediaUrl" to url, "mediaPath" to path)
-        if (type == TYPE_AUDIO) media["durationMs"] = durationMs.coerceIn(0L, 600_000L)
+        if (type == TYPE_AUDIO || type == TYPE_VIDEO) media["durationMs"] = durationMs.coerceIn(0L, 600_000L)
+        media.putAll(extra)
         try {
-            write(group, msg, if (type == TYPE_IMAGE) caption.trim().take(MAX_MESSAGE_LENGTH) else "", replyTo, media)
+            write(group, msg, if (type == TYPE_IMAGE || type == TYPE_VIDEO) caption.trim().take(MAX_MESSAGE_LENGTH) else "", replyTo, media)
         } catch (e: Exception) {
             Media.delete(path)
             throw e
@@ -226,7 +233,7 @@ object GroupRepository {
             "createdAt" to FieldValue.serverTimestamp()
         ) + media)
         val preview = GroupMessage("", me.uid, "", text, false, false, null, null, false,
-            type = media["type"] as? String ?: TYPE_TEXT).preview()
+            type = media["type"] as? String ?: TYPE_TEXT, fileName = media["fileName"] as? String ?: "").preview()
         val update = mutableMapOf<String, Any>(
             "lastMessage" to lastMessage(preview, me, system = false),
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -265,7 +272,7 @@ object GroupRepository {
     suspend fun deleteMessage(groupId: String, messageId: String) {
         // L'adresse du fichier est effacée ; la fonction serveur supprime le fichier lui-même
         messagesCol(groupId).document(messageId)
-            .update(mapOf("deleted" to true, "text" to "", "mediaUrl" to "", "mediaPath" to "")).await()
+            .update(mapOf("deleted" to true, "text" to "", "mediaUrl" to "", "mediaPath" to "", "thumb" to "")).await()
     }
 
     suspend fun pin(groupId: String, msg: GroupMessage?) {

@@ -59,6 +59,72 @@ object Media {
         runCatching { FirebaseStorage.getInstance().reference.child(path).delete().await() }
     }
 
+    /** Fichier choisi (vidéo ou document) : contenu, type, nom affiché. */
+    class Picked(val bytes: ByteArray, val mime: String, val name: String) {
+        /** Extension sûre pour le nom du fichier stocké (« groups/{gid}/{uid}/{id}.pdf ») */
+        val ext: String get() {
+            val fromName = name.substringAfterLast('.', "").lowercase().filter { it.isLetterOrDigit() }.take(8)
+            return fromName.ifEmpty { mime.substringAfter('/').filter { it.isLetterOrDigit() }.take(8).ifEmpty { "bin" } }
+        }
+    }
+
+    /** Lit un fichier choisi, en refusant d'emblée ce qui dépasse 25 Mo. */
+    suspend fun readPicked(ctx: Context, uri: Uri): Picked = withContext(Dispatchers.IO) {
+        val cr = ctx.contentResolver
+        var name = "document"
+        var size = -1L
+        cr.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                name = c.getString(0) ?: name
+                if (!c.isNull(1)) size = c.getLong(1)
+            }
+        }
+        val tooBig = GroupRepository.GroupException("Fichier trop lourd : 25 Mo au maximum")
+        if (size > MAX_FILE_BYTES) throw tooBig
+        val bytes = cr.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw GroupRepository.GroupException("Impossible de lire ce fichier")
+        if (bytes.size > MAX_FILE_BYTES) throw tooBig
+        Picked(bytes, cr.getType(uri) ?: "application/octet-stream", name)
+    }
+
+    /** Vidéo : durée (ms) et miniature JPEG en base64 (~20 Ko, côté le plus long 360 px). */
+    suspend fun videoInfo(ctx: Context, uri: Uri): Pair<Long, String> = withContext(Dispatchers.IO) {
+        val r = android.media.MediaMetadataRetriever()
+        try {
+            r.setDataSource(ctx, uri)
+            val duration = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val frame = r.getFrameAtTime(0)
+            val thumb = frame?.let { f ->
+                val scale = 360f / maxOf(f.width, f.height)
+                val small = if (scale < 1f) Bitmap.createScaledBitmap(f, (f.width * scale).toInt(), (f.height * scale).toInt(), true) else f
+                val out = ByteArrayOutputStream()
+                small.compress(Bitmap.CompressFormat.JPEG, 60, out)
+                android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+            } ?: ""
+            duration to (if (thumb.length <= 80_000) thumb else "")
+        } finally {
+            runCatching { r.release() }
+        }
+    }
+
+    fun size(bytes: Long): String = when {
+        bytes >= 1024 * 1024 -> "%.1f Mo".format(bytes / 1048576.0)
+        bytes >= 1024 -> "${bytes / 1024} Ko"
+        else -> "$bytes o"
+    }
+
+    /** Types acceptés (identiques à storage.rules) */
+    val VIDEO_TYPES = setOf("video/mp4", "video/3gpp", "video/webm", "video/quicktime")
+    val DOC_TYPES = arrayOf(
+        "application/pdf", "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint",
+        "application/vnd.oasis.opendocument.text", "application/vnd.oasis.opendocument.spreadsheet",
+        "application/vnd.oasis.opendocument.presentation",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "text/plain"
+    )
+
     fun duration(ms: Long): String {
         val s = (ms / 1000).coerceAtLeast(0)
         return "%d:%02d".format(s / 60, s % 60)

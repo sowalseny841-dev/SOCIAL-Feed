@@ -63,6 +63,8 @@ function previewText(message) {
   const text = String(message.text || '').trim();
   if (message.type === 'image') return text ? `📷 ${text}` : '📷 Photo';
   if (message.type === 'audio') return '🎤 Message vocal';
+  if (message.type === 'video') return text ? `🎬 ${text}` : '🎬 Vidéo';
+  if (message.type === 'file') return `📄 ${String(message.fileName || 'Document')}`;
   return text;
 }
 

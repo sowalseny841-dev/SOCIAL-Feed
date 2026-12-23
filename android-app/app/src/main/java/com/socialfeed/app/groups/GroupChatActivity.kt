@@ -56,7 +56,8 @@ class MessageAdapter(
     private val player: VoicePlayer,
     private val onLongPress: (GroupMessage) -> Unit,
     private val onQuoteClick: (String) -> Unit,
-    private val onImageClick: (String) -> Unit
+    private val onImageClick: (String) -> Unit,
+    private val onOpenMedia: (GroupMessage) -> Unit = {}
 ) : ListAdapter<GroupMessage, MessageAdapter.VH>(DIFF) {
 
     /** Discussion (pour les accusés de lecture de mes messages). */
@@ -147,16 +148,33 @@ class MessageAdapter(
         b.tvText.maxWidth = maxBubbleWidth
         val hidden = !m.system && m.senderId in blocked
 
-        // Photo
-        if (m.isImage && !hidden) {
+        // Photo, ou miniature d'une vidéo
+        val videoThumb = if (m.isVideo && !hidden && m.thumb.isNotEmpty())
+            runCatching { android.util.Base64.decode(m.thumb, android.util.Base64.DEFAULT) }.getOrNull() else null
+        if ((m.isImage || videoThumb != null) && !hidden) {
             b.ivImage.visibility = View.VISIBLE
-            Glide.with(b.ivImage).load(m.mediaUrl)
+            Glide.with(b.ivImage).load(if (m.isImage) m.mediaUrl else videoThumb)
                 .transform(CenterCrop(), RoundedCorners(GroupUi.dp(ctx, 8)))
                 .into(b.ivImage)
-            b.ivImage.setOnClickListener { onImageClick(m.mediaUrl) }
+            b.ivImage.contentDescription = if (m.isImage) "Photo — touchez pour agrandir" else "Vidéo — touchez pour la lire"
+            b.ivImage.setOnClickListener { if (m.isImage) onImageClick(m.mediaUrl) else onOpenMedia(m) }
         } else {
             Glide.with(b.ivImage).clear(b.ivImage)
             b.ivImage.visibility = View.GONE
+        }
+        // Vidéo ou document : ligne « icône · nom · détails », un appui l'ouvre
+        if ((m.isVideo || m.isFile) && !hidden) {
+            b.fileRow.visibility = View.VISIBLE
+            b.ivFileIcon.setImageResource(if (m.isVideo) R.drawable.ic_l_play else R.drawable.ic_l_file)
+            b.tvFileName.text = if (m.isVideo) "Vidéo" else m.fileName.ifBlank { "Document" }
+            b.tvFileMeta.text = if (m.isVideo) "${Media.duration(m.durationMs)} · touchez pour lire"
+                else "${Media.size(m.fileSize)} · touchez pour ouvrir"
+            b.fileRow.contentDescription = if (m.isVideo) "Vidéo de ${Media.duration(m.durationMs)}, touchez pour la lire"
+                else "Document ${m.fileName}, ${Media.size(m.fileSize)}, touchez pour l'ouvrir"
+            b.fileRow.setOnClickListener { onOpenMedia(m) }
+            b.fileRow.setOnLongClickListener { onLongPress(m); true }
+        } else {
+            b.fileRow.visibility = View.GONE
         }
         // Message vocal
         if (m.isAudio && !hidden) {
@@ -166,7 +184,7 @@ class MessageAdapter(
             b.audioRow.visibility = View.GONE
         }
         // Texte (légende d'une photo ; rien pour un vocal)
-        b.tvText.visibility = if (!hidden && !m.deleted && (m.isImage || m.isAudio) && m.text.isBlank()) View.GONE else View.VISIBLE
+        b.tvText.visibility = if (!hidden && !m.deleted && (m.isImage || m.isAudio || m.isVideo || m.isFile) && m.text.isBlank()) View.GONE else View.VISIBLE
         if (hidden) {
             b.quote.visibility = View.GONE
             b.tvText.text = "Message masqué (personne bloquée)"
@@ -253,7 +271,11 @@ class GroupChatActivity : AppCompatActivity() {
     private var uploads = 0
 
     private val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) preparePhoto(uri)
+        if (uri == null) return@registerForActivityResult
+        if (contentResolver.getType(uri)?.startsWith("video/") == true) prepareVideo(uri) else preparePhoto(uri)
+    }
+    private val pickDoc = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) prepareDoc(uri)
     }
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startRecording()
@@ -279,7 +301,12 @@ class GroupChatActivity : AppCompatActivity() {
         binding.btnUnpin.setOnClickListener { lifecycleScope.launch { runCatching { GroupRepository.pin(groupId, null) } } }
 
         binding.btnAttach.setOnClickListener {
-            pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            AlertDialog.Builder(this)
+                .setItems(arrayOf("Photo ou vidéo", "Document (PDF, Word, Excel…)")) { _, i ->
+                    if (i == 0) pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                    else pickDoc.launch(Media.DOC_TYPES)
+                }
+                .show()
         }
         binding.btnMic.setOnClickListener {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecording()
@@ -302,7 +329,7 @@ class GroupChatActivity : AppCompatActivity() {
             if (pos >= 0) adapter.notifyItemChanged(pos, MessageAdapter.PAYLOAD_VOICE)
         }
         val maxWidth = (resources.displayMetrics.widthPixels * 0.72f).toInt()
-        adapter = MessageAdapter(me, maxWidth, player, ::showMessageActions, ::jumpTo, ::showFullImage)
+        adapter = MessageAdapter(me, maxWidth, player, ::showMessageActions, ::jumpTo, ::showFullImage, ::openMedia)
         layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         binding.rvMessages.layoutManager = layoutManager
         binding.rvMessages.adapter = adapter
@@ -534,7 +561,7 @@ class GroupChatActivity : AppCompatActivity() {
      * L'envoi continue même si l'on quitte la discussion (portée indépendante de l'écran).
      */
     private fun upload(g: Group, type: String, bytes: ByteArray, contentType: String, ext: String,
-                       caption: String, durationMs: Long, label: String) {
+                       caption: String, durationMs: Long, label: String, extra: Map<String, Any> = emptyMap()) {
         val reply = replyTo
         cancelReply()
         uploads++
@@ -543,7 +570,7 @@ class GroupChatActivity : AppCompatActivity() {
         val appCtx = applicationContext
         uploadScope.launch {
             try {
-                GroupRepository.sendMedia(g, type, bytes, contentType, ext, caption, durationMs, reply)
+                GroupRepository.sendMedia(g, type, bytes, contentType, ext, caption, durationMs, reply, extra)
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) { GroupUi.toast(appCtx, "Échec de l'envoi : " + GroupUi.errorText(e)) }
             } finally {
@@ -553,6 +580,89 @@ class GroupChatActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** Vidéo choisie : vérifications (type, 3 min, 25 Mo), miniature, confirmation puis envoi. */
+    private fun prepareVideo(uri: android.net.Uri) {
+        val g = group ?: return
+        lifecycleScope.launch {
+            try {
+                val picked = Media.readPicked(this@GroupChatActivity, uri)
+                if (picked.mime !in Media.VIDEO_TYPES) throw GroupRepository.GroupException("Format vidéo non pris en charge (MP4 conseillé)")
+                val (duration, thumb) = Media.videoInfo(this@GroupChatActivity, uri)
+                if (duration > MAX_VIDEO_MS) throw GroupRepository.GroupException("Vidéo trop longue : 3 minutes au maximum")
+                AlertDialog.Builder(this@GroupChatActivity)
+                    .setMessage("Envoyer cette vidéo (${Media.duration(duration)}, ${Media.size(picked.bytes.size.toLong())}) ?")
+                    .setPositiveButton("Envoyer") { _, _ ->
+                        upload(g, TYPE_VIDEO, picked.bytes, picked.mime, picked.ext, "", duration, "Envoi de la vidéo…",
+                            if (thumb.isNotEmpty()) mapOf("thumb" to thumb) else emptyMap())
+                    }
+                    .setNegativeButton("Annuler", null)
+                    .show()
+            } catch (e: Exception) {
+                GroupUi.toast(this@GroupChatActivity, GroupUi.errorText(e))
+            }
+        }
+    }
+
+    /** Document choisi : confirmation avec nom et taille, puis envoi. */
+    private fun prepareDoc(uri: android.net.Uri) {
+        val g = group ?: return
+        lifecycleScope.launch {
+            try {
+                val picked = Media.readPicked(this@GroupChatActivity, uri)
+                if (picked.mime !in Media.DOC_TYPES) throw GroupRepository.GroupException("Type de document non pris en charge")
+                val name = picked.name.take(200)
+                AlertDialog.Builder(this@GroupChatActivity)
+                    .setMessage("Envoyer « $name » (${Media.size(picked.bytes.size.toLong())}) ?")
+                    .setPositiveButton("Envoyer") { _, _ ->
+                        upload(g, TYPE_FILE, picked.bytes, picked.mime, picked.ext, "", 0, "Envoi du document…",
+                            mapOf("fileName" to name, "fileSize" to picked.bytes.size.toLong(), "mime" to picked.mime))
+                    }
+                    .setNegativeButton("Annuler", null)
+                    .show()
+            } catch (e: Exception) {
+                GroupUi.toast(this@GroupChatActivity, GroupUi.errorText(e))
+            }
+        }
+    }
+
+    /** Vidéo : lecture plein écran ; document : téléchargement (notification pour l'ouvrir). */
+    private fun openMedia(m: GroupMessage) {
+        if (m.isVideo) playVideo(m.mediaUrl) else if (m.isFile) downloadFile(m)
+    }
+
+    private fun playVideo(url: String) {
+        val video = android.widget.VideoView(this)
+        val box = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            addView(video, android.widget.FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER))
+        }
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        dialog.setContentView(box)
+        video.setMediaController(android.widget.MediaController(this).also { it.setAnchorView(video) })
+        video.setVideoURI(android.net.Uri.parse(url))
+        video.setOnPreparedListener { video.start() }
+        video.setOnErrorListener { _, _, _ ->
+            GroupUi.toast(this, if (com.socialfeed.app.services.Net.isOnline) "Lecture impossible" else "Pas de connexion")
+            dialog.dismiss(); true
+        }
+        dialog.setOnDismissListener { video.stopPlayback() }
+        dialog.show()
+    }
+
+    private fun downloadFile(m: GroupMessage) {
+        val name = m.fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_").take(120).ifBlank { "document" }
+        val dm = getSystemService(android.app.DownloadManager::class.java) ?: return
+        runCatching {
+            dm.enqueue(android.app.DownloadManager.Request(android.net.Uri.parse(m.mediaUrl))
+                .setTitle(name)
+                .setMimeType(m.mime.ifBlank { "application/octet-stream" })
+                .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, name))
+        }.onSuccess { GroupUi.toast(this, "Téléchargement de « $name »… touchez la notification pour l'ouvrir") }
+            .onFailure { GroupUi.toast(this, "Téléchargement impossible") }
     }
 
     private fun showMessageActions(m: GroupMessage) {
