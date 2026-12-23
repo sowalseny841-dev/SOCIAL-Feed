@@ -60,3 +60,6 @@ android-app/GITHUB_SECRETS.txt
 android-app/keystore_base64.txt
 *keystore*.txt
 *.jks.base64
+
+# Vercel (lien local du projet)
+.vercel

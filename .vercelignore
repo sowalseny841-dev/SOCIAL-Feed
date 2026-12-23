@@ -1,0 +1,5 @@
+# Seuls package.json, api/, src/ et public/ servent au site
+android-app
+android-config
+dist
+.wrangler

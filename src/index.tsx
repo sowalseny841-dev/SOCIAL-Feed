@@ -1,6 +1,5 @@
 import { Hono } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
-import { serveStatic } from 'hono/cloudflare-workers'
 import { registerGroups, leaveAllGroups } from './groups'
 import { registerCalls } from './calls'
 import { registerSocial, activityWrite, dayOf, followingIds, followCounts, followingFeed, suggestions, followButton, isAdmin, SOCIAL_CSS } from './social'
@@ -24,7 +23,7 @@ app.use('*', async (c, next) => {
   // Micro : messages vocaux et appels ; caméra : appels vidéo (ce site uniquement, jamais les contenus intégrés)
   c.header('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()')
 })
-app.use('/static/*', serveStatic({ root: './public' }))
+// Fichiers de public/ (static/, download.html) : servis directement par l'hébergeur (Vercel ou Cloudflare)
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
 

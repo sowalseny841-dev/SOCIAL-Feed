@@ -60,7 +60,7 @@ sur le téléphone et sur le site.
 |-----------|-------------|
 | Langage | Kotlin (Android), TypeScript (site) |
 | Architecture | MVVM (sans Hilt) |
-| Site web | Hono + Cloudflare Pages, API REST Firebase |
+| Site web | Hono sur Vercel (fonction Edge, région Paris), API REST Firebase |
 | Base de données | Firebase Firestore |
 | Auth | Firebase Authentication |
 | Storage | Firebase Storage |
@@ -100,16 +100,26 @@ android-app/
 
 ## 🌐 Site web
 
-Le site utilise le **même projet Firebase** que l'application. Avant de le déployer, renseignez dans
-`wrangler.jsonc` (ou dans Cloudflare Pages → Paramètres → Variables) :
+Le site utilise le **même projet Firebase** que l'application. Il est hébergé sur **Vercel**
+(`vercel.json` + `api/index.ts` : une seule fonction sert les pages, `public/` les fichiers statiques).
 
-- `FIREBASE_PROJECT_ID` : Console Firebase → Paramètres du projet → ID du projet
-- `FIREBASE_API_KEY` : même page, « Clé API Web » (valeur publique, comme dans google-services.json)
-- `FIREBASE_STORAGE_BUCKET` : Console Firebase → Storage, nom affiché après `gs://`
+**Mise en ligne sur Vercel** (une seule fois) :
 
-Puis activez la connexion **E-mail/Mot de passe** dans Firebase Authentication (déjà fait pour l'appli),
-déployez les règles, index et fonctions (`cd android-app && firebase deploy --only firestore,storage,functions`)
-et lancez `npm run deploy`.
+1. [vercel.com](https://vercel.com) → *Add New… → Project* → importez le dépôt GitHub `SOCIAL-Feed`.
+   *Framework Preset* : **Other** ; ne changez rien d'autre (tout est dans `vercel.json`).
+2. Avant de cliquer sur *Deploy*, ouvrez *Environment Variables* et ajoutez :
+   - `FIREBASE_PROJECT_ID` : Console Firebase → Paramètres du projet → ID du projet
+   - `FIREBASE_API_KEY` : même page, « Clé API Web » (valeur publique, comme dans google-services.json)
+   - `FIREBASE_STORAGE_BUCKET` : Console Firebase → Storage, nom affiché après `gs://`
+3. *Deploy*. Ensuite, chaque push sur la branche principale met le site à jour tout seul
+   (les autres branches donnent une adresse d'aperçu).
+
+Activez la connexion **E-mail/Mot de passe** dans Firebase Authentication (déjà fait pour l'appli) et
+déployez les règles, index et fonctions : `cd android-app && firebase deploy --only firestore,storage,functions`.
+
+Bon à savoir : Vercel limite chaque envoi à 4,5 Mo. Les photos sont réduites dans le navigateur avant
+l'envoi (environ 0,3 à 1 Mo) et un message vocal de 5 minutes pèse moins de 2 Mo : pas de souci en pratique.
+Cloudflare Pages reste possible (`wrangler.jsonc`, `npm run deploy`).
 
 **Devenir administrateur** (accès à `/admin`) : Console Firebase → Authentication → copiez votre UID ;
 puis Firestore → créez la collection `admins` avec un document dont l'identifiant est cet UID
