@@ -1,0 +1,64 @@
+# Publie les règles Firestore / Storage, les index et (au choix) les fonctions serveur.
+# Lancement manuel uniquement : onglet Actions → « Déployer Firebase » → Run workflow.
+# Secret nécessaire : FIREBASE_SERVICE_ACCOUNT (clé JSON d'un compte de service du projet).
+name: Déployer Firebase
+
+on:
+  workflow_dispatch:
+    inputs:
+      cible:
+        description: "Que publier ?"
+        type: choice
+        default: regles
+        options:
+          - regles            # Firestore + Storage + index (gratuit, plan Spark)
+          - regles-et-fonctions  # + fonctions serveur (nécessite le plan Blaze)
+
+concurrency: deploy-firebase
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Vérifier le secret
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "::error::Ajoutez le secret FIREBASE_SERVICE_ACCOUNT (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+
+      - name: Clé du compte de service et identifiant du projet
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          PROJECT=$(node -e "console.log(require(process.argv[1]).project_id)" "$RUNNER_TEMP/sa.json")
+          if [ -z "$PROJECT" ]; then echo "::error::Clé JSON invalide (project_id manquant)"; exit 1; fi
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+          echo "PROJECT=$PROJECT" >> "$GITHUB_ENV"
+          echo "Projet : $PROJECT"
+
+      - name: Dépendances des fonctions
+        if: inputs.cible == 'regles-et-fonctions'
+        run: npm ci --prefix functions
+
+      - name: Publier
+        run: |
+          ONLY="firestore,storage"
+          if [ "${{ inputs.cible }}" = "regles-et-fonctions" ]; then ONLY="firestore,storage,functions"; fi
+          npx -y firebase-tools@13 deploy --only "$ONLY" --project "$PROJECT" --non-interactive --force
+
+      - name: Effacer la clé
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"
