@@ -43,6 +43,25 @@ jobs:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          # Copier-coller depuis un téléphone : les « \n » de la clé deviennent de vrais retours
+          # à la ligne. On les remet en « \n » à l'intérieur des chaînes, puis on réécrit le JSON propre.
+          node - "$RUNNER_TEMP/sa.json" <<'JS'
+          const fs = require('fs'); const f = process.argv[2];
+          let src = fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '').trim(), out = '', inStr = false;
+          for (let i = 0; i < src.length; i++) {
+            const c = src[i];
+            if (inStr) {
+              if (c === '\\') { out += c + (src[++i] ?? ''); continue; }
+              if (c === '"') inStr = false;
+              if (c === '\n') { out += '\\n'; continue; }
+              if (c === '\r' || c === '\t') continue;
+            } else if (c === '"') inStr = true;
+            out += c;
+          }
+          const j = JSON.parse(out);
+          if (j.type !== 'service_account' || !j.private_key || !j.client_email) throw new Error('Ce n\'est pas une clé de compte de service complète');
+          fs.writeFileSync(f, JSON.stringify(j));
+          JS
           PROJECT=$(node -e "console.log(require(process.argv[1]).project_id)" "$RUNNER_TEMP/sa.json")
           if [ -z "$PROJECT" ]; then echo "::error::Clé JSON invalide (project_id manquant)"; exit 1; fi
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
