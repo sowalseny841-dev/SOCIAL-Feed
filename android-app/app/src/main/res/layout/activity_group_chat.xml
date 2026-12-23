@@ -79,6 +79,29 @@
             android:text="＋ Inviter"
             android:textColor="@color/primary"
             android:textStyle="bold" />
+
+        <!-- Conversation privée : appel vocal et appel vidéo -->
+        <TextView
+            android:id="@+id/btnCall"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Appel vocal"
+            android:gravity="center"
+            android:text="📞"
+            android:textSize="22sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/btnVideo"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Appel vidéo"
+            android:gravity="center"
+            android:text="📹"
+            android:textSize="22sp"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- Message épinglé -->

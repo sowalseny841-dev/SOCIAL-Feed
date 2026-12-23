@@ -61,7 +61,7 @@ export async function suggestions(db: Firestore, me: string, exclude: Set<string
     db.query({ collection: 'posts', orderBy: [['createdAt', 'desc']], limit: 50 }).catch((): Doc[] => []),
   ])
   const reason = new Map<string, string>()
-  for (const g of groups) for (const m of (g.data.memberIds || []) as string[]) if (!reason.has(m)) reason.set(m, `Dans le groupe « ${String(g.data.name || '')} »`)
+  for (const g of groups) for (const m of (g.data.memberIds || []) as string[]) if (!reason.has(m)) reason.set(m, g.data.direct === true ? 'Vous discutez ensemble' : `Dans le groupe « ${String(g.data.name || '')} »`)
   for (const p of recent) { const u = String(p.data.userId || ''); if (u && !reason.has(u)) reason.set(u, 'A publié récemment') }
   const ids = [...reason.keys()].filter(u => u !== me && !exclude.has(u)).slice(0, max * 2)
   const profiles = await db.getAll(ids.map(u => `users/${u}`))
@@ -307,6 +307,7 @@ export function computeAdminStats(now: number, activity: { uid: string; day: str
 export const SOCIAL_CSS = `<style>
 .btn-follow{background:#1877F2;color:#fff;border-radius:20px;padding:8px 18px;font-size:14px;white-space:nowrap}
 .btn-follow.on{background:#e4e6eb;color:#050505}
+.btn-msg{background:#e7f3ff;color:#1877F2;border-radius:20px;padding:8px 18px;font-size:14px;white-space:nowrap}
 .btn-follow.sm{padding:6px 14px;font-size:13px}
 .follow-form{display:inline}
 .person-row{display:flex;align-items:center;gap:12px;padding:12px 16px}

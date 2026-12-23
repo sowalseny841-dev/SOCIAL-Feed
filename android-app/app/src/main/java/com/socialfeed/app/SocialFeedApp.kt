@@ -29,5 +29,6 @@ class SocialFeedApp : Application() {
         }
         GroupNotifications.createChannel(this)
         com.socialfeed.app.social.ActivityNotifications.createChannel(this)
+        com.socialfeed.app.calls.IncomingCalls.createChannel(this)
     }
 }

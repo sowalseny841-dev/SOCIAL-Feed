@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { serveStatic } from 'hono/cloudflare-workers'
 import { registerGroups, leaveAllGroups } from './groups'
+import { registerCalls } from './calls'
 import { registerSocial, activityWrite, dayOf, followingIds, followCounts, followingFeed, suggestions, followButton, isAdmin, SOCIAL_CSS } from './social'
 import { Auth, Firestore, FieldValue, FirebaseError, Storage, MEDIA_TYPES, MAX_IMAGE_BYTES, baseType, verifyIdToken, authMessage, type FirebaseEnv, type Doc } from './firebase'
 
@@ -20,7 +21,8 @@ app.use('*', async (c, next) => {
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('X-Frame-Options', 'DENY')
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin')
-  c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+  // Micro : messages vocaux et appels ; caméra : appels vidéo (ce site uniquement, jamais les contenus intégrés)
+  c.header('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()')
 })
 app.use('/static/*', serveStatic({ root: './public' }))
 
@@ -156,7 +158,7 @@ function layout(title: string, body: string, user?: {username:string;displayName
   <nav style="background:#1877F2;padding:0 16px;height:56px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;box-shadow:0 2px 8px rgba(0,0,0,.2);">
     <a href="/" style="color:#fff;font-weight:900;font-size:20px;text-decoration:none;">📱 SocialFeed</a>
     <div style="display:flex;gap:8px;align-items:center;">
-      <a href="/groups" title="Groupes" style="position:relative;color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">👥<span id="nav-groups-badge" hidden style="position:absolute;top:-4px;right:-6px;background:#E41E3F;color:#fff;border-radius:10px;font-size:11px;font-weight:700;min-width:18px;height:18px;padding:0 5px;display:flex;align-items:center;justify-content:center;border:2px solid #1877F2"></span></a>
+      <a href="/groups" title="Discussions" aria-label="Discussions" style="position:relative;color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">💬<span id="nav-groups-badge" hidden style="position:absolute;top:-4px;right:-6px;background:#E41E3F;color:#fff;border-radius:10px;font-size:11px;font-weight:700;min-width:18px;height:18px;padding:0 5px;display:flex;align-items:center;justify-content:center;border:2px solid #1877F2"></span></a>
       <a href="/analytics" title="Statistiques" style="color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">📊</a>
       <a href="/notifications" title="Notifications" style="position:relative;color:#fff;text-decoration:none;padding:8px;border-radius:50%;background:rgba(255,255,255,.15);">🔔<span id="nav-notif-badge" hidden style="position:absolute;top:-4px;right:-6px;background:#E41E3F;color:#fff;border-radius:10px;font-size:11px;font-weight:700;min-width:18px;height:18px;padding:0 5px;display:flex;align-items:center;justify-content:center;border:2px solid #1877F2"></span></a>
       <a href="/profile/${esc(user.username)}" style="text-decoration:none;display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.15);padding:4px 10px 4px 4px;border-radius:20px;">
@@ -716,7 +718,8 @@ app.get('/profile/:username', async (c) => {
           <a href="/profile/${esc(profileUser.username)}/abonnes"><b>${counts.followers}</b> abonné${counts.followers > 1 ? 's' : ''}</a>
           <a href="/profile/${esc(profileUser.username)}/abonnements"><b>${counts.following}</b> abonnement${counts.following > 1 ? 's' : ''}</a>
         </div>
-        ${isOwn ? '' : `<div style="margin-top:14px">${followButton(profileUser.uid, !!followsThem)}</div>`}
+        ${isOwn ? '' : `<div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${followButton(profileUser.uid, !!followsThem)}
+          <form method="POST" action="/api/dm/${profileUser.uid}" style="display:inline"><button type="submit" class="btn-msg">💬 Message</button></form></div>`}
       </div>
     </div>
     ${SOCIAL_CSS}
@@ -1134,6 +1137,7 @@ app.get('/analytics', async (c) => {
 
 registerGroups(app, { layout, esc, avatar, ago })
 registerSocial(app, { layout, esc, avatar, ago })
+registerCalls(app, { layout, esc, avatar })
 
 // ─── Manifest PWA ───────────────────────────────────────────────────────────
 

@@ -41,6 +41,15 @@ sur le téléphone et sur le site.
   (512 px) avant l'envoi, affichée sur le profil, les publications et les commentaires (y compris les
   anciens, grâce à la fonction `syncAvatar`), retirable à tout moment — Android : toucher sa photo sur
   son profil ; site : Paramètres
+- **Messages privés (web + Android)** : bouton « 💬 Message » sur chaque profil ou « ✉️ Message » dans
+  Discussions ; mêmes possibilités que les groupes (photos, vocaux, réponses, non-lus, notifications).
+  Une personne bloquée ne peut plus vous écrire ni vous appeler — `src/groups.ts`, conversations
+  `groups/dm_{uidA}_{uidB}`
+- **Appels vocaux et vidéo (web + Android, WebRTC)** : 📞 / 📹 dans une conversation privée ou sur un
+  profil ; sonnerie plein écran sur Android (même téléphone verrouillé), bandeau « Décrocher / Refuser »
+  sur le site ; micro, caméra, haut-parleur, chronomètre ; appels manqués, refusés et durées notés dans
+  la conversation. Le son et l'image vont directement d'un appareil à l'autre — `src/calls.ts`,
+  `public/static/call.js`, `android-app/.../calls/`, fonctions `notifyCall`, `updateCall`, `iceServers`
 - **Tableau de bord administrateur (web, `/admin`)** : membres actifs par jour (DAU / WAU / MAU),
   fidélité DAU/MAU, rétention par semaine d'inscription (J1, semaines 1, 2 et 4), inscriptions,
   publications, traitement des signalements. Le contenu des groupes n'y est jamais visible
@@ -108,6 +117,18 @@ puis Firestore → créez la collection `admins` avec un document dont l'identif
 Les index nécessaires (activité, abonnés, signalements) sont dans `android-app/firestore.indexes.json` :
 pensez à `firebase deploy --only firestore` après la mise à jour.
 
+**Appels fiables sur tous les réseaux (recommandé)** : sans relais, environ 1 appel sur 5 échoue
+(réseaux mobiles, box d'entreprise). Créez une clé TURN gratuite (1 000 Go/mois) sur Cloudflare :
+tableau de bord → *Realtime* → *TURN Server* → *Create*, puis dans `android-app/functions/.env`
+(fichier jamais publié sur GitHub) :
+
+```
+TURN_KEY_ID=identifiant-de-la-cle
+TURN_API_TOKEN=jeton-api
+```
+
+et `firebase deploy --only functions`. Le site et l'appli l'utilisent automatiquement.
+
 **Développement local, sans toucher à la vraie base** (émulateurs Firebase, Java 11+ requis) :
 
 ```bash
@@ -128,11 +149,12 @@ Le projet utilise GitHub Actions pour builder automatiquement l'APK et l'AAB à 
 
 ## 🚀 Prochaines étapes
 
-- [ ] Messagerie privée
+- [x] Messagerie privée
+- [x] Appels audio/vidéo WebRTC
+- [ ] Appels de groupe
 - [ ] Reels / vidéos courtes
 - [ ] Système de monétisation
 - [ ] Marketplace
-- [ ] Appels audio/vidéo WebRTC
 
 ## 📄 Licence
 

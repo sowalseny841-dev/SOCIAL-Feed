@@ -47,8 +47,11 @@ object GroupNotifications {
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
 
-        val title = "${data["groupEmoji"] ?: "💬"} ${data["groupName"] ?: "Groupe"}"
-        val line = "${data["senderName"].orEmpty()} : ${data["text"].orEmpty()}"
+        // Conversation privée : le titre est le nom de la personne, sans répéter l'expéditeur
+        val direct = data["direct"] == "true"
+        val title = if (direct) data["senderName"].orEmpty().ifBlank { "Message privé" }
+            else "${data["groupEmoji"] ?: "💬"} ${data["groupName"] ?: "Groupe"}"
+        val line = if (direct) data["text"].orEmpty() else "${data["senderName"].orEmpty()} : ${data["text"].orEmpty()}"
         val lines = synchronized(pending) {
             pending.getOrPut(groupId) { mutableListOf() }.apply {
                 add(line); while (size > MAX_LINES) removeAt(0)

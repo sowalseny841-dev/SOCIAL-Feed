@@ -16,6 +16,9 @@ service cloud.firestore {
     function userPath(id) { return /databases/$(database)/documents/users/$(id); }
     // Administrateurs : document admins/{uid} créé à la main dans la console Firebase
     function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(uid())); }
+    // Conversation privée : groupe « direct » à deux, id dm_{a}_{b} (a < b)
+    function otherOf(ids) { return ids[0] == uid() ? ids[1] : ids[0]; }
+    function blockedBy(other) { return exists(/databases/$(database)/documents/users/$(other)/blocked/$(uid())); }
 
     match /admins/{adminId} {
       allow get: if signedIn() && uid() == adminId;
@@ -153,17 +156,31 @@ service cloud.firestore {
       allow get: if isMember();
       allow list: if signedIn() && uid() in resource.data.memberIds;
 
-      allow create: if signedIn()
+      function isDirect() { return resource.data.get('direct', false) == true; }
+
+      allow create: if (signedIn()
+        && next().get('direct', false) == false
         && next().ownerId == uid()
         && next().memberIds == [uid()]
         && next().adminIds == [uid()]
         && next().name is string && next().name.size() > 0 && next().name.size() <= 50
-        && getAfter(/databases/$(database)/documents/invites/$(next().inviteCode)).data.groupId == gid;
+        && getAfter(/databases/$(database)/documents/invites/$(next().inviteCode)).data.groupId == gid)
+        // Conversation privée : exactement les deux personnes, sans admin, ni code, ni ajout possible
+        || (signedIn()
+        && next().direct == true
+        && next().memberIds.size() == 2
+        && uid() in next().memberIds
+        && next().memberIds[0] < next().memberIds[1]
+        && gid == 'dm_' + next().memberIds[0] + '_' + next().memberIds[1]
+        && next().adminIds == [] && next().ownerId == ''
+        && !('inviteCode' in next())
+        && exists(userPath(otherOf(next().memberIds)))
+        && !blockedBy(otherOf(next().memberIds)));
 
       allow update: if
         // 1. Administrateurs : tout, sauf transmettre le rôle de créateur (réservé au créateur).
         //    Le groupe garde toujours un admin et le créateur ne peut pas être retiré par un autre.
-        (isAdmin()
+        (isAdmin() && !isDirect()
           && (!('ownerId' in changedKeys()) || resource.data.ownerId == uid())
           && next().adminIds.size() > 0
           && next().ownerId in next().memberIds
@@ -173,6 +190,7 @@ service cloud.firestore {
         || (isMember()
           && changedKeys().hasOnly(['lastMessage', 'updatedAt', 'unread', 'memberIds', 'memberNames'])
           && next().memberIds.hasAll(resource.data.memberIds)
+          && (!isDirect() || next().memberIds == resource.data.memberIds)
           && sizeOk())
         // 2b. Couper / réactiver les notifications du groupe pour soi-même uniquement
         || (isMember()
@@ -181,11 +199,11 @@ service cloud.firestore {
                .union(resource.data.get('mutedBy', []).toSet().difference(next().mutedBy.toSet()))
                == [uid()].toSet())
         // 3. Membre (non admin) qui quitte le groupe : il ne retire que lui-même.
-        || (isMember()
+        || (isMember() && !isDirect()
           && changedKeys().hasOnly(['memberIds', 'memberNames', 'unread', 'lastMessage', 'updatedAt', 'mutedBy'])
           && next().memberIds.toSet() == resource.data.memberIds.toSet().difference([uid()].toSet()))
         // 4. Rejoindre avec le code d'invitation en cours : on ne s'ajoute que soi-même.
-        || (signedIn() && !(uid() in resource.data.memberIds)
+        || (signedIn() && !(uid() in resource.data.memberIds) && !isDirect()
           && changedKeys().hasOnly(['memberIds', 'memberNames', 'unread', 'joinCode', 'lastMessage', 'updatedAt'])
           && next().joinCode == resource.data.inviteCode
           && next().memberIds.toSet() == resource.data.memberIds.toSet().union([uid()].toSet())
@@ -223,6 +241,8 @@ service cloud.firestore {
             || (msg().system == false
               && validMedia()
               && uid() in after().memberIds
+              // Conversation privée : impossible d'écrire à quelqu'un qui vous a bloqué
+              && (after().get('direct', false) == false || !blockedBy(otherOf(after().memberIds)))
               && (after().onlyAdminsPost != true || uid() in after().adminIds))
           );
 
@@ -240,6 +260,49 @@ service cloud.firestore {
         allow delete: if signedIn()
           && (before().ownerId == uid() || before().memberIds == [uid()]);
       }
+    }
+
+    // ── Appels audio / vidéo (signalisation WebRTC) ───────────────────────
+    // Un document par appel, entre les deux personnes d'une conversation privée.
+    // L'offre et la réponse contiennent la description complète de la connexion (SDP).
+    match /calls/{callId} {
+      function c() { return resource.data; }
+      function n() { return request.resource.data; }
+      function party() { return signedIn() && (uid() == c().callerId || uid() == c().calleeId); }
+      function sdpOk(x) { return x.type is string && x.sdp is string && x.sdp.size() > 0 && x.sdp.size() <= 30000; }
+      function dm() { return get(groupPath(n().groupId)).data; }
+
+      allow read: if party();
+
+      allow create: if signedIn()
+        && n().callerId == uid()
+        && n().calleeId is string && n().calleeId != uid()
+        && n().status == 'ringing'
+        && n().video is bool
+        && sdpOk(n().offer)
+        && n().answer == null
+        && n().keys().hasOnly(['callerId', 'calleeId', 'callerName', 'calleeName', 'groupId', 'video',
+                               'status', 'offer', 'answer', 'createdAt'])
+        && n().groupId is string
+        && dm().get('direct', false) == true
+        && dm().memberIds.hasAll([uid(), n().calleeId])
+        && !blockedBy(n().calleeId);
+
+      allow update: if party()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'answer', 'answeredAt', 'endedAt'])
+        && (
+          // La personne appelée décroche (avec sa réponse), refuse, ou est déjà en ligne
+          (uid() == c().calleeId && c().status == 'ringing'
+            && ((n().status == 'accepted' && sdpOk(n().answer))
+                || (n().status in ['declined', 'busy'] && n().answer == null)))
+          // L'appelant annule, ou personne n'a répondu
+          || (uid() == c().callerId && c().status == 'ringing'
+            && n().status in ['ended', 'missed'] && n().answer == null)
+          // Fin d'un appel en cours (par l'un ou l'autre)
+          || (c().status == 'accepted' && n().status == 'ended' && n().answer == c().answer)
+        );
+
+      allow delete: if false;
     }
 
     // ── Codes d'invitation ─────────────────────────────────────────────────

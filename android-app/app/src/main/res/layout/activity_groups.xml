@@ -12,7 +12,7 @@
         android:layout_height="?attr/actionBarSize"
         android:background="@color/primary"
         android:theme="@style/ThemeOverlay.MaterialComponents.Dark.ActionBar"
-        android:title="Groupes"
+        android:title="Discussions"
         android:titleTextColor="@color/white" />
 
     <!-- Deux grosses actions, toujours visibles -->
@@ -25,14 +25,30 @@
         android:padding="12dp">
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnNewMessage"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_marginEnd="6dp"
+            android:layout_weight="1.2"
+            android:text="✉️ Message"
+            android:textAllCaps="false"
+            android:textSize="14sp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            app:cornerRadius="26dp" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCreateGroup"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
             android:layout_width="0dp"
             android:layout_height="52dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
-            android:text="＋  Créer"
+            android:text="＋ Groupe"
             android:textAllCaps="false"
-            android:textSize="16sp"
+            android:textSize="14sp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
             app:cornerRadius="26dp" />
 
         <com.google.android.material.button.MaterialButton
@@ -42,9 +58,12 @@
             android:layout_height="52dp"
             android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:text="🔑  Rejoindre"
+            android:text="🔑 Code"
+            android:contentDescription="Rejoindre un groupe avec un code"
             android:textAllCaps="false"
-            android:textSize="16sp"
+            android:textSize="14sp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
             app:cornerRadius="26dp" />
     </LinearLayout>
 
@@ -80,7 +99,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:text="Aucun groupe pour l'instant"
+                android:text="Aucune discussion pour l&apos;instant"
                 android:textColor="@color/text_primary"
                 android:textSize="18sp"
                 android:textStyle="bold" />
@@ -90,7 +109,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:gravity="center"
-                android:text="Créez un groupe pour votre famille, vos amis ou votre équipe.\nInvitez-les avec un simple code, sans numéro de téléphone."
+                android:text="Écrivez à quelqu&apos;un avec ✉️ Message, ou créez un groupe pour votre famille, vos amis ou votre équipe."
                 android:textColor="@color/text_secondary"
                 android:textSize="15sp" />
         </LinearLayout>

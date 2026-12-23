@@ -130,7 +130,7 @@ object Social {
             db.collection("groups").whereArrayContains("memberIds", uid).limit(30).get().await().documents.forEach { g ->
                 @Suppress("UNCHECKED_CAST")
                 ((g.get("memberIds") as? List<String>) ?: emptyList()).forEach { m ->
-                    reason.putIfAbsent(m, "Dans le groupe « ${g.getString("name").orEmpty()} »")
+                    reason.putIfAbsent(m, if (g.getBoolean("direct") == true) "Vous discutez ensemble" else "Dans le groupe « ${g.getString("name").orEmpty()} »")
                 }
             }
         }

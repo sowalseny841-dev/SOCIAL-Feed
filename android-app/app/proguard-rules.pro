@@ -28,3 +28,7 @@
 # Crashlytics
 -keepattributes SourceFile,LineNumberTable
 -keep public class * extends java.lang.Exception
+
+# Appels : WebRTC appelle ces classes depuis le code natif (JNI)
+-keep class org.webrtc.** { *; }
+-dontwarn org.webrtc.**

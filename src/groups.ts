@@ -42,6 +42,8 @@ type Group = {
   pinned: { id: string; name: string; text: string } | null
   lastMessage: { text: string; senderId: string; senderName: string; system: boolean; at: Date | null } | null
   unread: Record<string, number>; mutedBy: string[]; updatedAt: Date | null
+  /** Conversation privée à deux (id dm_{a}_{b}) */
+  direct: boolean
 }
 function toGroup(d: Doc): Group {
   const x = d.data
@@ -52,8 +54,15 @@ function toGroup(d: Doc): Group {
     onlyAdminsPost: !!x.onlyAdminsPost, pinned: x.pinned && x.pinned.id ? x.pinned : null,
     lastMessage: x.lastMessage || null, unread: x.unread || {}, mutedBy: x.mutedBy || [],
     updatedAt: x.updatedAt instanceof Date ? x.updatedAt : null,
+    direct: x.direct === true,
   }
 }
+/** Conversation privée : l'autre personne. */
+export const otherOf = (g: { memberIds: string[] }, me: string) => g.memberIds.find(u => u !== me) || me
+const titleOf = (g: Group, me: string) => g.direct ? (g.memberNames[otherOf(g, me)] || 'Message privé') : g.name
+/** Identifiant de la conversation privée entre deux personnes (le même sur l'appli Android). */
+export const directId = (a: string, b: string) => 'dm_' + [a, b].sort().join('_')
+const validGroupId = (id: string) => /^[A-Za-z0-9]{1,40}$/.test(id) || /^dm_[A-Za-z0-9]{1,128}_[A-Za-z0-9]{1,128}$/.test(id)
 const isAdmin = (g: Group, uid: string) => g.adminIds.includes(uid)
 const canPost = (g: Group, uid: string) => !g.onlyAdminsPost || isAdmin(g, uid)
 const nameOf = (g: Group, uid: string) => g.memberNames[uid] || 'Membre'
@@ -76,7 +85,7 @@ function systemMessage(db: Firestore, gid: string, me: PageUser, text: string): 
 
 /** Le groupe si je suis membre, sinon null (la lecture est réservée aux membres). */
 async function loadGroup(db: Firestore, gid: string, uid: string): Promise<Group | null> {
-  if (!/^[A-Za-z0-9]{1,40}$/.test(gid)) return null
+  if (!validGroupId(gid)) return null
   try {
     const d = await db.get(`groups/${gid}`)
     const g = d && toGroup(d)
@@ -142,7 +151,25 @@ async function leaveGroup(db: Firestore, g: Group, me: PageUser) {
 
 /** Suppression de compte : quitter tous ses groupes. */
 export async function leaveAllGroups(db: Firestore, me: PageUser) {
-  for (const g of await myGroups(db, me.uid)) await leaveGroup(db, g, me).catch(() => {})
+  // Les conversations privées sont supprimées par la fonction serveur cleanupDeletedUser
+  for (const g of await myGroups(db, me.uid)) if (!g.direct) await leaveGroup(db, g, me).catch(() => {})
+}
+
+/** Ouvre la conversation privée avec quelqu'un (la crée au premier message). */
+export async function openDirect(db: Firestore, me: PageUser, otherUid: string): Promise<string> {
+  const gid = directId(me.uid, otherUid)
+  const existing = await db.get(`groups/${gid}`).catch(() => null)
+  if (existing) return gid
+  const other = await db.get(`users/${otherUid}`)
+  if (!other) throw new Error('Membre introuvable')
+  const ids = [me.uid, otherUid].sort()
+  const names: Record<string, string> = { [me.uid]: me.displayName, [otherUid]: String(other.data.displayName || other.data.username || 'Membre') }
+  await db.commit([db.create(`groups/${gid}`, {
+    direct: true, name: '', emoji: '', description: '', ownerId: '', adminIds: [], memberIds: ids,
+    memberNames: names, unread: { [ids[0]]: 0, [ids[1]]: 0 }, onlyAdminsPost: false,
+    createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(),
+  })])
+  return gid
 }
 
 // ── Format JSON des messages pour public/static/groups.js ─────────────────
@@ -178,13 +205,14 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
       const lm = g.lastMessage
       const unread = Number(g.unread[user.uid] || 0)
       const who = !lm || lm.system ? '' : (lm.senderId === user.uid ? 'Vous : ' : (lm.senderName ? lm.senderName.split(' ')[0] + ' : ' : ''))
-      const preview = !lm ? 'Aucun message — dites bonjour 👋' : who + (lm.text || 'Message supprimé')
+      const preview = !lm ? 'Aucun message — dites bonjour 👋' : (g.direct && who !== 'Vous : ' ? '' : who) + (lm.text || 'Message supprimé')
       const muted = g.mutedBy.includes(user.uid)
+      const title = titleOf(g, user.uid)
       return `
-      <a href="/groups/${g.id}" class="g-row" data-name="${esc(g.name.toLowerCase())}">
-        <div class="g-emoji">${esc(g.emoji)}</div>
+      <a href="/groups/${g.id}" class="g-row" data-name="${esc(title.toLowerCase())}">
+        ${g.direct ? `<div class="g-emoji g-dm">${avatar(null, title, 48)}</div>` : `<div class="g-emoji">${esc(g.emoji)}</div>`}
         <div class="g-main">
-          <div class="g-top"><span class="g-name">${esc(g.name)}${muted ? ' 🔕' : ''}</span><span class="g-time ${unread ? 'g-time-new' : ''}">${lm?.at ? ago(lm.at) : ''}</span></div>
+          <div class="g-top"><span class="g-name">${esc(title)}${muted ? ' 🔕' : ''}</span><span class="g-time ${unread ? 'g-time-new' : ''}">${lm?.at ? ago(lm.at) : ''}</span></div>
           <div class="g-bottom"><span class="g-preview">${esc(preview.length > 70 ? preview.slice(0, 70) + '…' : preview)}</span>${unread ? `<span class="g-badge">${unread > 99 ? '99+' : unread}</span>` : ''}</div>
         </div>
       </a>`
@@ -199,23 +227,27 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
 
     const empty = `
       <div class="card" style="text-align:center;padding:40px 20px">
-        <div style="font-size:56px">👥</div>
-        <h3 style="margin:12px 0 6px">Aucun groupe pour l'instant</h3>
+        <div style="font-size:56px">💬</div>
+        <h3 style="margin:12px 0 6px">Aucune discussion pour l'instant</h3>
         <p style="color:#65676B;font-size:14px;margin-bottom:16px">Créez un groupe pour votre famille, vos amis ou votre équipe.<br>Invitez-les avec un code ou un lien, sans numéro de téléphone.</p>
         <a href="/groups/new" class="g-cta">＋ Créer mon premier groupe</a>
+        <p style="margin-top:14px"><a href="/messages/new">✉️ Ou écrire à quelqu'un en privé</a></p>
       </div>`
 
     const html = `
     ${GROUP_CSS}
     <div class="container">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-        <h2>👥 Groupes</h2>
-        <a href="/groups/new" class="g-cta">＋ Nouveau groupe</a>
+        <h2>💬 Discussions</h2>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
+          <a href="/messages/new" class="g-cta g-cta-soft">✉️ Message</a>
+          <a href="/groups/new" class="g-cta">＋ Groupe</a>
+        </div>
       </div>
       ${err ? `<div class="error">${esc(err)}</div>` : ''}
       ${joinForm}
       ${groups.length ? `
-      <input id="g-search" type="search" placeholder="🔍 Rechercher un groupe" style="margin-bottom:12px;border-radius:20px;background:#fff">
+      <input id="g-search" type="search" placeholder="🔍 Rechercher une discussion" style="margin-bottom:12px;border-radius:20px;background:#fff">
       <div class="card" style="padding:4px 0" id="g-list">${items}</div>
       <script>
         document.getElementById('g-search').addEventListener('input',function(e){
@@ -224,7 +256,59 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
         });
       </script>` : empty}
     </div>`
-    return c.html(layout('Groupes', html, user))
+    return c.html(layout('Discussions', html, user))
+  })
+
+  // ── Message privé : choisir la personne ──────────────────────────────────
+  app.get('/messages/new', async (c) => {
+    const user: PageUser | null = c.get('user')
+    if (!user) return needLogin(c, '/messages/new')
+    const html = `
+    ${GROUP_CSS}
+    <div class="container" style="max-width:560px">
+      <a href="/groups" style="display:inline-block;margin-bottom:8px">← Discussions</a>
+      <div class="card" style="padding:20px">
+        <h2 style="margin-bottom:6px">✉️ Nouveau message privé</h2>
+        <p style="color:#65676B;font-size:14px;margin-bottom:12px">Seule la personne choisie lira vos messages. Vous pourrez aussi l'appeler.</p>
+        <input id="dm-q" type="search" placeholder="Rechercher un @nom d'utilisateur" autocomplete="off" autofocus aria-label="Nom d'utilisateur">
+        <div id="dm-results" class="member-results" style="margin-top:8px"></div>
+      </div>
+    </div>
+    <script>
+    (function(){
+      var q=document.getElementById('dm-q'), out=document.getElementById('dm-results'), t;
+      q.addEventListener('input',function(){
+        clearTimeout(t);
+        t=setTimeout(function(){
+          var v=q.value.trim().replace(/^@/,'').toLowerCase();
+          if(!v){out.innerHTML='';return}
+          fetch('/api/groups/user-search?q='+encodeURIComponent(v)).then(function(r){return r.json()}).then(function(d){
+            out.innerHTML='';
+            if(!d.users.length){out.textContent='Aucun membre trouvé';return}
+            d.users.forEach(function(u){
+              var f=document.createElement('form'); f.method='POST'; f.action='/api/dm/'+encodeURIComponent(u.id);
+              var b=document.createElement('button'); b.type='submit'; b.className='member-result';
+              b.textContent=u.display_name+'  @'+u.username; f.appendChild(b); out.appendChild(f);
+            });
+          });
+        },200);
+      });
+    })();
+    </script>`
+    return c.html(layout('Nouveau message', html, user))
+  })
+
+  app.post('/api/dm/:uid', async (c) => {
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const other = c.req.param('uid')
+    if (!/^[A-Za-z0-9]{1,128}$/.test(other) || other === user.uid) return c.redirect('/groups')
+    try {
+      return c.redirect(`/groups/${await openDirect(db, user, other)}`)
+    } catch (e) {
+      if (e instanceof FirebaseError && e.denied) return c.redirect('/groups?error=' + encodeURIComponent('Impossible d\'écrire à ce membre.'))
+      if (e instanceof Error && e.message === 'Membre introuvable') return c.redirect('/groups?error=' + encodeURIComponent('Membre introuvable.'))
+      throw e
+    }
   })
 
   // ── Création ─────────────────────────────────────────────────────────────
@@ -403,9 +487,17 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
       </div>`
       : `<div class="composer-locked">📢 Seuls les administrateurs peuvent écrire dans ce groupe</div>`
 
-    const html = `
-    ${GROUP_CSS}
-    <div class="chat" id="chat" data-group="${g.id}" data-me="${esc(user.uid)}" data-admin="${admin ? 1 : 0}">
+    const title = titleOf(g, user.uid)
+    const head = g.direct ? `
+      <header class="chat-head">
+        <a href="/groups" class="chat-back" aria-label="Retour">←</a>
+        <a href="/groups/${g.id}/info" class="chat-title">
+          <span class="g-emoji g-emoji-sm g-dm">${avatar(null, title, 36)}</span>
+          <span><b>${esc(title)}</b><small>Message privé · voir le profil</small></span>
+        </a>
+        <a href="/call/new?dm=${g.id}&video=0" class="chat-call" title="Appel vocal" aria-label="Appel vocal">📞</a>
+        <a href="/call/new?dm=${g.id}&video=1" class="chat-call" title="Appel vidéo" aria-label="Appel vidéo">📹</a>
+      </header>` : `
       <header class="chat-head">
         <a href="/groups" class="chat-back" aria-label="Retour">←</a>
         <a href="/groups/${g.id}/info" class="chat-title">
@@ -413,7 +505,11 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
           <span><b>${esc(g.name)}</b><small>${n} membre${n > 1 ? 's' : ''} · touchez pour les infos</small></span>
         </a>
         <button type="button" class="chat-invite" id="invite-btn" data-link="/g/${esc(g.inviteCode)}" title="Inviter">＋👤</button>
-      </header>
+      </header>`
+    const html = `
+    ${GROUP_CSS}
+    <div class="chat" id="chat" data-group="${g.id}" data-me="${esc(user.uid)}" data-admin="${admin ? 1 : 0}">
+      ${head}
       <div id="pinned" class="pinned" hidden>
         <span>📌</span><button type="button" id="pinned-text" class="pinned-text"></button>
         ${admin ? '<button type="button" id="unpin" aria-label="Désépingler">✕</button>' : ''}
@@ -426,7 +522,7 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     </div>
     <script src="/static/media.js"></script>
     <script>SFGroups.chat()</script>`
-    return c.html(layout(g.name, html, user))
+    return c.html(layout(title, html, user))
   })
 
   // Messages (JSON) : ?after=DATE ISO (nouveaux), ?before=DATE ISO (anciens), sinon les 50 derniers.
@@ -486,7 +582,12 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     const body = await c.req.json().catch(() => ({})) as any
     const text = String(body.content || '').trim()
     if (!text || text.length > MAX_MSG) return c.json({ error: 'Message vide ou trop long' }, 400)
-    return c.json({ message: await writeMessage(db, g, user, db.newId(), text, body.reply_to_id) })
+    try {
+      return c.json({ message: await writeMessage(db, g, user, db.newId(), text, body.reply_to_id) })
+    } catch (e) {
+      if (g.direct && e instanceof FirebaseError && e.denied) return c.json({ error: 'Cette personne ne reçoit pas vos messages.' }, 403)
+      throw e
+    }
   })
 
   // Photo ou message vocal (formulaire multipart : file, kind, caption, duration_ms, reply_to_id)
@@ -515,6 +616,7 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
       return c.json({ message: await writeMessage(db, g, user, mid, caption, form['reply_to_id'], media) })
     } catch (e) {
       await storage.remove(path)
+      if (g.direct && e instanceof FirebaseError && e.denied) return c.json({ error: 'Cette personne ne reçoit pas vos messages.' }, 403)
       throw e
     }
   })
@@ -565,6 +667,11 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     const db: Firestore = c.get('db')
     const g = await loadGroup(db, c.req.param('id'), user.uid)
     if (!g) return c.redirect('/groups')
+    // Conversation privée : les « infos » sont le profil de la personne
+    if (g.direct) {
+      const other = await db.get(`users/${otherOf(g, user.uid)}`).catch(() => null)
+      return c.redirect(other?.data.username ? `/profile/${encodeURIComponent(String(other.data.username))}` : `/groups/${g.id}`)
+    }
     const admin = isAdmin(g, user.uid)
     const owner = g.ownerId === user.uid
     const profiles = await db.getAll(g.memberIds.map(u => `users/${u}`))
@@ -837,6 +944,10 @@ const GROUP_CSS = `<style>
 .chat-title b{display:block;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chat-title small{display:block;font-size:12px;color:#65676B}
 .chat-invite{background:#e7f3ff;color:#1877F2;padding:8px 10px;font-size:14px;border-radius:20px}
+.chat-call{display:flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:50%;background:#e7f3ff;font-size:19px;flex-shrink:0;margin-left:4px}
+.chat-call:hover{text-decoration:none;background:#d8e9ff}
+.g-cta-soft{background:#e7f3ff;color:#1877F2}
+.g-dm{background:none!important;padding:0!important}
 .pinned{display:flex;align-items:center;gap:8px;background:#fff;padding:8px 14px;border-bottom:1px solid #e4e6eb;font-size:14px}
 .pinned-text{flex:1;text-align:left;background:none;padding:0;font-weight:400;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#050505}
 .pinned button:last-child{background:none;padding:0 4px;color:#65676B}

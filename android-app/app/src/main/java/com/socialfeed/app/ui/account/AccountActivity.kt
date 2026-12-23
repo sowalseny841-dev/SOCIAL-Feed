@@ -214,7 +214,8 @@ class AccountActivity : AppCompatActivity() {
         val uid = user.uid
 
         Push.unregister()
-        runCatching { GroupRepository.myGroups().first() }.getOrDefault(emptyList()).forEach { g ->
+        // Les conversations privées sont effacées par la fonction serveur cleanupDeletedUser
+        runCatching { GroupRepository.myGroups().first() }.getOrDefault(emptyList()).filter { !it.direct }.forEach { g ->
             runCatching { GroupRepository.leave(g) }
         }
         Social.deleteMyData()

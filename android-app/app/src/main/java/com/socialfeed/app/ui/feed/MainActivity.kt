@@ -540,7 +540,7 @@ class MainActivity : AppCompatActivity() {
                     binding.tvGroupsBadge.visibility = if (total > 0) View.VISIBLE else View.GONE
                     binding.tvGroupsBadge.text = if (total > 99) "99+" else total.toString()
                     binding.btnNavGroups.contentDescription =
-                        if (total > 0) "Groupes, $total messages non lus" else "Groupes"
+                        if (total > 0) "Discussions, $total messages non lus" else "Discussions"
                 }
             }
         }

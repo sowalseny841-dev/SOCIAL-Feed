@@ -113,6 +113,33 @@ object GroupRepository {
         return ref.id
     }
 
+    /**
+     * Ouvre (ou crée) la conversation privée avec [otherUid] ; renvoie son id.
+     * Refusée par les règles si l'autre personne nous a bloqués.
+     */
+    suspend fun openDirect(otherUid: String, otherName: String): String {
+        val me = me()
+        if (otherUid == me.uid) throw GroupException("Vous ne pouvez pas vous écrire à vous-même")
+        val id = directId(me.uid, otherUid)
+        val ref = groupRef(id)
+        // La lecture d'une conversation qui n'existe pas encore est refusée : on la crée alors.
+        val exists = try { ref.get().await().exists() } catch (e: FirebaseFirestoreException) { false }
+        if (exists) return id
+        val ids = listOf(me.uid, otherUid).sorted()
+        try {
+            ref.set(mapOf(
+                "direct" to true, "name" to "", "emoji" to "", "description" to "", "ownerId" to "",
+                "adminIds" to emptyList<String>(), "memberIds" to ids,
+                "memberNames" to mapOf(me.uid to me.displayName, otherUid to otherName.ifBlank { "Membre" }),
+                "unread" to mapOf(ids[0] to 0, ids[1] to 0), "onlyAdminsPost" to false,
+                "createdAt" to FieldValue.serverTimestamp(), "updatedAt" to FieldValue.serverTimestamp()
+            )).await()
+        } catch (e: FirebaseFirestoreException) {
+            throw GroupException("Impossible d'écrire à cette personne.")
+        }
+        return id
+    }
+
     data class InvitePreview(val code: String, val groupId: String, val name: String, val emoji: String)
 
     suspend fun previewInvite(rawCode: String): InvitePreview {
@@ -347,7 +374,7 @@ object GroupRepository {
             batch.commit().await()
         }
         val batch = db.batch()
-        batch.delete(db.collection("invites").document(group.inviteCode))
+        if (group.inviteCode.isNotEmpty()) batch.delete(db.collection("invites").document(group.inviteCode))
         batch.delete(groupRef(group.id))
         batch.commit().await()
     }

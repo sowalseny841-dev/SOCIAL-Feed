@@ -331,11 +331,63 @@
       api('/api/groups/unread').then(function (d) { b.textContent = d.unread > 99 ? '99+' : d.unread; b.hidden = !d.unread; }).catch(function () {});
     }
     refresh(); setInterval(refresh, 20000);
+    incomingCalls();
     // 🔔 : nouveautés (J'aime, commentaires, abonnés) depuis la dernière visite — une fois par page
     var n = document.getElementById('nav-notif-badge');
     if (n && location.pathname !== '/notifications') {
       api('/api/notifications/count').then(function (d) { n.textContent = d.count > 99 ? '99+' : d.count; n.hidden = !d.count; }).catch(function () {});
     }
+  }
+
+  // Appel entrant : bandeau « Bob vous appelle » avec Décrocher / Refuser (vérifié toutes les 5 s)
+  function incomingCalls() {
+    if (!document.getElementById('nav-groups-badge') || /^\/call\//.test(location.pathname)) return;
+    var shown = null, dismissed = {}, ring = null;
+    function stopRing() { if (ring) { ring(); ring = null; } }
+    function ringtone() {
+      try {
+        var ctx = new (window.AudioContext || window.webkitAudioContext)();
+        var beep = function () {
+          [0, 0.35].forEach(function (d) {
+            var o = ctx.createOscillator(), g = ctx.createGain();
+            o.frequency.value = 880; g.gain.value = 0.12; o.connect(g); g.connect(ctx.destination);
+            o.start(ctx.currentTime + d); o.stop(ctx.currentTime + d + 0.25);
+          });
+        };
+        beep(); var t = setInterval(beep, 2000);
+        return function () { clearInterval(t); ctx.close(); };
+      } catch (e) { return null; }
+    }
+    function hide() { stopRing(); if (shown) { shown.el.remove(); shown = null; } }
+    function show(c) {
+      hide();
+      var el = document.createElement('div');
+      el.className = 'incoming'; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-label', 'Appel entrant');
+      el.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:1100;width:min(94vw,420px);background:#0b141a;color:#fff;border-radius:18px;padding:16px;box-shadow:0 8px 30px rgba(0,0,0,.4);display:flex;align-items:center;gap:12px';
+      var txt = document.createElement('div'); txt.style.cssText = 'flex:1;min-width:0';
+      var b = document.createElement('b'); b.textContent = c.name || 'Quelqu\'un';
+      b.style.cssText = 'display:block;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+      var sm = document.createElement('small'); sm.textContent = c.video ? '📹 Appel vidéo entrant…' : '📞 Appel vocal entrant…'; sm.style.color = '#d1d7db';
+      txt.appendChild(b); txt.appendChild(sm);
+      function btn(label, bg, aria) { var x = document.createElement('button'); x.type = 'button'; x.textContent = label; x.setAttribute('aria-label', aria); x.style.cssText = 'width:52px;height:52px;border-radius:50%;border:none;font-size:22px;cursor:pointer;color:#fff;background:' + bg; return x; }
+      var no = btn('✕', '#e53935', 'Refuser'), yes = btn(c.video ? '📹' : '📞', '#25d366', 'Décrocher');
+      no.className = 'in-decline'; yes.className = 'in-accept';
+      no.onclick = function () { dismissed[c.id] = 1; hide(); fetch('/api/calls/' + c.id + '/hangup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); };
+      yes.onclick = function () { stopRing(); location.href = '/call/' + c.id; };
+      el.appendChild(txt); el.appendChild(no); el.appendChild(yes);
+      document.body.appendChild(el);
+      shown = { id: c.id, el: el };
+      ring = ringtone();
+    }
+    function check() {
+      if (document.hidden) return;
+      api('/api/calls/incoming').then(function (d) {
+        var c = d.call;
+        if (!c || dismissed[c.id]) { if (shown && (!c || c.id !== shown.id)) hide(); return; }
+        if (!shown || shown.id !== c.id) show(c);
+      }).catch(function () {});
+    }
+    check(); setInterval(check, 5000);
   }
 
   window.SFGroups = { chat: chat, memberPicker: memberPicker, copy: copy, share: share, navBadge: navBadge };

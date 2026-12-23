@@ -237,6 +237,8 @@ class GroupChatActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
         binding.headerInfo.setOnClickListener { openInfo() }
         binding.btnInvite.setOnClickListener { group?.let { GroupUi.shareInvite(this, it) } }
+        binding.btnCall.setOnClickListener { group?.let { com.socialfeed.app.calls.CallActivity.start(this, it, video = false) } }
+        binding.btnVideo.setOnClickListener { group?.let { com.socialfeed.app.calls.CallActivity.start(this, it, video = true) } }
         binding.btnCancelReply.setOnClickListener { cancelReply() }
         binding.btnSend.setOnClickListener { send() }
         binding.btnNewMessages.setOnClickListener { scrollToBottom(smooth = true) }
@@ -313,10 +315,22 @@ class GroupChatActivity : AppCompatActivity() {
     }
 
     private fun render(g: Group) {
-        binding.tvEmoji.text = g.emoji
-        binding.tvName.text = g.name
-        val n = g.memberIds.size
-        binding.tvSubtitle.text = "$n membre${if (n > 1) "s" else ""} · touchez pour les infos"
+        val myUid = GroupRepository.uid
+        binding.tvName.text = g.titleFor(myUid)
+        binding.btnInvite.visibility = if (g.direct) View.GONE else View.VISIBLE
+        binding.btnCall.visibility = if (g.direct) View.VISIBLE else View.GONE
+        binding.btnVideo.visibility = if (g.direct) View.VISIBLE else View.GONE
+        if (g.direct) {
+            binding.tvEmoji.text = GroupUi.initials(g.titleFor(myUid))
+            binding.tvEmoji.textSize = 15f
+            binding.tvEmoji.setTextColor(0xFFFFFFFF.toInt())
+            binding.tvEmoji.background = GroupUi.circle(GroupUi.colorFor(g.otherOf(myUid)))
+            binding.tvSubtitle.text = "Message privé · voir le profil"
+        } else {
+            binding.tvEmoji.text = g.emoji
+            val n = g.memberIds.size
+            binding.tvSubtitle.text = "$n membre${if (n > 1) "s" else ""} · touchez pour les infos"
+        }
 
         val me = GroupRepository.uid
         val canPost = g.canPost(me)
@@ -349,7 +363,10 @@ class GroupChatActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 binding.etMessage.setText(text)
                 binding.etMessage.setSelection(text.length)
-                GroupUi.toast(this@GroupChatActivity, GroupUi.errorText(e))
+                val denied = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code ==
+                    com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                GroupUi.toast(this@GroupChatActivity,
+                    if (denied && g.direct) "Cette personne ne reçoit pas vos messages." else GroupUi.errorText(e))
             } finally {
                 sending = false
                 binding.btnSend.isEnabled = true
@@ -602,6 +619,8 @@ class GroupChatActivity : AppCompatActivity() {
     }
 
     private fun openInfo() {
+        // En privé, les « infos » sont le profil de l'autre personne
+        group?.takeIf { it.direct }?.let { com.socialfeed.app.ui.feed.ProfileActivity.open(this, it.otherOf(GroupRepository.uid)); return }
         startActivity(Intent(this, GroupInfoActivity::class.java).putExtra(EXTRA_GROUP_ID, groupId))
     }
 

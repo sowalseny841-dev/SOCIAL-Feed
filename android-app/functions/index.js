@@ -21,7 +21,9 @@ const { getStorage } = require('firebase-admin/storage');
 const {
   sendGroupNotification, deleteUserData, cleanupDeletedPost, cleanupMessageMedia, cleanupDeletedGroup,
   sendActivityNotification, syncAvatar,
+  sendCallNotification, sendCallEnded, recordCallEnd, iceServers,
 } = require('./src/logic');
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
 
 const REGION = 'europe-west1';
 
@@ -82,6 +84,28 @@ exports.syncAvatar = onDocumentUpdated('users/{userId}', async (event) => {
   if (!after || (before && before.avatarUrl === after.avatarUrl)) return;
   const r = await syncAvatar(getFirestore(), getStorage().bucket(), event.params.userId, before, after);
   logger.info('photo de profil propagée', { uid: event.params.userId, ...r });
+});
+
+/** Appel entrant → le téléphone de la personne appelée sonne. */
+exports.notifyCall = onDocumentCreated('calls/{callId}', async (event) => {
+  const call = event.data && event.data.data();
+  await sendCallNotification(getFirestore(), getMessaging(), event.params.callId, call);
+});
+
+/** Appel décroché, refusé, annulé ou terminé → fin de sonnerie et historique dans la conversation. */
+exports.updateCall = onDocumentUpdated('calls/{callId}', async (event) => {
+  const before = event.data && event.data.before.data();
+  const after = event.data && event.data.after.data();
+  if (!before || !after || before.status === after.status) return;
+  const db = getFirestore();
+  if (before.status === 'ringing') await sendCallEnded(db, getMessaging(), event.params.callId, after);
+  await recordCallEnd(db, event.params.callId, before, after);
+});
+
+/** Serveurs STUN / TURN pour établir les appels (identifiants TURN temporaires). */
+exports.iceServers = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Connexion requise');
+  return iceServers();
 });
 
 /** Groupe supprimé → tous ses fichiers (photos, vocaux) sont effacés. */

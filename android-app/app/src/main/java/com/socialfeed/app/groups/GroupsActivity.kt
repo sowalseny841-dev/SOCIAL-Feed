@@ -48,13 +48,26 @@ class GroupAdapter(
     override fun onBindViewHolder(h: VH, position: Int) {
         val g = getItem(position)
         val b = h.b
-        b.tvEmoji.text = g.emoji
-        b.tvName.text = if (g.isMuted(myUid)) "${g.name} 🔕" else g.name
+        val title = g.titleFor(myUid)
+        if (g.direct) {
+            // Conversation privée : initiales colorées de l'autre personne, comme sur son profil
+            val other = g.otherOf(myUid)
+            b.tvEmoji.text = GroupUi.initials(title)
+            b.tvEmoji.textSize = 18f
+            b.tvEmoji.setTextColor(0xFFFFFFFF.toInt())
+            b.tvEmoji.background = GroupUi.circle(GroupUi.colorFor(other))
+        } else {
+            b.tvEmoji.text = g.emoji
+            b.tvEmoji.textSize = 26f
+            b.tvEmoji.background = androidx.core.content.ContextCompat.getDrawable(b.root.context, com.socialfeed.app.R.drawable.bg_emoji_circle)
+        }
+        b.tvName.text = if (g.isMuted(myUid)) "$title 🔕" else title
         val lm = g.lastMessage
         b.tvPreview.text = when {
             lm == null || lm.text.isEmpty() -> "Aucun message — dites bonjour 👋"
             lm.system -> lm.text
             lm.senderId == myUid -> "Vous : ${lm.text}"
+            g.direct -> lm.text
             else -> "${lm.senderName.substringBefore(' ')} : ${lm.text}"
         }
         b.tvTime.text = GroupUi.shortWhen(lm?.at ?: g.updatedAt)
@@ -62,7 +75,7 @@ class GroupAdapter(
         b.tvBadge.visibility = if (unread > 0) View.VISIBLE else View.GONE
         b.tvBadge.text = if (unread > 99) "99+" else unread.toString()
         b.tvTime.setTextColor(if (unread > 0) 0xFF1877F2.toInt() else 0xFF65676B.toInt())
-        b.root.contentDescription = "${g.name}, ${if (unread > 0) "$unread non lus" else "aucun non lu"}"
+        b.root.contentDescription = "$title, ${if (unread > 0) "$unread non lus" else "aucun non lu"}"
         b.root.setOnClickListener { onClick(g) }
     }
 
@@ -88,7 +101,7 @@ class GroupsActivity : AppCompatActivity() {
 
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        supportActionBar?.title = "Groupes"
+        supportActionBar?.title = "Discussions"
         binding.toolbar.setNavigationOnClickListener { finish() }
 
         vm = ViewModelProvider(this)[GroupsViewModel::class.java]
@@ -99,6 +112,7 @@ class GroupsActivity : AppCompatActivity() {
 
         binding.btnCreateGroup.setOnClickListener { showCreate() }
         binding.btnJoinGroup.setOnClickListener { showJoin() }
+        binding.btnNewMessage.setOnClickListener { showNewMessage() }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -131,6 +145,60 @@ class GroupsActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    /** Nouveau message privé : recherche par nom ou @pseudo, puis ouverture de la conversation. */
+    private fun showNewMessage() {
+        val pad = GroupUi.dp(this, 24)
+        val input = EditText(this).apply {
+            hint = "Nom ou @pseudo"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        val results = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, GroupUi.dp(this@GroupsActivity, 8), pad, 0)
+            addView(input); addView(results)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("✉️ Nouveau message")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setNegativeButton("Annuler", null)
+            .create()
+        var job: kotlinx.coroutines.Job? = null
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                job?.cancel()
+                val q = s?.toString().orEmpty()
+                job = lifecycleScope.launch {
+                    kotlinx.coroutines.delay(300)
+                    val users = runCatching { GroupRepository.searchUsers(q) }.getOrDefault(emptyList())
+                        .filter { it.uid != GroupRepository.uid }
+                    results.removeAllViews()
+                    if (q.isNotBlank() && users.isEmpty()) results.addView(android.widget.TextView(this@GroupsActivity).apply {
+                        text = "Aucun résultat"; setPadding(0, pad / 2, 0, pad / 2); setTextColor(0xFF65676B.toInt())
+                    })
+                    users.forEach { u ->
+                        results.addView(android.widget.TextView(this@GroupsActivity).apply {
+                            text = "${u.displayName}  @${u.username}"
+                            textSize = 16f
+                            setPadding(0, pad / 2, 0, pad / 2)
+                            setOnClickListener {
+                                lifecycleScope.launch {
+                                    runCatching { GroupRepository.openDirect(u.uid, u.displayName) }
+                                        .onSuccess { dialog.dismiss(); openChat(it) }
+                                        .onFailure { GroupUi.toast(this@GroupsActivity, GroupUi.errorText(it)) }
+                                }
+                            }
+                        })
+                    }
+                }
+            }
+        })
+        dialog.show()
+        input.requestFocus()
     }
 
     /** Rejoindre : le code est pré-rempli s'il se trouve dans le presse-papiers (message d'invitation copié). */

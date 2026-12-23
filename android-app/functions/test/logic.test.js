@@ -8,7 +8,9 @@ const { getStorage } = require('firebase-admin/storage');
 const {
   buildGroupNotification, sendGroupNotification, deleteUserData, cleanupDeletedPost,
   buildActivityNotification, sendActivityNotification,
-  cleanupMessageMedia, cleanupDeletedGroup, syncAvatar, previewText,
+  cleanupMessageMedia, cleanupDeletedGroup, syncAvatar,
+  buildCallNotification, sendCallNotification, recordCallEnd, callSummary, iceServers,
+  previewText,
 } = require('../src/logic');
 
 initializeApp({ projectId: 'socialfeed-functions-test', storageBucket: 'socialfeed-functions-test.appspot.com' });
@@ -267,6 +269,80 @@ test('photo de profil : recopiée sur publications et commentaires, ancienne eff
   assert.deepEqual(await syncAvatar(db, bucket, 'alice', { avatarUrl: 'a' }, { avatarUrl: 'a' }), { posts: 0, comments: 0 });
   await syncAvatar(db, bucket, 'alice', { avatarUrl: 'a', avatarPath: 'avatars/bob/x.jpg' }, { avatarUrl: 'b' });
   assert.equal(await fileExists('avatars/bob/x.jpg'), true);
+});
+
+test('conversation privée : notification au nom de la personne', async () => {
+  await seed();
+  await db.doc('groups/dm_alice_bob').set({ direct: true, name: '', memberIds: ['alice', 'bob'], adminIds: [], memberNames: {} });
+  const n = await buildGroupNotification(db, 'dm_alice_bob', 'm1', { senderId: 'bob', senderName: 'Bob', text: 'Salut', system: false, deleted: false });
+  assert.equal(n.data.direct, 'true'); assert.equal(n.data.groupName, 'Bob');
+  assert.deepEqual(n.targets.map((t) => t.uid), ['alice']);
+});
+
+test('appel entrant : sonnerie chez la personne appelée, sauf si bloqué', async () => {
+  await seed();
+  const call = { callerId: 'bob', calleeId: 'alice', callerName: 'Bob', groupId: 'dm_alice_bob', video: true, status: 'ringing' };
+  const n = await buildCallNotification(db, 'c1', call);
+  assert.equal(n.data.type, 'call'); assert.equal(n.data.video, 'true'); assert.equal(n.data.callerName, 'Bob');
+  assert.deepEqual(n.targets.map((t) => t.token), ['tok-alice']);
+  // charlie a bloqué bob
+  assert.equal(await buildCallNotification(db, 'c2', { ...call, calleeId: 'charlie' }), null);
+  assert.equal(await buildCallNotification(db, 'c3', { ...call, status: 'ended' }), null);
+  const fake = fakeMessaging();
+  await sendCallNotification(db, fake, 'c1', call);
+  assert.equal(fake.calls[0].android.ttl, 45000);
+  assert.equal(fake.calls[0].android.priority, 'high');
+});
+
+test('fin d\'appel : historique dans la conversation', async () => {
+  await seed();
+  await db.doc('groups/dm_alice_bob').set({ direct: true, memberIds: ['alice', 'bob'], unread: { alice: 0, bob: 0 } });
+  const t0 = new Date('2026-12-23T10:00:00Z');
+  const base = { callerId: 'bob', calleeId: 'alice', groupId: 'dm_alice_bob', video: false };
+  const text = await recordCallEnd(db, 'c1', { ...base, status: 'accepted' },
+    { ...base, status: 'ended', answeredAt: t0, endedAt: new Date(t0.getTime() + 151000) });
+  assert.equal(text, '📞 Appel vocal · 2:31');
+  const m = await db.doc('groups/dm_alice_bob/messages/call_c1').get();
+  assert.equal(m.get('system'), true); assert.equal(m.get('text'), '📞 Appel vocal · 2:31');
+  assert.equal((await db.doc('groups/dm_alice_bob').get()).get('lastMessage.text'), '📞 Appel vocal · 2:31');
+  await recordCallEnd(db, 'c2', { ...base, status: 'ringing' }, { ...base, video: true, status: 'missed' });
+  const g = (await db.doc('groups/dm_alice_bob').get()).data();
+  assert.equal(g.lastMessage.text, '📞 Appel vidéo manqué'); assert.equal(g.unread.alice, 1);
+  // pas de doublon pour un appel déjà terminé
+  assert.equal(await recordCallEnd(db, 'c2', { ...base, status: 'missed' }, { ...base, status: 'ended' }), null);
+  assert.equal(callSummary({ ...base, status: 'declined' }), '📞 Appel vocal refusé');
+  assert.equal(callSummary({ ...base, status: 'ended' }), '📞 Appel vocal annulé');
+});
+
+test('serveurs ICE : STUN par défaut, TURN Cloudflare si configuré', async () => {
+  const def = await iceServers({}, async () => { throw new Error('ne doit pas être appelé'); });
+  assert.equal(def.turn, false); assert.ok(def.iceServers[0].urls[0].startsWith('stun:'));
+  let seen;
+  const ok = await iceServers({ TURN_KEY_ID: 'k1', TURN_API_TOKEN: 'secret' }, async (url, init) => {
+    seen = { url, init };
+    return { ok: true, json: async () => ({ iceServers: [{ urls: ['turn:turn.cloudflare.com:3478?transport=udp'], username: 'u', credential: 'c' }] }) };
+  });
+  assert.equal(ok.turn, true); assert.equal(ok.iceServers.at(-1).username, 'u');
+  assert.ok(seen.url.includes('/turn/keys/k1/')); assert.equal(seen.init.headers.Authorization, 'Bearer secret');
+  const failed = await iceServers({ TURN_KEY_ID: 'k1', TURN_API_TOKEN: 'x' }, async () => ({ ok: false, status: 401 }));
+  assert.equal(failed.turn, false);
+});
+
+test('suppression de compte : conversations privées et appels effacés', async () => {
+  await seed();
+  await db.doc('groups/dm_alice_bob').set({ direct: true, memberIds: ['alice', 'bob'], adminIds: [] });
+  await db.doc('groups/dm_alice_bob/messages/m1').set({ senderId: 'bob', text: 'x' });
+  await put('groups/dm_alice_bob/bob/v.m4a');
+  await db.doc('calls/c1').set({ callerId: 'alice', calleeId: 'bob', status: 'ended' });
+  await db.doc('calls/c2').set({ callerId: 'bob', calleeId: 'alice', status: 'missed' });
+  await db.doc('calls/c3').set({ callerId: 'bob', calleeId: 'charlie', status: 'missed' });
+  await deleteUserData(db, 'alice', bucket);
+  assert.equal((await db.doc('groups/dm_alice_bob').get()).exists, false);
+  assert.equal((await db.doc('groups/dm_alice_bob/messages/m1').get()).exists, false);
+  assert.equal(await fileExists('groups/dm_alice_bob/bob/v.m4a'), false);
+  assert.equal((await db.doc('calls/c1').get()).exists, false);
+  assert.equal((await db.doc('calls/c2').get()).exists, false);
+  assert.equal((await db.doc('calls/c3').get()).exists, true);
 });
 
 test.after(() => FieldValue && reset());

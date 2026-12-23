@@ -31,6 +31,12 @@ class GroupInfoActivity : AppCompatActivity() {
         binding = ActivityGroupInfoBinding.inflate(layoutInflater)
         setContentView(binding.root)
         groupId = intent.getStringExtra(GroupChatActivity.EXTRA_GROUP_ID) ?: run { finish(); return }
+        // Une conversation privée n'a pas de page d'infos : on montre le profil de l'autre personne
+        if (groupId.startsWith("dm_")) {
+            groupId.removePrefix("dm_").split("_").firstOrNull { it != GroupRepository.uid }
+                ?.let { com.socialfeed.app.ui.feed.ProfileActivity.open(this, it) }
+            finish(); return
+        }
 
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)

@@ -85,6 +85,9 @@ class ProfileActivity : AppCompatActivity() {
         header.btnAccount.visibility = if (own) View.VISIBLE else View.GONE
         header.btnAccount.setOnClickListener { startActivity(Intent(this, AccountActivity::class.java)) }
         header.btnFollow.setOnClickListener { toggleFollow() }
+        header.btnMessage.setOnClickListener { openDirect(call = null) }
+        header.btnCallProfile.setOnClickListener { openDirect(call = false) }
+        header.btnVideoProfile.setOnClickListener { openDirect(call = true) }
         header.tvFollowers.setOnClickListener { showList("followers") }
         header.tvFollowing.setOnClickListener { showList("following") }
 
@@ -133,6 +136,28 @@ class ProfileActivity : AppCompatActivity() {
                 following = runCatching { Social.isFollowing(userId) }.getOrDefault(false)
                 renderFollow()
                 header.btnFollow.visibility = View.VISIBLE
+                header.contactRow.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    /** Ouvre la conversation privée ; [call] : null = écrire, false = appel vocal, true = appel vidéo. */
+    private fun openDirect(call: Boolean?) {
+        val p = person ?: return
+        header.btnMessage.isEnabled = false
+        lifecycleScope.launch {
+            try {
+                val id = com.socialfeed.app.groups.GroupRepository.openDirect(p.uid, p.shownName)
+                if (call == null) {
+                    startActivity(Intent(this@ProfileActivity, com.socialfeed.app.groups.GroupChatActivity::class.java)
+                        .putExtra(com.socialfeed.app.groups.GroupChatActivity.EXTRA_GROUP_ID, id))
+                } else {
+                    com.socialfeed.app.calls.CallActivity.startFor(this@ProfileActivity, id, p.uid, p.shownName, call)
+                }
+            } catch (e: Exception) {
+                GroupUi.toast(this@ProfileActivity, GroupUi.errorText(e))
+            } finally {
+                header.btnMessage.isEnabled = true
             }
         }
     }

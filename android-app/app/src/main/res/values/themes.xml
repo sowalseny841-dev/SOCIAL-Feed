@@ -54,4 +54,28 @@
         <item name="android:textAllCaps">false</item>
     </style>
 
+    <!-- Écran d'appel -->
+    <style name="Theme.SocialFeed.Call" parent="Theme.SocialFeed">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">#0B141A</item>
+        <item name="android:navigationBarColor">#0B141A</item>
+    </style>
+
+    <style name="CallButton">
+        <item name="android:layout_width">60dp</item>
+        <item name="android:layout_height">60dp</item>
+        <item name="android:layout_marginStart">7dp</item>
+        <item name="android:layout_marginEnd">7dp</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">24sp</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <style name="CallButtonBig" parent="CallButton">
+        <item name="android:layout_width">76dp</item>
+        <item name="android:layout_height">76dp</item>
+        <item name="android:textSize">30sp</item>
+        <item name="android:textColor">#FFFFFF</item>
+    </style>
 </resources>

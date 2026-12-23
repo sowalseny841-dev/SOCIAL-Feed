@@ -24,6 +24,14 @@ class FCMService : FirebaseMessagingService() {
             GroupNotifications.show(this, message.data)
             return
         }
+        if (message.data["type"] == "call") {
+            com.socialfeed.app.calls.IncomingCalls.onPush(this, message.data)
+            return
+        }
+        if (message.data["type"] == "call_end") {
+            message.data["callId"]?.let { com.socialfeed.app.calls.IncomingCalls.cancel(this, it) }
+            return
+        }
         if (message.data["type"] == "activity") {
             com.socialfeed.app.social.ActivityNotifications.show(this, message.data)
             return

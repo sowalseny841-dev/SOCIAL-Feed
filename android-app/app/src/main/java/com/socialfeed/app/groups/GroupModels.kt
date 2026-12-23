@@ -39,8 +39,14 @@ data class Group(
     val lastMessage: LastMessage?,
     val updatedAt: Timestamp?,
     val unread: Map<String, Long>,
-    val mutedBy: List<String> = emptyList()
+    val mutedBy: List<String> = emptyList(),
+    /** Conversation privée à deux (id « dm_{uidA}_{uidB} », sans admin ni code d'invitation) */
+    val direct: Boolean = false
 ) {
+    /** L'autre personne d'une conversation privée */
+    fun otherOf(uid: String) = memberIds.firstOrNull { it != uid } ?: uid
+    /** Nom affiché : celui du groupe, ou celui de l'autre personne en privé */
+    fun titleFor(uid: String) = if (direct) nameOf(otherOf(uid)) else name
     fun isMuted(uid: String) = uid in mutedBy
     fun isAdmin(uid: String) = uid in adminIds
     fun canPost(uid: String) = !onlyAdminsPost || isAdmin(uid)
@@ -75,6 +81,7 @@ data class Group(
                 },
                 updatedAt = doc.getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
                 mutedBy = (doc.get("mutedBy") as? List<String>) ?: emptyList(),
+                direct = doc.getBoolean("direct") ?: false,
                 unread = ((doc.get("unread") as? Map<String, Any?>) ?: emptyMap())
                     .mapValues { (it.value as? Number)?.toLong() ?: 0L }
             )
@@ -137,6 +144,9 @@ data class GroupMessage(
 }
 
 data class UserLite(val uid: String, val username: String, val displayName: String)
+
+/** Id de la conversation privée entre deux personnes (le même sur le site et l'appli). */
+fun directId(a: String, b: String) = "dm_" + listOf(a, b).sorted().joinToString("_")
 
 /** Codes d'invitation lisibles : 8 caractères sans lettres ambiguës (pas de O/0, I/1/L). */
 object InviteCodes {

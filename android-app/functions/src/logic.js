@@ -48,8 +48,10 @@ async function buildGroupNotification(db, groupId, messageId, message) {
       type: 'group_message',
       groupId,
       messageId,
-      groupName: String(group.name || 'Groupe'),
-      groupEmoji: String(group.emoji || '💬'),
+      // Conversation privée : la notification porte le nom de la personne
+      direct: group.direct ? 'true' : 'false',
+      groupName: group.direct ? String(message.senderName || 'Message privé') : String(group.name || 'Groupe'),
+      groupEmoji: group.direct ? '💬' : String(group.emoji || '💬'),
       senderName: String(message.senderName || ''),
       text: text.length > MAX_PREVIEW ? text.slice(0, MAX_PREVIEW) + '…' : text,
     },
@@ -102,6 +104,114 @@ async function syncAvatar(db, bucket, uid, before, after) {
     await deleteFile(bucket, oldPath);
   }
   return { posts: posts.size, comments: comments.size };
+}
+
+// ── Appels audio / vidéo ────────────────────────────────────────────────────
+const CALL_RING_MS = 45000;
+
+/** Appel entrant : notification « data » haute priorité sur les téléphones de la personne appelée. */
+async function buildCallNotification(db, callId, call) {
+  if (!call || call.status !== 'ringing' || !call.calleeId) return null;
+  const [blocked, devices] = await Promise.all([
+    db.doc(`users/${call.calleeId}/blocked/${call.callerId}`).get(),
+    db.collection(`users/${call.calleeId}/devices`).get(),
+  ]);
+  if (blocked.exists) return null;
+  const targets = [];
+  devices.forEach((d) => { if (d.get('token')) targets.push({ uid: call.calleeId, token: d.get('token') }); });
+  if (!targets.length) return null;
+  return {
+    targets,
+    data: {
+      type: 'call', callId,
+      callerId: String(call.callerId), callerName: String(call.callerName || 'Quelqu\'un'),
+      groupId: String(call.groupId || ''), video: call.video ? 'true' : 'false',
+    },
+  };
+}
+
+async function sendCallNotification(db, messaging, callId, call) {
+  return deliver(db, messaging, await buildCallNotification(db, callId, call), `call-${callId}`, { ttl: CALL_RING_MS });
+}
+
+/** Fin de sonnerie (décroché ailleurs, annulé, manqué) : le téléphone arrête de sonner. */
+async function sendCallEnded(db, messaging, callId, call) {
+  if (!call || !call.calleeId) return { sent: 0, pruned: 0 };
+  const devices = await db.collection(`users/${call.calleeId}/devices`).get();
+  const targets = [];
+  devices.forEach((d) => { if (d.get('token')) targets.push({ uid: call.calleeId, token: d.get('token') }); });
+  if (!targets.length) return { sent: 0, pruned: 0 };
+  return deliver(db, messaging, { targets, data: { type: 'call_end', callId, status: String(call.status) } }, `call-${callId}`, { ttl: CALL_RING_MS });
+}
+
+function fmtDuration(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/** Texte du message d'historique laissé dans la conversation à la fin d'un appel. */
+function callSummary(call) {
+  const kind = call.video ? 'Appel vidéo' : 'Appel vocal';
+  const ms = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : t instanceof Date ? t.getTime() : 0);
+  if (call.status === 'ended' && call.answeredAt) {
+    const d = ms(call.endedAt) - ms(call.answeredAt);
+    return `📞 ${kind} · ${fmtDuration(d)}`;
+  }
+  if (call.status === 'declined') return `📞 ${kind} refusé`;
+  if (call.status === 'busy') return `📞 ${kind} : occupé(e)`;
+  if (call.status === 'ended') return `📞 ${kind} annulé`;
+  return `📞 ${kind} manqué`;
+}
+
+/** Appel terminé : message d'historique dans la conversation (« 📞 Appel vocal · 2:31 », « manqué »…). */
+async function recordCallEnd(db, callId, before, after) {
+  const final = ['ended', 'missed', 'declined', 'busy'];
+  if (!before || !after || final.includes(before.status) || !final.includes(after.status) || !after.groupId) return null;
+  const text = callSummary(after);
+  const g = db.doc(`groups/${after.groupId}`);
+  const snap = await g.get();
+  if (!snap.exists) return null;
+  const batch = db.batch();
+  batch.set(g.collection('messages').doc(`call_${callId}`), {
+    senderId: '', senderName: '', text, system: true, deleted: false, call: true,
+    callerId: after.callerId, createdAt: FieldValue.serverTimestamp(),
+  });
+  const update = {
+    lastMessage: { text, senderId: '', senderName: '', system: true, at: new Date() },
+    updatedAt: FieldValue.serverTimestamp(),
+  };
+  // Appel manqué : compte comme un message non lu pour la personne appelée
+  if (after.status === 'missed' || (after.status === 'ended' && !after.answeredAt)) {
+    update[`unread.${after.calleeId}`] = FieldValue.increment(1);
+  }
+  batch.update(g, update);
+  await batch.commit();
+  return text;
+}
+
+/**
+ * Serveurs de connexion pour les appels. Sans relais TURN, environ un appel sur cinq échoue
+ * sur les réseaux mobiles : si TURN_KEY_ID et TURN_API_TOKEN (Cloudflare Realtime) sont
+ * configurés, des identifiants temporaires (24 h) sont générés à chaque demande.
+ */
+const DEFAULT_ICE = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+async function iceServers(env = process.env, fetchFn = fetch) {
+  const keyId = env.TURN_KEY_ID, token = env.TURN_API_TOKEN;
+  if (!keyId || !token) return { iceServers: DEFAULT_ICE, turn: false };
+  try {
+    const res = await fetchFn(`https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(keyId)}/credentials/generate-ice-servers`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ttl: 86400 }),
+    });
+    if (!res.ok) throw new Error(`TURN ${res.status}`);
+    const body = await res.json();
+    const list = Array.isArray(body.iceServers) ? body.iceServers : body.iceServers ? [body.iceServers] : [];
+    if (!list.length) throw new Error('TURN vide');
+    return { iceServers: [...DEFAULT_ICE, ...list], turn: true };
+  } catch (e) {
+    return { iceServers: DEFAULT_ICE, turn: false };
+  }
 }
 
 /** Groupe supprimé : tous ses fichiers partent avec lui. */
@@ -161,7 +271,7 @@ async function sendActivityNotification(db, messaging, ev) {
 }
 
 /** Envoi FCM (par paquets de 500) et suppression des tokens devenus invalides. */
-async function deliver(db, messaging, built, collapseKey) {
+async function deliver(db, messaging, built, collapseKey, opts = {}) {
   if (!built) return { sent: 0, pruned: 0 };
   let sent = 0, pruned = 0;
   // FCM accepte au plus 500 tokens par envoi
@@ -170,7 +280,7 @@ async function deliver(db, messaging, built, collapseKey) {
     const res = await messaging.sendEachForMulticast({
       tokens: chunk.map((t) => t.token),
       data: built.data,
-      android: { priority: 'high', collapseKey: collapseKey.slice(0, 100) },
+      android: { priority: 'high', collapseKey: collapseKey.slice(0, 100), ...(opts.ttl ? { ttl: opts.ttl } : {}) },
     });
     sent += res.successCount;
     const deletions = [];
@@ -193,6 +303,13 @@ async function deleteUserData(db, uid, bucket = null) {
   // 1. Groupes : retirer le membre, garder toujours un admin, transmettre le rôle de créateur
   const groups = await db.collection('groups').where('memberIds', 'array-contains', uid).get();
   for (const g of groups.docs) {
+    // Conversation privée : supprimée entièrement (messages et fichiers)
+    if (g.get('direct') === true) {
+      await db.recursiveDelete(g.ref);
+      if (bucket) await bucket.deleteFiles({ prefix: `groups/${g.id}/` }).catch(() => {});
+      report.directDeleted = (report.directDeleted || 0) + 1;
+      continue;
+    }
     const deleted = await db.runTransaction(async (tx) => {
       const snap = await tx.get(g.ref);
       if (!snap.exists) return false;
@@ -275,6 +392,12 @@ async function deleteUserData(db, uid, bucket = null) {
   for (const p of posts.docs) await db.recursiveDelete(p.ref);
   report.postsDeleted = posts.size;
 
+  // Historique des appels
+  for (const field of ['callerId', 'calleeId']) {
+    const calls = await db.collection('calls').where(field, '==', uid).get();
+    await Promise.all(calls.docs.map((d) => d.ref.delete()));
+  }
+
   // 6. Profil, appareils et liste de blocage
   if (bucket) await bucket.deleteFiles({ prefix: `posts/${uid}/` }).catch(() => {});
   if (bucket) await bucket.deleteFiles({ prefix: `avatars/${uid}/` }).catch(() => {});
@@ -294,4 +417,5 @@ module.exports = {
   buildGroupNotification, sendGroupNotification, deleteUserData, cleanupDeletedPost,
   buildActivityNotification, sendActivityNotification,
   cleanupMessageMedia, cleanupDeletedGroup, previewText, syncAvatar,
+  buildCallNotification, sendCallNotification, sendCallEnded, recordCallEnd, callSummary, iceServers,
 };
