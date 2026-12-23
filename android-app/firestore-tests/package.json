@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project socialfeed-rules-test \"node rules.test.mjs ../firestore.rules\""
+    "test": "firebase emulators:exec --only firestore,storage --project socialfeed-rules-test \"node rules.test.mjs ../firestore.rules && node storage.test.mjs ../firestore.rules ../storage.rules\""
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^3.0.4",

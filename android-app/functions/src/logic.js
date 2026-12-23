@@ -39,7 +39,7 @@ async function buildGroupNotification(db, groupId, messageId, message) {
   }));
   if (!targets.length) return null;
 
-  const text = String(message.text || '');
+  const text = previewText(message);
   return {
     targets,
     // Message « data » : l'application construit elle-même la notification
@@ -54,6 +54,35 @@ async function buildGroupNotification(db, groupId, messageId, message) {
       text: text.length > MAX_PREVIEW ? text.slice(0, MAX_PREVIEW) + '…' : text,
     },
   };
+}
+
+/** Texte d'aperçu d'un message (notification, dernier message). */
+function previewText(message) {
+  const text = String(message.text || '').trim();
+  if (message.type === 'image') return text ? `📷 ${text}` : '📷 Photo';
+  if (message.type === 'audio') return '🎤 Message vocal';
+  return text;
+}
+
+/** Supprime un fichier Storage (sans erreur s'il n'existe plus). */
+async function deleteFile(bucket, path) {
+  if (!bucket || !path) return;
+  await bucket.file(path).delete({ ignoreNotFound: true }).catch(() => {});
+}
+
+/** Message « supprimé pour tout le monde » : sa photo ou son message vocal est effacé. */
+async function cleanupMessageMedia(bucket, before, after) {
+  const path = before && before.mediaPath;
+  if (!path) return false;
+  if (after && !after.deleted && after.mediaPath === path) return false;
+  await deleteFile(bucket, path);
+  return true;
+}
+
+/** Groupe supprimé : tous ses fichiers partent avec lui. */
+async function cleanupDeletedGroup(bucket, groupId) {
+  if (!bucket) return;
+  await bucket.deleteFiles({ prefix: `groups/${groupId}/` }).catch(() => {});
 }
 
 /** Envoie la notification et supprime les tokens devenus invalides. */
@@ -84,7 +113,7 @@ async function sendGroupNotification(db, messaging, groupId, messageId, message)
 }
 
 /** Supprime tout ce qui est rattaché à un compte supprimé (exigence Google Play). */
-async function deleteUserData(db, uid) {
+async function deleteUserData(db, uid, bucket = null) {
   const report = { groupsLeft: 0, groupsDeleted: 0, messagesAnonymized: 0, postsDeleted: 0, commentsDeleted: 0, likesRemoved: 0 };
 
   // 1. Groupes : retirer le membre, garder toujours un admin, transmettre le rôle de créateur
@@ -132,10 +161,11 @@ async function deleteUserData(db, uid) {
     msgs.docs.slice(i, i + 400).forEach((m) => {
       batch.update(m.ref, m.get('system')
         ? { senderId: '', senderName: '' }
-        : { deleted: true, text: '', senderId: '', senderName: 'Compte supprimé' });
+        : { deleted: true, text: '', mediaUrl: '', mediaPath: '', senderId: '', senderName: 'Compte supprimé' });
     });
     await batch.commit();
   }
+  await Promise.all(msgs.docs.map((m) => deleteFile(bucket, m.get('mediaPath'))));
   report.messagesAnonymized = msgs.size;
 
   // 3. Commentaires sur les posts des autres
@@ -165,15 +195,20 @@ async function deleteUserData(db, uid) {
   report.postsDeleted = posts.size;
 
   // 6. Profil, appareils et liste de blocage
+  if (bucket) await bucket.deleteFiles({ prefix: `posts/${uid}/` }).catch(() => {});
   await db.recursiveDelete(db.doc(`users/${uid}`));
   return report;
 }
 
 /** Publication supprimée : ses commentaires et ses « J'aime » partent avec elle. */
-async function cleanupDeletedPost(db, postId) {
+async function cleanupDeletedPost(db, postId, data = null, bucket = null) {
   const post = db.doc(`posts/${postId}`);
+  if (data && data.imagePath) await deleteFile(bucket, data.imagePath);
   await db.recursiveDelete(post.collection('comments'));
   await db.recursiveDelete(post.collection('likes'));
 }
 
-module.exports = { buildGroupNotification, sendGroupNotification, deleteUserData, cleanupDeletedPost };
+module.exports = {
+  buildGroupNotification, sendGroupNotification, deleteUserData, cleanupDeletedPost,
+  cleanupMessageMedia, cleanupDeletedGroup, previewText,
+};

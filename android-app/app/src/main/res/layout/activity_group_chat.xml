@@ -206,6 +206,75 @@
             android:tint="@color/text_secondary" />
     </LinearLayout>
 
+    <!-- Envoi d'une photo / d'un vocal en cours -->
+    <TextView
+        android:id="@+id/tvUploading"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#F0F2F5"
+        android:paddingStart="16dp"
+        android:paddingTop="6dp"
+        android:paddingEnd="16dp"
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp"
+        android:visibility="gone" />
+
+    <!-- Enregistrement d'un message vocal -->
+    <LinearLayout
+        android:id="@+id/recordBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#F0F2F5"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="8dp"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/btnRecCancel"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Annuler l'enregistrement"
+            android:src="@drawable/ic_delete" />
+
+        <View
+            android:id="@+id/recDot"
+            android:layout_width="12dp"
+            android:layout_height="12dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_rec_dot" />
+
+        <TextView
+            android:id="@+id/tvRecTime"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="0:00"
+            android:textColor="@color/text_primary"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:text="Enregistrement… touchez ➤ pour envoyer"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <ImageButton
+            android:id="@+id/btnRecSend"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="@drawable/bg_send_button"
+            android:contentDescription="Envoyer le message vocal"
+            android:src="@drawable/ic_send" />
+    </LinearLayout>
+
     <!-- Zone de saisie -->
     <LinearLayout
         android:id="@+id/composer"
@@ -215,6 +284,14 @@
         android:gravity="bottom"
         android:orientation="horizontal"
         android:padding="8dp">
+
+        <ImageButton
+            android:id="@+id/btnAttach"
+            android:layout_width="44dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Envoyer une photo"
+            android:src="@drawable/ic_photo" />
 
         <EditText
             android:id="@+id/etMessage"
@@ -234,6 +311,16 @@
             android:paddingBottom="10dp"
             android:textSize="16sp" />
 
+        <!-- 🎤 quand le champ est vide, ➤ dès qu'on écrit (comme sur le site) -->
+        <ImageButton
+            android:id="@+id/btnMic"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_send_button"
+            android:contentDescription="Enregistrer un message vocal"
+            android:src="@drawable/ic_mic" />
+
         <ImageButton
             android:id="@+id/btnSend"
             android:layout_width="48dp"
@@ -241,7 +328,8 @@
             android:layout_marginStart="8dp"
             android:background="@drawable/bg_send_button"
             android:contentDescription="Envoyer"
-            android:src="@drawable/ic_send" />
+            android:src="@drawable/ic_send"
+            android:visibility="gone" />
     </LinearLayout>
 
     <TextView

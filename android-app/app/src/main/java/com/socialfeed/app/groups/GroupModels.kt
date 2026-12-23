@@ -7,6 +7,11 @@ import com.google.firebase.firestore.DocumentSnapshot
 val GROUP_EMOJIS = listOf("💬", "👨‍👩‍👧", "⚽", "🎓", "💼", "🎉", "🙏", "🏘️", "🎮", "🎵", "🍲", "✈️")
 
 const val MAX_MESSAGE_LENGTH = 2000
+const val TYPE_TEXT = "text"
+const val TYPE_IMAGE = "image"
+const val TYPE_AUDIO = "audio"
+/** Durée maximale d'un message vocal */
+const val MAX_VOICE_MS = 5 * 60 * 1000L
 const val MAX_GROUP_NAME = 50
 
 data class LastMessage(
@@ -91,8 +96,22 @@ data class GroupMessage(
     val replyTo: ReplyRef?,
     val createdAt: Timestamp?,
     /** true tant que le message n'a pas été confirmé par le serveur */
-    val pending: Boolean
+    val pending: Boolean,
+    /** "text", "image" (photo, text = légende) ou "audio" (message vocal) */
+    val type: String = TYPE_TEXT,
+    val mediaUrl: String = "",
+    val durationMs: Long = 0
 ) {
+    val isImage get() = !deleted && type == TYPE_IMAGE && mediaUrl.isNotEmpty()
+    val isAudio get() = !deleted && type == TYPE_AUDIO && mediaUrl.isNotEmpty()
+
+    /** Texte d'aperçu (citation, épinglé, copie) — identique au site et aux notifications. */
+    fun preview(): String = when (type) {
+        TYPE_IMAGE -> if (text.isNotBlank()) "📷 ${text.trim()}" else "📷 Photo"
+        TYPE_AUDIO -> "🎤 Message vocal"
+        else -> text
+    }
+
     companion object {
         @Suppress("UNCHECKED_CAST")
         fun from(doc: DocumentSnapshot): GroupMessage? = try {
@@ -106,7 +125,10 @@ data class GroupMessage(
                 deleted = doc.getBoolean("deleted") ?: false,
                 replyTo = r?.let { ReplyRef(it["id"] as? String ?: "", it["name"] as? String ?: "", it["text"] as? String ?: "") },
                 createdAt = doc.getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
-                pending = doc.metadata.hasPendingWrites()
+                pending = doc.metadata.hasPendingWrites(),
+                type = doc.getString("type") ?: TYPE_TEXT,
+                mediaUrl = doc.getString("mediaUrl") ?: "",
+                durationMs = doc.getLong("durationMs") ?: 0L
             )
         } catch (e: Exception) {
             null

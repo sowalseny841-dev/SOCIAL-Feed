@@ -10,6 +10,11 @@ export type FirebaseEnv = {
   FIREBASE_AUTH_EMULATOR_HOST?: string
   /** Développement / tests uniquement, ex. "127.0.0.1:8080" */
   FIRESTORE_EMULATOR_HOST?: string
+  /** Bucket Storage (Console Firebase → Storage), ex. "mon-projet.firebasestorage.app".
+   *  Par défaut : "<ID du projet>.appspot.com" (anciens projets). */
+  FIREBASE_STORAGE_BUCKET?: string
+  /** Développement / tests uniquement, ex. "127.0.0.1:9199" */
+  FIREBASE_STORAGE_EMULATOR_HOST?: string
 }
 
 export class FirebaseError extends Error {
@@ -213,6 +218,60 @@ export function authMessage(e: unknown) {
   }
   return 'Service momentanément indisponible, réessayez'
 }
+
+// ── Firebase Storage (photos, messages vocaux) ──────────────────────────────
+// Envoi avec le jeton de l'utilisateur : ce sont les règles android-app/storage.rules qui décident.
+export const MEDIA_TYPES: Record<string, string> = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp',
+  'audio/mp4': 'm4a', 'audio/m4a': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac',
+  'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/webm': 'webm',
+}
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024
+export const MAX_AUDIO_BYTES = 15 * 1024 * 1024
+
+export class Storage {
+  private base: string
+  private bucket: string
+  constructor(env: FirebaseEnv, private token: string) {
+    this.base = env.FIREBASE_STORAGE_EMULATOR_HOST ? `http://${env.FIREBASE_STORAGE_EMULATOR_HOST}` : 'https://firebasestorage.googleapis.com'
+    this.bucket = env.FIREBASE_STORAGE_BUCKET || `${env.FIREBASE_PROJECT_ID}.appspot.com`
+  }
+  private obj(path: string) { return `${this.base}/v0/b/${encodeURIComponent(this.bucket)}/o/${encodeURIComponent(path)}` }
+
+  /** Envoie un fichier et renvoie son adresse de téléchargement (même format que l'appli Android). */
+  async upload(path: string, body: ArrayBuffer, contentType: string): Promise<string> {
+    // Envoi « multipart » comme le SDK officiel : les métadonnées (type du fichier) accompagnent
+    // les données, et les règles peuvent vérifier request.resource.contentType.
+    const boundary = 'sf' + crypto.randomUUID().replace(/-/g, '')
+    const multipart = new Blob([
+      `--${boundary}\r\nContent-Type: application/json; charset=utf-8\r\n\r\n`,
+      JSON.stringify({ name: path, contentType }),
+      `\r\n--${boundary}\r\nContent-Type: ${contentType}\r\n\r\n`,
+      body,
+      `\r\n--${boundary}--\r\n`,
+    ])
+    const res = await fetch(`${this.base}/v0/b/${encodeURIComponent(this.bucket)}/o?name=${encodeURIComponent(path)}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Firebase ${this.token}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+        'X-Goog-Upload-Protocol': 'multipart',
+      },
+      body: multipart,
+    })
+    const j: any = await res.json().catch(() => ({}))
+    if (!res.ok) throw new FirebaseError(res.status, String(j?.error?.message || 'STORAGE_ERROR'))
+    const token = String(j.downloadTokens || '').split(',')[0]
+    return `${this.obj(path)}?alt=media${token ? '&token=' + encodeURIComponent(token) : ''}`
+  }
+
+  async remove(path: string) {
+    await fetch(this.obj(path), { method: 'DELETE', headers: { Authorization: `Firebase ${this.token}` } }).catch(() => {})
+  }
+}
+
+/** Type MIME sans paramètres ("audio/webm;codecs=opus" → "audio/webm"). */
+export function baseType(t: string) { return String(t || '').split(';')[0].trim().toLowerCase() }
 
 export class Auth {
   constructor(private env: FirebaseEnv) {}

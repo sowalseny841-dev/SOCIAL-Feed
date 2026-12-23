@@ -53,7 +53,12 @@ service cloud.firestore {
     match /posts/{postId} {
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.userId == uid()
-        && request.resource.data.content is string && request.resource.data.content.size() <= 5000;
+        && request.resource.data.content is string && request.resource.data.content.size() <= 5000
+        // Photo : fichier rangé dans le dossier Storage de l'auteur
+        && request.resource.data.get('imageUrl', '') is string
+        && request.resource.data.get('imageUrl', '').size() <= 2048
+        && (request.resource.data.get('imagePath', '') == ''
+            || request.resource.data.imagePath.matches('posts/' + uid() + '/[A-Za-z0-9_.-]+'));
       // L'auteur modifie son post ; les autres ne touchent qu'aux compteurs (likes / commentaires)
       allow update: if signedIn() && (resource.data.userId == uid()
         || changedKeys().hasOnly(['likesCount', 'commentsCount']));
@@ -143,6 +148,15 @@ service cloud.firestore {
         function before() { return get(groupPath(gid)).data; }
         function after() { return getAfter(groupPath(gid)).data; }
         function msg() { return request.resource.data; }
+        // Photo / message vocal : le fichier doit être dans le dossier du groupe et de l'auteur
+        function validMedia() {
+          return !('type' in msg()) || msg().type == 'text'
+            || (msg().type in ['image', 'audio']
+                && msg().mediaUrl is string && msg().mediaUrl.size() > 0 && msg().mediaUrl.size() <= 2048
+                && msg().mediaPath is string
+                && msg().mediaPath.matches('groups/' + gid + '/' + uid() + '/[A-Za-z0-9_.-]+')
+                && msg().get('durationMs', 0) is int && msg().get('durationMs', 0) <= 600000);
+        }
 
         allow read: if signedIn() && uid() in before().memberIds;
 
@@ -157,6 +171,7 @@ service cloud.firestore {
                   || (exists(groupPath(gid)) && uid() in before().memberIds)))
             // Messages normaux : membres, et seulement les admins en mode annonces
             || (msg().system == false
+              && validMedia()
               && uid() in after().memberIds
               && (after().onlyAdminsPost != true || uid() in after().adminIds))
           );
@@ -164,9 +179,11 @@ service cloud.firestore {
         // « Supprimer pour tout le monde » : l'auteur ou un admin, contenu effacé
         allow update: if signedIn()
           && resource.data.system == false
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted', 'text'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleted', 'text', 'mediaUrl', 'mediaPath'])
           && request.resource.data.deleted == true
           && request.resource.data.text == ''
+          && request.resource.data.get('mediaUrl', '') == ''
+          && request.resource.data.get('mediaPath', '') == ''
           && (resource.data.senderId == uid() || uid() in before().adminIds);
 
         // Suppression physique : uniquement lors de la suppression du groupe

@@ -1,0 +1,32 @@
+rules_version = '2';
+// Règles Firebase Storage — SocialFeed (application Android ET site web)
+//  posts/{uid}/{fichier}          photos des publications : lisibles par les membres connectés
+//  groups/{gid}/{uid}/{fichier}   photos et messages vocaux d'un groupe : membres du groupe seulement
+// Les fichiers ne sont jamais modifiés ; ils sont supprimés par leur auteur ou par les
+// fonctions serveur (message supprimé, groupe supprimé, compte supprimé).
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function isMember(gid) {
+      return signedIn()
+        && request.auth.uid in firestore.get(/databases/(default)/documents/groups/$(gid)).data.memberIds;
+    }
+    function isImage() { return request.resource.contentType.matches('image/(jpeg|png|webp)'); }
+    function isAudio() { return request.resource.contentType.matches('audio/(mp4|m4a|x-m4a|aac|mpeg|ogg|webm)'); }
+
+    match /posts/{uid}/{file} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.size < 10 * 1024 * 1024 && isImage();
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /groups/{gid}/{uid}/{file} {
+      allow read: if isMember(gid);
+      allow create: if isMember(gid) && request.auth.uid == uid
+        && ((isImage() && request.resource.size < 10 * 1024 * 1024)
+            || (isAudio() && request.resource.size < 15 * 1024 * 1024));
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+  }
+}

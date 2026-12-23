@@ -9,6 +9,8 @@
   // Paramètres du projet → Général → « ID du projet » et « Clé API Web ».
   "vars": {
     "FIREBASE_PROJECT_ID": "A_REMPLACER_ID_DU_PROJET",
-    "FIREBASE_API_KEY": "A_REMPLACER_CLE_API_WEB"
+    "FIREBASE_API_KEY": "A_REMPLACER_CLE_API_WEB",
+    // Console Firebase → Storage : nom affiché en haut (gs://…), sans « gs:// »
+    "FIREBASE_STORAGE_BUCKET": "A_REMPLACER_ID_DU_PROJET.firebasestorage.app"
   }
 }

@@ -1,13 +1,20 @@
 'use strict';
-// Tests dans l'émulateur Firestore (FIRESTORE_EMULATOR_HOST défini par `firebase emulators:exec`).
+// Tests dans les émulateurs Firestore et Storage (variables définies par `firebase emulators:exec`).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
-const { buildGroupNotification, sendGroupNotification, deleteUserData, cleanupDeletedPost } = require('../src/logic');
+const { getStorage } = require('firebase-admin/storage');
+const {
+  buildGroupNotification, sendGroupNotification, deleteUserData, cleanupDeletedPost,
+  cleanupMessageMedia, cleanupDeletedGroup, previewText,
+} = require('../src/logic');
 
-initializeApp({ projectId: 'socialfeed-functions-test' });
+initializeApp({ projectId: 'socialfeed-functions-test', storageBucket: 'socialfeed-functions-test.appspot.com' });
 const db = getFirestore();
+const bucket = getStorage().bucket();
+const put = (path) => bucket.file(path).save(Buffer.from('x'), { contentType: 'image/jpeg' });
+const fileExists = async (path) => (await bucket.file(path).exists())[0];
 
 async function reset() {
   for (const c of await db.listCollections()) await db.recursiveDelete(c);
@@ -148,6 +155,51 @@ test('publication supprimée : commentaires et J\'aime effacés', async () => {
   assert.equal((await db.collection('posts/p1/comments').get()).size, 0);
   assert.equal((await db.collection('posts/p1/likes').get()).size, 0);
   assert.equal((await db.doc('posts/p2/comments/c9').get()).exists, true, 'les autres publications ne sont pas touchées');
+});
+
+test('aperçu : photo et message vocal', () => {
+  assert.equal(previewText({ type: 'image', text: '' }), '📷 Photo');
+  assert.equal(previewText({ type: 'image', text: 'Le gâteau' }), '📷 Le gâteau');
+  assert.equal(previewText({ type: 'audio', text: '' }), '🎤 Message vocal');
+  assert.equal(previewText({ text: 'Salut' }), 'Salut');
+});
+
+test('notification d\'une photo', async () => {
+  await seed();
+  const n = await buildGroupNotification(db, 'g1', 'm1', { senderId: 'alice', senderName: 'Alice', type: 'image', text: '', system: false, deleted: false });
+  assert.equal(n.data.text, '📷 Photo');
+});
+
+test('stockage : message supprimé, publication supprimée, groupe supprimé', async () => {
+  await reset();
+  await put('groups/g1/alice/m1.jpg'); await put('groups/g1/alice/m2.m4a'); await put('groups/g2/bob/x.jpg');
+  // message supprimé pour tout le monde
+  const before = { type: 'image', mediaPath: 'groups/g1/alice/m1.jpg', deleted: false };
+  assert.equal(await cleanupMessageMedia(bucket, before, { ...before, deleted: true, mediaPath: '' }), true);
+  assert.equal(await fileExists('groups/g1/alice/m1.jpg'), false);
+  // autre modification (aucun effacement)
+  assert.equal(await cleanupMessageMedia(bucket, { mediaPath: 'groups/g1/alice/m2.m4a' }, { mediaPath: 'groups/g1/alice/m2.m4a', deleted: false }), false);
+  assert.equal(await fileExists('groups/g1/alice/m2.m4a'), true);
+  // groupe supprimé : seulement ses fichiers
+  await cleanupDeletedGroup(bucket, 'g1');
+  assert.equal(await fileExists('groups/g1/alice/m2.m4a'), false);
+  assert.equal(await fileExists('groups/g2/bob/x.jpg'), true);
+  // publication supprimée
+  await put('posts/bob/p9.jpg');
+  await cleanupDeletedPost(db, 'p9', { imagePath: 'posts/bob/p9.jpg' }, bucket);
+  assert.equal(await fileExists('posts/bob/p9.jpg'), false);
+});
+
+test('suppression de compte : photos et vocaux effacés', async () => {
+  await seed();
+  await put('groups/g1/bob/v1.m4a'); await put('posts/bob/p1.jpg'); await put('posts/alice/a1.jpg');
+  await db.doc('groups/g1/messages/v1').set({ senderId: 'bob', senderName: 'Bob', type: 'audio', text: '', mediaUrl: 'https://x', mediaPath: 'groups/g1/bob/v1.m4a', system: false, deleted: false });
+  await deleteUserData(db, 'bob', bucket);
+  const m = (await db.doc('groups/g1/messages/v1').get()).data();
+  assert.equal(m.mediaUrl, ''); assert.equal(m.mediaPath, ''); assert.equal(m.deleted, true);
+  assert.equal(await fileExists('groups/g1/bob/v1.m4a'), false);
+  assert.equal(await fileExists('posts/bob/p1.jpg'), false);
+  assert.equal(await fileExists('posts/alice/a1.jpg'), true, 'les fichiers des autres restent');
 });
 
 test.after(() => FieldValue && reset());

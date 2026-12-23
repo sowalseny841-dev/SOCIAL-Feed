@@ -9,7 +9,7 @@
 //   invites/{code}             code d'invitation -> groupe (lisible seulement si on connaît le code)
 
 import type { Hono } from 'hono'
-import { Firestore, FieldValue, FirebaseError, type Doc, type Write } from './firebase'
+import { Firestore, FieldValue, FirebaseError, Storage, MEDIA_TYPES, MAX_IMAGE_BYTES, MAX_AUDIO_BYTES, baseType, type Doc, type Write } from './firebase'
 
 type PageUser = { uid: string; username: string; displayName: string; avatarUrl: string }
 type Deps = {
@@ -58,6 +58,13 @@ const isAdmin = (g: Group, uid: string) => g.adminIds.includes(uid)
 const canPost = (g: Group, uid: string) => !g.onlyAdminsPost || isAdmin(g, uid)
 const nameOf = (g: Group, uid: string) => g.memberNames[uid] || 'Membre'
 
+/** Texte d'aperçu d'un message (citation, épinglé, dernier message, notification). */
+function previewOf(m: any): string {
+  const text = String(m.text || '').trim()
+  if (m.type === 'image') return text ? '📷 ' + text : '📷 Photo'
+  if (m.type === 'audio') return '🎤 Message vocal'
+  return text
+}
 function lastMessage(text: string, me: PageUser, system: boolean) {
   return { text: text.slice(0, 200), senderId: me.uid, senderName: me.displayName, system, at: new Date() }
 }
@@ -148,6 +155,9 @@ function msgJson(d: Doc) {
     name: String(m.senderName || ''),
     username: String(m.senderName || ''),
     content: m.deleted ? '' : String(m.text || ''),
+    type: m.deleted ? 'text' : (m.type === 'image' || m.type === 'audio' ? m.type : 'text'),
+    media_url: !m.deleted && typeof m.mediaUrl === 'string' && /^https?:\/\//.test(m.mediaUrl) ? m.mediaUrl : '',
+    duration_ms: Number(m.durationMs || 0),
     deleted: !!m.deleted,
     created_at: (m.createdAt instanceof Date ? m.createdAt : new Date()).toISOString(),
     reply: m.replyTo && m.replyTo.id ? { id: m.replyTo.id, name: m.replyTo.name || '', content: m.replyTo.text || '' } : null,
@@ -368,10 +378,29 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
         <div class="reply-quote"><b id="reply-name"></b><span id="reply-text"></span></div>
         <button type="button" id="reply-cancel" aria-label="Annuler la réponse">✕</button>
       </div>
+      <div id="upload-status" class="upload-status" hidden></div>
+      <div id="rec-bar" class="rec-bar" hidden>
+        <button type="button" id="rec-cancel" class="rec-cancel" aria-label="Annuler l'enregistrement">🗑</button>
+        <span class="rec-dot" aria-hidden="true"></span><b id="rec-time">0:00</b>
+        <span class="rec-hint">Enregistrement… touchez ➤ pour envoyer</span>
+        <button type="button" id="rec-send" class="rec-send" aria-label="Envoyer le message vocal">➤</button>
+      </div>
       <form id="composer" class="composer" data-nospin>
+        <label class="c-icon" title="Envoyer une photo" aria-label="Envoyer une photo">📷<input type="file" id="photo-input" accept="image/*" hidden></label>
         <textarea id="msg-input" rows="1" maxlength="${MAX_MSG}" placeholder="Écrire un message…" aria-label="Message"></textarea>
-        <button type="submit" id="send-btn" aria-label="Envoyer">➤</button>
-      </form>`
+        <button type="button" id="mic-btn" aria-label="Enregistrer un message vocal" title="Message vocal">🎤</button>
+        <button type="submit" id="send-btn" aria-label="Envoyer" hidden>➤</button>
+      </form>
+      <div id="photo-modal" class="photo-modal" hidden role="dialog" aria-label="Envoyer une photo">
+        <div class="photo-box">
+          <img id="photo-preview" alt="Photo à envoyer">
+          <div class="photo-row">
+            <input id="photo-caption" maxlength="${MAX_MSG}" placeholder="Ajouter une légende…" aria-label="Légende">
+            <button type="button" id="photo-send" aria-label="Envoyer la photo">➤</button>
+          </div>
+          <button type="button" id="photo-cancel" class="photo-cancel" aria-label="Annuler">✕</button>
+        </div>
+      </div>`
       : `<div class="composer-locked">📢 Seuls les administrateurs peuvent écrire dans ce groupe</div>`
 
     const html = `
@@ -395,6 +424,7 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
       <button type="button" id="to-bottom" class="to-bottom" hidden>↓ Nouveaux messages</button>
       ${composer}
     </div>
+    <script src="/static/media.js"></script>
     <script>SFGroups.chat()</script>`
     return c.html(layout(g.name, html, user))
   })
@@ -423,6 +453,31 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     return c.json({ messages: docs.map(msgJson), pinned, has_more: !after && docs.length === 50 })
   })
 
+  /** Écrit un message (texte, photo ou vocal) avec les mêmes champs que GroupRepository.kt. */
+  async function writeMessage(db: Firestore, g: Group, user: PageUser, mid: string, text: string, replyId: unknown, media: Record<string, any> = {}) {
+    let replyTo: any = null
+    if (typeof replyId === 'string' && /^[A-Za-z0-9]{1,40}$/.test(replyId)) {
+      const r = await db.get(`groups/${g.id}/messages/${replyId}`)
+      if (r && !r.data.deleted && !r.data.system) replyTo = { id: r.id, name: String(r.data.senderName || ''), text: previewOf(r.data).slice(0, 200) }
+    }
+    const update: Record<string, any> = {
+      lastMessage: lastMessage(previewOf({ text, ...media }), user, false),
+      updatedAt: FieldValue.serverTimestamp(),
+      [`unread.${user.uid}`]: 0,
+    }
+    for (const m of g.memberIds) if (m !== user.uid) update[`unread.${m}`] = FieldValue.increment(1)
+    await db.commit([
+      db.create(`groups/${g.id}/messages/${mid}`, {
+        senderId: user.uid, senderName: user.displayName, text, system: false, deleted: false, replyTo,
+        ...media,
+        createdAt: FieldValue.serverTimestamp(),
+      }),
+      db.update(`groups/${g.id}`, update),
+    ])
+    const saved = await db.get(`groups/${g.id}/messages/${mid}`)
+    return msgJson(saved!)
+  }
+
   app.post('/api/groups/:id/messages', async (c) => {
     const user: PageUser = c.get('user'), db: Firestore = c.get('db')
     const g = await loadGroup(db, c.req.param('id'), user.uid)
@@ -431,27 +486,37 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     const body = await c.req.json().catch(() => ({})) as any
     const text = String(body.content || '').trim()
     if (!text || text.length > MAX_MSG) return c.json({ error: 'Message vide ou trop long' }, 400)
-    let replyTo: any = null
-    if (typeof body.reply_to_id === 'string' && /^[A-Za-z0-9]{1,40}$/.test(body.reply_to_id)) {
-      const r = await db.get(`groups/${g.id}/messages/${body.reply_to_id}`)
-      if (r && !r.data.deleted && !r.data.system) replyTo = { id: r.id, name: String(r.data.senderName || ''), text: String(r.data.text || '').slice(0, 200) }
-    }
+    return c.json({ message: await writeMessage(db, g, user, db.newId(), text, body.reply_to_id) })
+  })
+
+  // Photo ou message vocal (formulaire multipart : file, kind, caption, duration_ms, reply_to_id)
+  app.post('/api/groups/:id/media', async (c) => {
+    const user: PageUser = c.get('user'), db: Firestore = c.get('db')
+    const g = await loadGroup(db, c.req.param('id'), user.uid)
+    if (!g) return c.json({ error: 'Pas membre' }, 403)
+    if (!canPost(g, user.uid)) return c.json({ error: 'Seuls les administrateurs peuvent écrire' }, 403)
+    const form = await c.req.parseBody().catch(() => ({} as Record<string, any>))
+    const file = form['file']
+    if (!file || typeof file === 'string') return c.json({ error: 'Fichier manquant' }, 400)
+    const kind = form['kind'] === 'audio' ? 'audio' : 'image'
+    const type = baseType((file as File).type)
+    const ext = MEDIA_TYPES[type]
+    if (!ext || !type.startsWith(kind === 'audio' ? 'audio/' : 'image/')) return c.json({ error: 'Format non pris en charge' }, 400)
+    const size = (file as File).size
+    if (!size || size > (kind === 'audio' ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES)) return c.json({ error: 'Fichier trop lourd' }, 400)
+    const caption = kind === 'image' ? String(form['caption'] || '').trim().slice(0, MAX_MSG) : ''
     const mid = db.newId()
-    const update: Record<string, any> = {
-      lastMessage: lastMessage(text, user, false),
-      updatedAt: FieldValue.serverTimestamp(),
-      [`unread.${user.uid}`]: 0,
+    const path = `groups/${g.id}/${user.uid}/${mid}.${ext}`
+    const storage = new Storage(c.env, c.get('idToken'))
+    const url = await storage.upload(path, await (file as File).arrayBuffer(), type)
+    const media: Record<string, any> = { type: kind, mediaUrl: url, mediaPath: path }
+    if (kind === 'audio') media.durationMs = Math.max(0, Math.min(600000, Math.round(Number(form['duration_ms']) || 0)))
+    try {
+      return c.json({ message: await writeMessage(db, g, user, mid, caption, form['reply_to_id'], media) })
+    } catch (e) {
+      await storage.remove(path)
+      throw e
     }
-    for (const m of g.memberIds) if (m !== user.uid) update[`unread.${m}`] = FieldValue.increment(1)
-    await db.commit([
-      db.create(`groups/${g.id}/messages/${mid}`, {
-        senderId: user.uid, senderName: user.displayName, text, system: false, deleted: false, replyTo,
-        createdAt: FieldValue.serverTimestamp(),
-      }),
-      db.update(`groups/${g.id}`, update),
-    ])
-    const saved = await db.get(`groups/${g.id}/messages/${mid}`)
-    return c.json({ message: msgJson(saved!) })
   })
 
   app.post('/api/groups/:id/messages/:mid/delete', async (c) => {
@@ -461,7 +526,7 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     if (!g || !/^[A-Za-z0-9]{1,40}$/.test(mid)) return c.json({ error: 'Pas membre' }, 403)
     const m = await db.get(`groups/${g.id}/messages/${mid}`)
     if (!m || m.data.system || (m.data.senderId !== user.uid && !isAdmin(g, user.uid))) return c.json({ ok: false })
-    await db.commit([db.update(m.path, { deleted: true, text: '' })])
+    await db.commit([db.update(m.path, { deleted: true, text: '', mediaUrl: '', mediaPath: '' })])
     return c.json({ ok: true })
   })
 
@@ -480,7 +545,7 @@ export function registerGroups(app: Hono<any>, { layout, esc, avatar, ago }: Dep
     let pinned: any = FieldValue.delete()
     if (typeof body.message_id === 'string' && /^[A-Za-z0-9]{1,40}$/.test(body.message_id)) {
       const m = await db.get(`groups/${g.id}/messages/${body.message_id}`)
-      if (m && !m.data.deleted && !m.data.system) pinned = { id: m.id, name: String(m.data.senderName || ''), text: String(m.data.text || '').slice(0, 200) }
+      if (m && !m.data.deleted && !m.data.system) pinned = { id: m.id, name: String(m.data.senderName || ''), text: previewOf(m.data).slice(0, 200) }
     }
     await db.commit([db.update(`groups/${g.id}`, { pinned })])
     return c.json({ ok: true })
@@ -802,6 +867,29 @@ const GROUP_CSS = `<style>
 .composer textarea{flex:1;resize:none;border-radius:22px;padding:11px 16px;max-height:140px;background:#fff;border:none;font-size:16px;line-height:1.35}
 .composer button{width:46px;height:46px;border-radius:50%;background:#1877F2;color:#fff;font-size:18px;padding:0;flex-shrink:0}
 .composer button:disabled{background:#9ec3f7}
+.composer .c-icon,.composer #mic-btn{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:22px;cursor:pointer;flex-shrink:0;background:transparent;color:inherit}
+.composer #mic-btn{background:#1877F2;font-size:20px}
+.upload-status{padding:6px 14px;font-size:13px;color:#54656f;background:#f0f2f5}
+.rec-bar{display:flex;align-items:center;gap:10px;padding:8px 10px;background:#f0f2f5}
+.rec-bar b{font-variant-numeric:tabular-nums;font-size:16px}
+.rec-hint{flex:1;font-size:13px;color:#54656f;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.rec-dot{width:12px;height:12px;border-radius:50%;background:#e41e3f;animation:recblink 1s infinite}
+@keyframes recblink{50%{opacity:.25}}
+.rec-cancel{background:#fff;width:46px;height:46px;border-radius:50%;font-size:20px;padding:0}
+.rec-send{background:#1877F2;color:#fff;width:46px;height:46px;border-radius:50%;font-size:18px;padding:0}
+.m-img{display:block;max-width:100%;width:260px;max-height:320px;object-fit:cover;border-radius:8px;cursor:zoom-in;background:#ddd;margin:2px 0 4px}
+.m-audio{display:flex;align-items:center;gap:6px;margin:2px 0}
+.m-audio audio{width:230px;max-width:100%;height:40px}
+.m-audio small{color:#667781;font-size:12px}
+.photo-modal,.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px}
+.photo-modal[hidden]{display:none}
+.photo-box{position:relative;width:100%;max-width:520px}
+.photo-box img{display:block;width:100%;max-height:65vh;object-fit:contain;border-radius:8px}
+.photo-row{display:flex;gap:8px;margin-top:10px}
+.photo-row input{flex:1;border-radius:22px;border:none;padding:12px 16px;font-size:16px}
+.photo-row button{width:48px;height:48px;border-radius:50%;background:#1877F2;color:#fff;font-size:18px;padding:0}
+.photo-cancel{position:absolute;top:-6px;right:-6px;width:38px;height:38px;border-radius:50%;background:rgba(0,0,0,.6);color:#fff;padding:0;font-size:16px}
+.lightbox img{max-width:100%;max-height:100%;object-fit:contain}
 .composer-locked{padding:14px;text-align:center;font-size:14px;color:#54656f;background:#f0f2f5}
 @media(max-width:680px){.chat{max-width:none}.msg{max-width:86%}}
 </style>`

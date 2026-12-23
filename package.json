@@ -8,8 +8,8 @@
     "preview": "wrangler pages dev dist",
     "deploy": "npm run build && wrangler pages deploy dist --project-name social-feed",
     "cf-typegen": "wrangler types --env-interface CloudflareBindings",
-    "emulators": "cd android-app && npx firebase-tools@13 emulators:start --only auth,firestore --project demo-socialfeed",
-    "dev:emulators": "wrangler pages dev dist --port 8788 --binding FIREBASE_PROJECT_ID=demo-socialfeed --binding FIREBASE_API_KEY=demo --binding FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 --binding FIRESTORE_EMULATOR_HOST=127.0.0.1:8080"
+    "emulators": "cd android-app && npx firebase-tools@13 emulators:start --only auth,firestore,storage --project demo-socialfeed",
+    "dev:emulators": "wrangler pages dev dist --port 8788 --binding FIREBASE_PROJECT_ID=demo-socialfeed --binding FIREBASE_API_KEY=demo --binding FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 --binding FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 --binding FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 --binding FIREBASE_STORAGE_BUCKET=demo-socialfeed.appspot.com"
   },
   "dependencies": {
     "hono": "^4.12.3"

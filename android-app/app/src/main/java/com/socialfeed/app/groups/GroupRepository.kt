@@ -18,7 +18,8 @@ import kotlinx.coroutines.tasks.await
  *
  * Structure :
  *   groups/{groupId}                 nom, emoji, membres, admins, dernier message, compteurs de non-lus
- *   groups/{groupId}/messages/{id}   messages (texte ou système)
+ *   groups/{groupId}/messages/{id}   messages (texte, photo, vocal ou système)
+ *   Storage groups/{groupId}/{uid}/  photos et messages vocaux (règles : android-app/storage.rules)
  *   invites/{code}                   code d'invitation -> groupId (lisible seulement si on connaît le code)
  *
  * Les règles de sécurité correspondantes sont dans android-app/firestore.rules.
@@ -153,23 +154,51 @@ object GroupRepository {
 
     // ── Messages ─────────────────────────────────────────────────────────────
     suspend fun send(group: Group, text: String, replyTo: GroupMessage?) {
-        val me = me()
         val clean = text.trim().take(MAX_MESSAGE_LENGTH)
         if (clean.isEmpty()) return
+        write(group, messagesCol(group.id).document(), clean, replyTo, emptyMap())
+    }
+
+    /**
+     * Photo (bytes JPEG, légende facultative) ou message vocal (m4a).
+     * Le fichier est d'abord envoyé dans Storage, puis le message est écrit (même format que le site).
+     */
+    suspend fun sendMedia(
+        group: Group, type: String, bytes: ByteArray, contentType: String, ext: String,
+        caption: String, durationMs: Long, replyTo: GroupMessage?
+    ) {
+        val me = me()
+        if (!group.canPost(me.uid)) throw GroupException("Seuls les administrateurs peuvent écrire dans ce groupe")
+        val msg = messagesCol(group.id).document()
+        val path = "groups/${group.id}/${me.uid}/${msg.id}.$ext"
+        val url = Media.upload(path, bytes, contentType)
+        val media = mutableMapOf<String, Any>("type" to type, "mediaUrl" to url, "mediaPath" to path)
+        if (type == TYPE_AUDIO) media["durationMs"] = durationMs.coerceIn(0L, 600_000L)
+        try {
+            write(group, msg, if (type == TYPE_IMAGE) caption.trim().take(MAX_MESSAGE_LENGTH) else "", replyTo, media)
+        } catch (e: Exception) {
+            Media.delete(path)
+            throw e
+        }
+    }
+
+    private suspend fun write(group: Group, msg: DocumentReference, text: String, replyTo: GroupMessage?, media: Map<String, Any>) {
+        val me = me()
         if (!group.canPost(me.uid)) throw GroupException("Seuls les administrateurs peuvent écrire dans ce groupe")
         val batch = db.batch()
-        val msg = messagesCol(group.id).document()
         batch.set(msg, mapOf(
             "senderId" to me.uid,
             "senderName" to me.displayName,
-            "text" to clean,
+            "text" to text,
             "system" to false,
             "deleted" to false,
-            "replyTo" to replyTo?.let { mapOf("id" to it.id, "name" to it.senderName, "text" to it.text.take(200)) },
+            "replyTo" to replyTo?.let { mapOf("id" to it.id, "name" to it.senderName, "text" to it.preview().take(200)) },
             "createdAt" to FieldValue.serverTimestamp()
-        ))
+        ) + media)
+        val preview = GroupMessage("", me.uid, "", text, false, false, null, null, false,
+            type = media["type"] as? String ?: TYPE_TEXT).preview()
         val update = mutableMapOf<String, Any>(
-            "lastMessage" to lastMessage(clean, me, system = false),
+            "lastMessage" to lastMessage(preview, me, system = false),
             "updatedAt" to FieldValue.serverTimestamp(),
             "unread.${me.uid}" to 0
         )
@@ -184,12 +213,14 @@ object GroupRepository {
     }
 
     suspend fun deleteMessage(groupId: String, messageId: String) {
-        messagesCol(groupId).document(messageId).update(mapOf("deleted" to true, "text" to "")).await()
+        // L'adresse du fichier est effacée ; la fonction serveur supprime le fichier lui-même
+        messagesCol(groupId).document(messageId)
+            .update(mapOf("deleted" to true, "text" to "", "mediaUrl" to "", "mediaPath" to "")).await()
     }
 
     suspend fun pin(groupId: String, msg: GroupMessage?) {
         groupRef(groupId).update("pinned",
-            msg?.let { mapOf("id" to it.id, "name" to it.senderName, "text" to it.text.take(200)) } ?: FieldValue.delete()
+            msg?.let { mapOf("id" to it.id, "name" to it.senderName, "text" to it.preview().take(200)) } ?: FieldValue.delete()
         ).await()
     }
 

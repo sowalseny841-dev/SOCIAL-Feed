@@ -1,7 +1,30 @@
 package com.socialfeed.app.groups
 
+import android.Manifest
+import android.app.Dialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Canvas
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.animation.AlphaAnimation
+import android.view.animation.Animation
+import android.widget.EditText
+import android.widget.ImageView
+import android.widget.SeekBar
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.bumptech.glide.Glide
+import com.bumptech.glide.load.resource.bitmap.CenterCrop
+import com.bumptech.glide.load.resource.bitmap.RoundedCorners
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
 import android.os.Bundle
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -29,8 +52,10 @@ import com.socialfeed.app.safety.SafetyUi
 class MessageAdapter(
     private val myUid: String,
     private val maxBubbleWidth: Int,
+    private val player: VoicePlayer,
     private val onLongPress: (GroupMessage) -> Unit,
-    private val onQuoteClick: (String) -> Unit
+    private val onQuoteClick: (String) -> Unit,
+    private val onImageClick: (String) -> Unit
 ) : ListAdapter<GroupMessage, MessageAdapter.VH>(DIFF) {
 
     /** Personnes bloquées : leurs messages sont masqués. */
@@ -41,6 +66,29 @@ class MessageAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
         VH(ItemMessageBinding.inflate(LayoutInflater.from(parent.context), parent, false))
+
+    override fun onBindViewHolder(h: VH, position: Int, payloads: MutableList<Any>) {
+        // Mise à jour légère pendant la lecture d'un vocal (bouton, progression)
+        if (payloads.isNotEmpty() && payloads.all { it == PAYLOAD_VOICE }) bindAudio(h.b, getItem(position))
+        else onBindViewHolder(h, position)
+    }
+
+    private fun bindAudio(b: ItemMessageBinding, m: GroupMessage) {
+        val active = player.currentId == m.id
+        b.btnPlay.setImageResource(if (active && player.isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
+        b.btnPlay.contentDescription = if (active && player.isPlaying) "Pause" else "Écouter le message vocal"
+        b.btnPlay.alpha = if (active && player.isLoading) 0.5f else 1f
+        val dur = if (active && player.durationMs > 0) player.durationMs else m.durationMs
+        val pos = if (active) player.positionMs else 0L
+        b.audioSeek.progress = if (dur > 0) (pos * 1000 / dur).toInt().coerceIn(0, 1000) else 0
+        b.tvAudioTime.text = Media.duration(if (active && pos > 0) pos else dur)
+        b.btnPlay.setOnClickListener { player.toggle(m.id, m.mediaUrl) }
+        b.audioSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {}
+            override fun onStartTrackingTouch(sb: SeekBar) {}
+            override fun onStopTrackingTouch(sb: SeekBar) { player.seekTo(m.id, sb.progress / 1000f) }
+        })
+    }
 
     override fun onBindViewHolder(h: VH, position: Int) {
         val m = getItem(position)
@@ -89,6 +137,27 @@ class MessageAdapter(
 
         b.tvText.maxWidth = maxBubbleWidth
         val hidden = !m.system && m.senderId in blocked
+
+        // Photo
+        if (m.isImage && !hidden) {
+            b.ivImage.visibility = View.VISIBLE
+            Glide.with(b.ivImage).load(m.mediaUrl)
+                .transform(CenterCrop(), RoundedCorners(GroupUi.dp(ctx, 8)))
+                .into(b.ivImage)
+            b.ivImage.setOnClickListener { onImageClick(m.mediaUrl) }
+        } else {
+            Glide.with(b.ivImage).clear(b.ivImage)
+            b.ivImage.visibility = View.GONE
+        }
+        // Message vocal
+        if (m.isAudio && !hidden) {
+            b.audioRow.visibility = View.VISIBLE
+            bindAudio(b, m)
+        } else {
+            b.audioRow.visibility = View.GONE
+        }
+        // Texte (légende d'une photo ; rien pour un vocal)
+        b.tvText.visibility = if (!hidden && !m.deleted && (m.isImage || m.isAudio) && m.text.isBlank()) View.GONE else View.VISIBLE
         if (hidden) {
             b.quote.visibility = View.GONE
             b.tvText.text = "🙈 Message masqué (personne bloquée)"
@@ -112,15 +181,20 @@ class MessageAdapter(
         }
         b.bubble.setOnLongClickListener(longPress)
         b.tvText.setOnLongClickListener(longPress)
+        b.ivImage.setOnLongClickListener(longPress)
     }
 
     companion object {
+        const val PAYLOAD_VOICE = "voice"
         val DIFF = object : DiffUtil.ItemCallback<GroupMessage>() {
             override fun areItemsTheSame(a: GroupMessage, b: GroupMessage) = a.id == b.id
             override fun areContentsTheSame(a: GroupMessage, b: GroupMessage) = a == b
         }
     }
 }
+
+/** Envois de photos / vocaux : continuent même après la fermeture de la discussion. */
+private val uploadScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
 class GroupChatActivity : AppCompatActivity() {
 
@@ -138,6 +212,20 @@ class GroupChatActivity : AppCompatActivity() {
     private var firstLoad = true
     private var sending = false
 
+    // Photos et messages vocaux
+    private lateinit var player: VoicePlayer
+    private val recorder by lazy { VoiceRecorder(applicationContext) }
+    private val recHandler = Handler(Looper.getMainLooper())
+    private var uploads = 0
+
+    private val pickPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) preparePhoto(uri)
+    }
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startRecording()
+        else GroupUi.toast(this, "Autorisez le micro pour envoyer des messages vocaux")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivityGroupChatBinding.inflate(layoutInflater)
@@ -154,8 +242,31 @@ class GroupChatActivity : AppCompatActivity() {
         binding.btnNewMessages.setOnClickListener { scrollToBottom(smooth = true) }
         binding.btnUnpin.setOnClickListener { lifecycleScope.launch { runCatching { GroupRepository.pin(groupId, null) } } }
 
+        binding.btnAttach.setOnClickListener {
+            pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+        binding.btnMic.setOnClickListener {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startRecording()
+            else askMic.launch(Manifest.permission.RECORD_AUDIO)
+        }
+        binding.btnRecCancel.setOnClickListener { cancelRecording() }
+        binding.btnRecSend.setOnClickListener { sendRecording() }
+        binding.etMessage.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val has = !s.isNullOrBlank()
+                binding.btnSend.visibility = if (has) View.VISIBLE else View.GONE
+                binding.btnMic.visibility = if (has) View.GONE else View.VISIBLE
+            }
+        })
+
+        player = VoicePlayer { id ->
+            val pos = adapter.currentList.indexOfFirst { it.id == id }
+            if (pos >= 0) adapter.notifyItemChanged(pos, MessageAdapter.PAYLOAD_VOICE)
+        }
         val maxWidth = (resources.displayMetrics.widthPixels * 0.72f).toInt()
-        adapter = MessageAdapter(me, maxWidth, ::showMessageActions, ::jumpTo)
+        adapter = MessageAdapter(me, maxWidth, player, ::showMessageActions, ::jumpTo, ::showFullImage)
         layoutManager = LinearLayoutManager(this).apply { stackFromEnd = true }
         binding.rvMessages.layoutManager = layoutManager
         binding.rvMessages.adapter = adapter
@@ -255,6 +366,140 @@ class GroupChatActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         if (GroupNotifications.openGroupId == groupId) GroupNotifications.openGroupId = null
+        player.stop()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Appel entrant, écran éteint… : l'enregistrement en cours est abandonné
+        if (recorder.isRecording) cancelRecording()
+    }
+
+    // ── Photos ───────────────────────────────────────────────────────────────
+    private fun preparePhoto(uri: Uri) {
+        val g = group ?: return
+        lifecycleScope.launch {
+            val bytes = try {
+                Media.compressImage(this@GroupChatActivity, uri)
+            } catch (e: Exception) {
+                GroupUi.toast(this@GroupChatActivity, "Impossible d'ouvrir cette photo"); return@launch
+            }
+            confirmPhoto(g, bytes)
+        }
+    }
+
+    /** Aperçu + légende avant l'envoi (la légende reprend le texte déjà tapé). */
+    private fun confirmPhoto(g: Group, bytes: ByteArray) {
+        val pad = GroupUi.dp(this, 16)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, 0) }
+        val preview = ImageView(this).apply {
+            adjustViewBounds = true
+            maxHeight = GroupUi.dp(this@GroupChatActivity, 360)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Photo à envoyer"
+        }
+        Glide.with(this).load(bytes).into(preview)
+        val caption = EditText(this).apply {
+            hint = "Ajouter une légende…"
+            setText(binding.etMessage.text.toString().trim())
+            maxLines = 3
+        }
+        box.addView(preview); box.addView(caption)
+        AlertDialog.Builder(this)
+            .setView(box)
+            .setPositiveButton("Envoyer") { _, _ ->
+                val text = caption.text.toString()
+                if (text.isNotBlank() && text.trim() == binding.etMessage.text.toString().trim()) binding.etMessage.setText("")
+                upload(g, TYPE_IMAGE, bytes, "image/jpeg", "jpg", text, 0, "Envoi de la photo…")
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
+    private fun showFullImage(url: String) {
+        val d = Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val iv = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Photo — touchez pour fermer"
+            setOnClickListener { d.dismiss() }
+        }
+        d.setContentView(iv)
+        Glide.with(this).load(url).into(iv)
+        d.show()
+    }
+
+    // ── Messages vocaux ──────────────────────────────────────────────────────
+    private val recTick = object : Runnable {
+        override fun run() {
+            binding.tvRecTime.text = Media.duration(recorder.elapsedMs)
+            if (recorder.isRecording) recHandler.postDelayed(this, 250)
+        }
+    }
+
+    private fun startRecording() {
+        if (group == null || recorder.isRecording) return
+        player.stop()
+        try {
+            recorder.start { runOnUiThread { sendRecording() } }
+        } catch (e: Exception) {
+            GroupUi.toast(this, "Micro indisponible"); return
+        }
+        binding.root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        binding.composer.visibility = View.GONE
+        binding.recordBar.visibility = View.VISIBLE
+        binding.recDot.startAnimation(AlphaAnimation(1f, 0.2f).apply {
+            duration = 500; repeatMode = Animation.REVERSE; repeatCount = Animation.INFINITE
+        })
+        recHandler.post(recTick)
+    }
+
+    private fun hideRecordBar() {
+        recHandler.removeCallbacks(recTick)
+        binding.recDot.clearAnimation()
+        binding.recordBar.visibility = View.GONE
+        binding.composer.visibility = if (group?.canPost(GroupRepository.uid) == true) View.VISIBLE else View.GONE
+    }
+
+    private fun cancelRecording() {
+        recorder.cancel()
+        hideRecordBar()
+    }
+
+    private fun sendRecording() {
+        val g = group
+        val result = recorder.stop()
+        hideRecordBar()
+        if (g == null) { result?.first?.delete(); return }
+        if (result == null) { GroupUi.toast(this, "Message trop court : touchez 🎤, parlez, puis touchez ➤"); return }
+        val (file, duration) = result
+        val bytes = file.readBytes()
+        file.delete()
+        upload(g, TYPE_AUDIO, bytes, "audio/mp4", "m4a", "", duration, "Envoi du message vocal…")
+    }
+
+    /**
+     * L'envoi continue même si l'on quitte la discussion (portée indépendante de l'écran).
+     */
+    private fun upload(g: Group, type: String, bytes: ByteArray, contentType: String, ext: String,
+                       caption: String, durationMs: Long, label: String) {
+        val reply = replyTo
+        cancelReply()
+        uploads++
+        binding.tvUploading.text = "⏫ $label"
+        binding.tvUploading.visibility = View.VISIBLE
+        val appCtx = applicationContext
+        uploadScope.launch {
+            try {
+                GroupRepository.sendMedia(g, type, bytes, contentType, ext, caption, durationMs, reply)
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) { GroupUi.toast(appCtx, "Échec de l'envoi : " + GroupUi.errorText(e)) }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    uploads--
+                    if (!isDestroyed && uploads <= 0) binding.tvUploading.visibility = View.GONE
+                }
+            }
+        }
     }
 
     private fun showMessageActions(m: GroupMessage) {
@@ -263,7 +508,8 @@ class GroupChatActivity : AppCompatActivity() {
         val actions = mutableListOf<Pair<String, () -> Unit>>()
         fun act(label: String, f: () -> Unit) = Pair(label, f)
         if (g.canPost(me)) actions += act("↩  Répondre") { startReply(m) }
-        actions += act("📋  Copier le texte") { GroupUi.copy(this, "Message", m.text) }
+        if (m.text.isNotBlank()) actions += act("📋  Copier le texte") { GroupUi.copy(this, "Message", m.text) }
+        if (m.isImage) actions += act("🔍  Voir la photo") { showFullImage(m.mediaUrl) }
         if (g.isAdmin(me)) actions += act("📌  Épingler en haut") {
             lifecycleScope.launch { runCatching { GroupRepository.pin(groupId, m) }.onFailure { GroupUi.toast(this@GroupChatActivity, GroupUi.errorText(it)) } }
         }
@@ -281,7 +527,7 @@ class GroupChatActivity : AppCompatActivity() {
         }
         if (m.senderId != me && m.senderId.isNotEmpty()) {
             actions += act("🚩  Signaler") {
-                SafetyUi.report(this, lifecycleScope, "message", m.id, m.senderId, m.senderName, m.text, groupId)
+                SafetyUi.report(this, lifecycleScope, "message", m.id, m.senderId, m.senderName, m.preview(), groupId)
             }
             actions += act("⛔  Bloquer ${m.senderName}") {
                 SafetyUi.confirmBlock(this, lifecycleScope, m.senderId, m.senderName)
@@ -295,7 +541,7 @@ class GroupChatActivity : AppCompatActivity() {
     private fun startReply(m: GroupMessage) {
         replyTo = m
         binding.tvReplyName.text = if (m.senderId == GroupRepository.uid) "Vous" else m.senderName
-        binding.tvReplyText.text = m.text
+        binding.tvReplyText.text = m.preview()
         binding.replyBar.visibility = View.VISIBLE
         binding.etMessage.requestFocus()
         val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager

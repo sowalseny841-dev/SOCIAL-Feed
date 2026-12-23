@@ -24,6 +24,9 @@ import com.google.firebase.firestore.Query
 import com.socialfeed.app.databinding.ActivityMainBinding
 import com.socialfeed.app.databinding.ItemPostBinding
 import com.socialfeed.app.groups.GroupRepository
+import com.socialfeed.app.groups.Media
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import com.socialfeed.app.groups.GroupsActivity
 import com.socialfeed.app.safety.Safety
 import com.socialfeed.app.safety.SafetyUi
@@ -131,12 +134,20 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    fun createPost(content: String, imageUrl: String = "", onDone: (Boolean) -> Unit) {
+    /** Publication, avec photo facultative (JPEG déjà réduit) : posts/{uid}/{id}.jpg dans Storage. */
+    fun createPost(content: String, image: ByteArray? = null, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
+            var imagePath = ""
             try {
                 val user = auth.currentUser ?: run { onDone(false); return@launch }
                 val userDoc = db.collection("users").document(user.uid).get().await()
-                db.collection("posts").add(
+                val ref = db.collection("posts").document()
+                var imageUrl = ""
+                if (image != null) {
+                    imagePath = "posts/${user.uid}/${ref.id}.jpg"
+                    imageUrl = Media.upload(imagePath, image, "image/jpeg")
+                }
+                ref.set(
                     mapOf(
                         "userId" to user.uid,
                         "username" to (userDoc.getString("username") ?: ""),
@@ -144,6 +155,7 @@ class FeedViewModel : ViewModel() {
                         "userAvatarUrl" to (userDoc.getString("avatarUrl") ?: ""),
                         "content" to content,
                         "imageUrl" to imageUrl,
+                        "imagePath" to imagePath,
                         "likesCount" to 0,
                         "commentsCount" to 0,
                         "createdAt" to com.google.firebase.Timestamp.now()
@@ -154,6 +166,7 @@ class FeedViewModel : ViewModel() {
                 loadPosts()
                 onDone(true)
             } catch (e: Exception) {
+                if (imagePath.isNotEmpty()) Media.delete(imagePath)
                 onDone(false)
             }
         }
@@ -497,21 +510,67 @@ class MainActivity : AppCompatActivity() {
         menu.show()
     }
 
+    // Photo d'une publication : choisie dans la galerie (sélecteur système, sans permission)
+    private var onPostPhoto: ((android.net.Uri) -> Unit)? = null
+    private val pickPostPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) onPostPhoto?.invoke(uri)
+    }
+
     private fun showCreatePostDialog() {
         val input = android.widget.EditText(this).apply {
             hint = "Quoi de neuf ?"
             setPadding(48, 32, 48, 32)
             maxLines = 6
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                    android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                    android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                    android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        var photo: ByteArray? = null
+        val preview = android.widget.ImageView(this).apply {
+            adjustViewBounds = true
+            maxHeight = (260 * resources.displayMetrics.density).toInt()
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            visibility = View.GONE
+            contentDescription = "Photo choisie"
+        }
+        val photoBtn = com.google.android.material.button.MaterialButton(
+            this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+        ).apply { text = "📷 Ajouter une photo" }
+        photoBtn.setOnClickListener {
+            onPostPhoto = { uri ->
+                photoBtn.isEnabled = false
+                photoBtn.text = "Préparation…"
+                lifecycleScope.launch {
+                    try {
+                        val bytes = Media.compressImage(this@MainActivity, uri)
+                        photo = bytes
+                        Glide.with(this@MainActivity).load(bytes).into(preview)
+                        preview.visibility = View.VISIBLE
+                        photoBtn.text = "📷 Changer de photo"
+                    } catch (e: Exception) {
+                        Toast.makeText(this@MainActivity, "Impossible d'ouvrir cette photo", Toast.LENGTH_SHORT).show()
+                        photoBtn.text = "📷 Ajouter une photo"
+                    }
+                    photoBtn.isEnabled = true
+                }
+            }
+            pickPostPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val p = (16 * resources.displayMetrics.density).toInt()
+            setPadding(p, 0, p, 0)
+            addView(input); addView(preview); addView(photoBtn)
         }
         android.app.AlertDialog.Builder(this)
             .setTitle("Créer une publication")
-            .setView(input)
+            .setView(box)
             .setPositiveButton("Publier") { _, _ ->
                 val content = input.text.toString().trim()
-                if (content.isNotEmpty()) {
-                    viewModel.createPost(content) { success ->
+                val image = photo
+                if (content.isNotEmpty() || image != null) {
+                    if (image != null) Toast.makeText(this, "⏫ Envoi de la photo…", Toast.LENGTH_SHORT).show()
+                    viewModel.createPost(content, image) { success ->
                         runOnUiThread {
                             if (success)
                                 Toast.makeText(this, "✅ Publié !", Toast.LENGTH_SHORT).show()

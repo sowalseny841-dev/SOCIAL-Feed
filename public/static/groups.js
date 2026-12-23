@@ -107,9 +107,24 @@
         q.onclick = function () { jumpTo(m.reply.id); };
         b.appendChild(q);
       }
-      var t = el('div', 'txt' + (m.deleted ? ' del' : ''));
-      if (m.deleted) t.textContent = '🚫 Message supprimé'; else fillText(t, m.content);
-      b.appendChild(t);
+      if (!m.deleted && m.type === 'image' && m.media_url) {
+        var img = el('img', 'm-img'); img.src = m.media_url; img.loading = 'lazy'; img.alt = m.content || 'Photo';
+        img.onclick = function (e) { e.stopPropagation(); lightbox(m.media_url); };
+        img.onload = function () { if (nearBottom()) scrollDown(); };
+        b.appendChild(img);
+      }
+      if (!m.deleted && m.type === 'audio' && m.media_url) {
+        var a = el('div', 'm-audio');
+        var au = el('audio'); au.controls = true; au.preload = 'metadata'; au.src = m.media_url;
+        a.appendChild(el('span', null, '🎤')); a.appendChild(au);
+        if (m.duration_ms) a.appendChild(el('small', null, window.SFMedia ? SFMedia.fmtDuration(m.duration_ms) : ''));
+        b.appendChild(a);
+      }
+      if (m.deleted || m.content || m.type === 'text' || !m.media_url) {
+        var t = el('div', 'txt' + (m.deleted ? ' del' : ''));
+        if (m.deleted) t.textContent = '🚫 Message supprimé'; else fillText(t, m.content);
+        b.appendChild(t);
+      }
       var meta = el('div', 'meta');
       if (!m.deleted) {
         var acts = el('span', 'acts');
@@ -150,17 +165,29 @@
     function del(m) {
       api('/api/groups/' + G + '/messages/' + m.id + '/delete', {}).then(function (r) {
         if (!r.ok) return;
-        m.deleted = true; m.content = ''; renderAll();
+        m.deleted = true; m.content = ''; m.type = 'text'; m.media_url = ''; renderAll();
       });
     }
     function startReply(m) {
       if (!form) return;
       replyTo = m;
       document.getElementById('reply-name').textContent = m.user_id === ME ? 'Vous' : m.name;
-      document.getElementById('reply-text').textContent = m.content;
+      document.getElementById('reply-text').textContent = preview(m);
       replyBar.hidden = false; input.focus();
     }
     function cancelReply() { replyTo = null; if (replyBar) replyBar.hidden = true; }
+    function preview(m) {
+      if (m.type === 'image') return m.content ? '📷 ' + m.content : '📷 Photo';
+      if (m.type === 'audio') return '🎤 Message vocal';
+      return m.content;
+    }
+    function lightbox(url) {
+      var lb = el('div', 'lightbox'); lb.setAttribute('role', 'dialog'); lb.setAttribute('aria-label', 'Photo');
+      var im = el('img'); im.src = url; im.alt = 'Photo'; lb.appendChild(im);
+      lb.onclick = function () { lb.remove(); };
+      document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { lb.remove(); document.removeEventListener('keydown', esc); } });
+      document.body.appendChild(lb);
+    }
 
     function showPinned(p) {
       var bar = document.getElementById('pinned');
@@ -210,7 +237,10 @@
     if (!form) return;
     document.getElementById('reply-cancel').onclick = cancelReply;
     function grow() { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; }
-    input.addEventListener('input', grow);
+    var sendBtn = document.getElementById('send-btn'), micBtn = document.getElementById('mic-btn');
+    // Comme sur l'appli : 🎤 quand le champ est vide, ➤ dès qu'on écrit
+    function toggleSend() { var has = input.value.trim().length > 0; sendBtn.hidden = !has; micBtn.hidden = has; }
+    input.addEventListener('input', function () { grow(); toggleSend(); });
     // Entrée = envoyer (sur ordinateur) ; Maj+Entrée = nouvelle ligne
     input.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey && !('ontouchstart' in window)) { e.preventDefault(); form.requestSubmit(); }
@@ -222,10 +252,74 @@
       if (!text) return;
       var btn = document.getElementById('send-btn'); btn.disabled = true;
       api('/api/groups/' + G + '/messages', { content: text, reply_to_id: replyTo ? replyTo.id : null })
-        .then(function (d) { input.value = ''; grow(); cancelReply(); append([d.message]); })
+        .then(function (d) { input.value = ''; grow(); toggleSend(); cancelReply(); append([d.message]); })
         .catch(function (r) { (r && r.json ? r.json() : Promise.resolve({})).then(function (j) { alert(j.error || "Échec de l'envoi, réessayez."); }); })
         .then(function () { btn.disabled = false; input.focus(); });
     });
+
+    // ── Photos et messages vocaux ──
+    var status = document.getElementById('upload-status');
+    function uploadMedia(fd, label) {
+      if (replyTo) fd.append('reply_to_id', replyTo.id);
+      status.textContent = '⏫ ' + label + '…'; status.hidden = false;
+      return fetch('/api/groups/' + G + '/media', { method: 'POST', body: fd, credentials: 'same-origin' })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw j; return j; }); })
+        .then(function (d) { cancelReply(); append([d.message]); })
+        .catch(function (j) { alert((j && j.error) || "Échec de l'envoi, vérifiez votre connexion."); })
+        .then(function () { status.hidden = true; });
+    }
+
+    var photoInput = document.getElementById('photo-input'), modal = document.getElementById('photo-modal');
+    var photoPrev = document.getElementById('photo-preview'), caption = document.getElementById('photo-caption');
+    var photo = null;
+    photoInput.addEventListener('change', function () {
+      var f = photoInput.files && photoInput.files[0];
+      photoInput.value = '';
+      if (!f) return;
+      SFMedia.resizeImage(f).then(function (small) {
+        photo = small; photoPrev.src = URL.createObjectURL(small);
+        caption.value = input.value.trim(); modal.hidden = false; caption.focus();
+      });
+    });
+    function closePhoto() { modal.hidden = true; photo = null; }
+    document.getElementById('photo-cancel').onclick = closePhoto;
+    function sendPhoto() {
+      if (!photo) return;
+      var fd = new FormData();
+      fd.append('kind', 'image'); fd.append('file', photo, photo.name || 'photo.jpg'); fd.append('caption', caption.value.trim());
+      if (caption.value.trim() && caption.value.trim() === input.value.trim()) { input.value = ''; grow(); toggleSend(); }
+      closePhoto();
+      uploadMedia(fd, 'Envoi de la photo');
+    }
+    document.getElementById('photo-send').onclick = sendPhoto;
+    caption.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); sendPhoto(); } if (e.key === 'Escape') closePhoto(); });
+
+    var recBar = document.getElementById('rec-bar'), recTime = document.getElementById('rec-time');
+    var rec = null, recTimer = null;
+    var MAX_REC = 5 * 60 * 1000;
+    function stopUi() { clearInterval(recTimer); recBar.hidden = true; form.hidden = false; rec = null; }
+    micBtn.onclick = function () {
+      SFMedia.startRecording().then(function (r) {
+        rec = r; form.hidden = true; recBar.hidden = false; recTime.textContent = '0:00';
+        recTimer = setInterval(function () {
+          recTime.textContent = SFMedia.fmtDuration(r.elapsed());
+          if (r.elapsed() >= MAX_REC) document.getElementById('rec-send').click();
+        }, 250);
+      }).catch(function (e) {
+        alert(e && e.name === 'NotAllowedError' ? 'Autorisez le micro dans votre navigateur pour envoyer un message vocal.' : ((e && e.message) || 'Micro indisponible'));
+      });
+    };
+    document.getElementById('rec-cancel').onclick = function () { if (rec) rec.cancel(); stopUi(); };
+    document.getElementById('rec-send').onclick = function () {
+      if (!rec) return;
+      var r = rec; stopUi();
+      r.stop().then(function (res) {
+        if (res.durationMs < 800 || !res.file.size) { alert('Message trop court : touchez 🎤, parlez, puis touchez ➤.'); return; }
+        var fd = new FormData();
+        fd.append('kind', 'audio'); fd.append('file', res.file, res.file.name); fd.append('duration_ms', String(res.durationMs));
+        uploadMedia(fd, 'Envoi du message vocal');
+      });
+    };
   }
 
   // Badge « non-lus » de la barre de navigation

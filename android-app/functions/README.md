@@ -3,7 +3,10 @@
 | Fonction | Déclencheur | Rôle |
 |---|---|---|
 | `notifyGroupMessage` | nouveau message dans `groups/{id}/messages` | Notification aux autres membres, sauf ceux qui ont coupé le groupe ou bloqué l'expéditeur. Supprime les appareils dont le token n'est plus valide. |
-| `cleanupDeletedUser` | compte supprimé dans Firebase Authentication | Supprime profil, publications, commentaires, « J'aime », appareils ; quitte les groupes (un admin est toujours conservé) ; efface le contenu des messages envoyés. |
+| `cleanupDeletedUser` | compte supprimé dans Firebase Authentication | Supprime profil, publications (et leurs photos), commentaires, « J'aime », appareils ; quitte les groupes (un admin est toujours conservé) ; efface le contenu des messages envoyés, photos et vocaux compris. |
+| `cleanupDeletedPost` | publication supprimée | Supprime ses commentaires, ses « J'aime » et sa photo. |
+| `cleanupMessageMedia` | message « supprimé pour tout le monde » | Supprime la photo ou le message vocal du stockage. |
+| `cleanupDeletedGroup` | groupe supprimé | Supprime toutes les photos et tous les vocaux du groupe. |
 
 ## Mise en service (une seule fois)
 
@@ -11,20 +14,23 @@
    gratuites jusqu'à 2 millions d'appels par mois ; un budget d'alerte de 1 € est conseillé.
 2. Vérifier la région de la base Firestore (Console → Firestore) et l'indiquer dans
    `REGION` en haut de `index.js` (par défaut `europe-west1`).
-3. Déployer depuis le dossier `android-app/` :
+3. Activer **Storage** (Console Firebase → Storage → Commencer), dans la même région que
+   Firestore si possible. Noter le nom du bucket affiché (`gs://…`) pour le site web.
+4. Déployer depuis le dossier `android-app/` :
 
 ```bash
 npm install -g firebase-tools
 firebase login
 firebase use --add            # choisir le projet SocialFeed
 cd functions && npm install && cd ..
-firebase deploy --only firestore,functions
+firebase deploy --only firestore,storage,functions
 ```
 
-`firestore` publie aussi les règles de sécurité et les index.
+`firestore` publie les règles de sécurité et les index ; `storage` publie `storage.rules`
+(photos et vocaux : membres du groupe seulement).
 
 ## Tests
 
 ```bash
-cd functions && npm install && npm test   # Java 11+ requis (émulateur Firestore)
+cd functions && npm install && npm test   # Java 11+ requis (émulateurs Firestore et Storage)
 ```

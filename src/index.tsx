@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import { serveStatic } from 'hono/cloudflare-workers'
 import { registerGroups, leaveAllGroups } from './groups'
-import { Auth, Firestore, FieldValue, FirebaseError, verifyIdToken, authMessage, type FirebaseEnv, type Doc } from './firebase'
+import { Auth, Firestore, FieldValue, FirebaseError, Storage, MEDIA_TYPES, MAX_IMAGE_BYTES, baseType, verifyIdToken, authMessage, type FirebaseEnv, type Doc } from './firebase'
 
 // Le site partage la base Firebase de l'application Android : mêmes comptes, mêmes publications,
 // mêmes groupes. Toutes les lectures/écritures passent par les règles android-app/firestore.rules.
@@ -319,10 +319,18 @@ app.get('/', async (c) => {
       <div style="display:flex;gap:10px;align-items:flex-start">
         ${avatar(user.avatarUrl||null, user.displayName)}
         <div style="flex:1">
-          <form method="POST" action="/api/posts">
-            <textarea name="content" placeholder="Quoi de neuf, ${esc(user.displayName)} ?" rows="3" required maxlength="2000" style="resize:none;border-radius:20px;background:#f0f2f5;border:1.5px solid #e4e6eb;padding:10px 16px;font-size:15px"></textarea>
-            <div style="display:flex;justify-content:flex-end;margin-top:8px">
-              <button type="submit" style="background:#1877F2;color:#fff;border:none;border-radius:20px;padding:8px 20px;font-weight:600;cursor:pointer">Publier</button>
+          <form method="POST" action="/api/posts" enctype="multipart/form-data" id="post-form">
+            <textarea name="content" placeholder="Quoi de neuf, ${esc(user.displayName)} ?" rows="3" maxlength="2000" style="resize:none;border-radius:20px;background:#f0f2f5;border:1.5px solid #e4e6eb;padding:10px 16px;font-size:15px"></textarea>
+            <div id="post-preview" hidden style="position:relative;margin-top:8px">
+              <img alt="Photo choisie" style="width:100%;max-height:300px;object-fit:cover;border-radius:12px">
+              <button type="button" id="post-photo-remove" aria-label="Retirer la photo" style="position:absolute;top:8px;right:8px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;font-size:16px">✕</button>
+            </div>
+            ${c.req.query('err') === 'photo' ? '<div class="alert alert-error" style="margin-top:8px">Cette photo n\'a pas pu être envoyée (format JPEG, PNG ou WebP, 10 Mo maximum).</div>' : ''}
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
+              <label style="cursor:pointer;color:#45bd62;font-weight:600;padding:8px 12px;border-radius:20px;background:#f0f2f5">📷 Photo
+                <input type="file" name="image" accept="image/jpeg,image/png,image/webp" id="post-photo" hidden>
+              </label>
+              <button type="submit" id="post-submit" style="background:#1877F2;color:#fff;border:none;border-radius:20px;padding:8px 20px;font-weight:600;cursor:pointer">Publier</button>
             </div>
           </form>
         </div>
@@ -330,7 +338,9 @@ app.get('/', async (c) => {
     </div>
     ${postsHtml}
   </div>
+  <script src="/static/media.js"></script>
   <script>
+  SFMedia.postForm(document.getElementById('post-form'))
   function toggleComments(id) {
     const el = document.getElementById('comments-'+id)
     el.style.display = el.style.display === 'none' ? 'block' : 'none'
@@ -468,15 +478,31 @@ app.get('/logout', (c) => {
 app.post('/api/posts', async (c) => {
   const user = c.get('user')!, db = c.get('db')
   const body = await c.req.parseBody()
-  const content = (body.content as string || '').trim()
-  if (!content || content.length > 2000) return c.redirect('/')
-  await db.commit([
-    db.create(`posts/${db.newId()}`, {
-      userId: user.uid, username: user.username, displayName: user.displayName, userAvatarUrl: user.avatarUrl,
-      content, imageUrl: '', likesCount: 0, commentsCount: 0, createdAt: FieldValue.serverTimestamp(),
-    }),
-    db.update(`users/${user.uid}`, { postsCount: FieldValue.increment(1) }),
-  ])
+  const content = (typeof body.content === 'string' ? body.content : '').trim()
+  const image = body.image && typeof body.image !== 'string' && (body.image as File).size > 0 ? body.image as File : null
+  if ((!content && !image) || content.length > 2000) return c.redirect('/')
+  const pid = db.newId()
+  // Photo : même emplacement et mêmes champs que l'appli Android (posts/{uid}/{id}.jpg)
+  let imageUrl = '', imagePath = ''
+  const storage = new Storage(c.env, c.get('idToken'))
+  if (image) {
+    const type = baseType(image.type), ext = MEDIA_TYPES[type]
+    if (!ext || !type.startsWith('image/') || image.size > MAX_IMAGE_BYTES) return c.redirect('/?err=photo')
+    imagePath = `posts/${user.uid}/${pid}.${ext}`
+    imageUrl = await storage.upload(imagePath, await image.arrayBuffer(), type)
+  }
+  try {
+    await db.commit([
+      db.create(`posts/${pid}`, {
+        userId: user.uid, username: user.username, displayName: user.displayName, userAvatarUrl: user.avatarUrl,
+        content, imageUrl, imagePath, likesCount: 0, commentsCount: 0, createdAt: FieldValue.serverTimestamp(),
+      }),
+      db.update(`users/${user.uid}`, { postsCount: FieldValue.increment(1) }),
+    ])
+  } catch (e) {
+    if (imagePath) await storage.remove(imagePath)
+    throw e
+  }
   return c.redirect('/')
 })
 

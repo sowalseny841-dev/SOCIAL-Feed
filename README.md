@@ -27,6 +27,11 @@ sur le téléphone et sur le site.
 - **Sécurité des utilisateurs (Android)** : signaler une publication, un message ou une personne ; bloquer
   (publications et messages masqués, plus de notifications) ; écran « Mon compte » avec suppression du compte
 - **Statistiques (web)** : page `/analytics` (engagement, audience, top publications)
+- **Photos et messages vocaux (web + Android)** : photo dans les publications et les groupes (réduite
+  à 1600 px avant l'envoi, légende facultative, affichage plein écran), message vocal dans les groupes
+  (🎤 → parler → ➤, 5 min max, lecteur intégré). Fichiers dans Firebase Storage, visibles des seuls
+  membres du groupe (`android-app/storage.rules`), effacés quand le message, la publication, le groupe
+  ou le compte est supprimé
 
 ## 🔧 Stack technique
 
@@ -79,14 +84,16 @@ Le site utilise le **même projet Firebase** que l'application. Avant de le dép
 
 - `FIREBASE_PROJECT_ID` : Console Firebase → Paramètres du projet → ID du projet
 - `FIREBASE_API_KEY` : même page, « Clé API Web » (valeur publique, comme dans google-services.json)
+- `FIREBASE_STORAGE_BUCKET` : Console Firebase → Storage, nom affiché après `gs://`
 
 Puis activez la connexion **E-mail/Mot de passe** dans Firebase Authentication (déjà fait pour l'appli),
-déployez les règles et index (`cd android-app && firebase deploy --only firestore`) et lancez `npm run deploy`.
+déployez les règles, index et fonctions (`cd android-app && firebase deploy --only firestore,storage,functions`)
+et lancez `npm run deploy`.
 
 **Développement local, sans toucher à la vraie base** (émulateurs Firebase, Java 11+ requis) :
 
 ```bash
-npm run emulators          # terminal 1 : émulateurs Auth + Firestore avec les règles
+npm run emulators          # terminal 1 : émulateurs Auth + Firestore + Storage avec les règles
 npm run build && npm run dev:emulators   # terminal 2 : site sur http://localhost:8788
 ```
 

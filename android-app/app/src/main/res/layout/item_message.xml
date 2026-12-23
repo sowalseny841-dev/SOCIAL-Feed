@@ -91,6 +91,56 @@
                 android:textSize="13sp" />
         </LinearLayout>
 
+        <!-- Photo -->
+        <ImageView
+            android:id="@+id/ivImage"
+            android:layout_width="240dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:layout_marginBottom="4dp"
+            android:adjustViewBounds="true"
+            android:background="#DDDDDD"
+            android:contentDescription="Photo — touchez pour agrandir"
+            android:maxHeight="320dp"
+            android:minHeight="120dp"
+            android:scaleType="centerCrop"
+            android:visibility="gone" />
+
+        <!-- Message vocal -->
+        <LinearLayout
+            android:id="@+id/audioRow"
+            android:layout_width="250dp"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp"
+            android:visibility="gone">
+
+            <ImageButton
+                android:id="@+id/btnPlay"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@drawable/bg_send_button"
+                android:contentDescription="Écouter le message vocal"
+                android:src="@drawable/ic_play" />
+
+            <SeekBar
+                android:id="@+id/audioSeek"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:max="1000" />
+
+            <TextView
+                android:id="@+id/tvAudioTime"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="36dp"
+                android:textColor="#667781"
+                android:textSize="13sp" />
+        </LinearLayout>
+
         <TextView
             android:id="@+id/tvText"
             android:layout_width="wrap_content"

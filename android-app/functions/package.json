@@ -4,7 +4,7 @@
   "main": "index.js",
   "engines": { "node": "20" },
   "scripts": {
-    "test": "firebase emulators:exec --only firestore --project socialfeed-functions-test \"node --test test/*.test.js\"",
+    "test": "firebase emulators:exec --only firestore,storage --project socialfeed-functions-test \"node --test test/*.test.js\"",
     "deploy": "firebase deploy --only functions"
   },
   "dependencies": {
