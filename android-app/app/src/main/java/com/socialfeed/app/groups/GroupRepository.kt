@@ -196,6 +196,9 @@ object GroupRepository {
     ) {
         val me = me()
         if (!group.canPost(me.uid)) throw GroupException("Seuls les administrateurs peuvent écrire dans ce groupe")
+        // Le texte part même hors connexion, mais une photo ou un vocal doit d'abord être téléversé
+        if (!com.socialfeed.app.services.Net.isOnline)
+            throw GroupException(if (type == TYPE_IMAGE) "Pas de connexion : la photo n'a pas été envoyée" else "Pas de connexion : le message vocal n'a pas été envoyé")
         val msg = messagesCol(group.id).document()
         val path = "groups/${group.id}/${me.uid}/${msg.id}.$ext"
         val url = Media.upload(path, bytes, contentType)

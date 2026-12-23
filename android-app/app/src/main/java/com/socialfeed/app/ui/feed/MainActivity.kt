@@ -20,7 +20,9 @@ import com.bumptech.glide.Glide
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.socialfeed.app.databinding.ActivityMainBinding
 import com.socialfeed.app.databinding.ItemPostBinding
 import com.socialfeed.app.groups.GroupRepository
@@ -89,6 +91,7 @@ class FeedViewModel : ViewModel() {
         const val MODE_ALL = "all"            // « Pour vous » : toutes les publications récentes
         const val MODE_FOLLOWING = "following" // « Abonnements » : personnes suivies
         const val MODE_PROFILE = "profile"     // publications d'un membre
+        private const val PAGE = 20L
     }
 
     var mode = MODE_ALL
@@ -103,75 +106,116 @@ class FeedViewModel : ViewModel() {
         mode = newMode
         profileId = newProfileId
         _posts.value = emptyList()
+        cursor = null
+        endReached = false
         loadPosts()
     }
 
-    private suspend fun fetchDocs(): List<com.google.firebase.firestore.DocumentSnapshot> {
+    // ── Pages de publications : 20 à la fois, la suite quand on arrive en bas du fil ──
+    private var cursor: com.google.firebase.Timestamp? = null
+    private var endReached = false
+    private var likedIds: Set<String> = emptySet()
+    private val _loadingMore = MutableStateFlow(false)
+    val loadingMore: StateFlow<Boolean> = _loadingMore
+
+    private suspend fun fetchDocs(before: com.google.firebase.Timestamp?, source: Source): List<DocumentSnapshot> {
         val posts = db.collection("posts")
+        fun Query.page(n: Long) = (if (before != null) whereLessThan("createdAt", before) else this)
+            .orderBy("createdAt", Query.Direction.DESCENDING).limit(n)
         return when (mode) {
-            MODE_PROFILE -> posts.whereEqualTo("userId", profileId)
-                .orderBy("createdAt", Query.Direction.DESCENDING).limit(50).get().await().documents
+            MODE_PROFILE -> posts.whereEqualTo("userId", profileId).page(PAGE).get(source).await().documents
             MODE_FOLLOWING -> {
                 // Requêtes « in » par paquets de 30 (limite Firestore), fusionnées par date
                 val ids = com.socialfeed.app.social.Social.followingIds()
                 ids.chunked(30).take(10).flatMap { chunk ->
-                    posts.whereIn("userId", chunk).orderBy("createdAt", Query.Direction.DESCENDING)
-                        .limit(30).get().await().documents
-                }.sortedByDescending { it.getTimestamp("createdAt")?.seconds ?: 0L }.take(30)
+                    posts.whereIn("userId", chunk).page(PAGE).get(source).await().documents
+                }.sortedByDescending { it.getTimestamp("createdAt")?.seconds ?: 0L }.take(PAGE.toInt())
             }
-            else -> posts.orderBy("createdAt", Query.Direction.DESCENDING).limit(30).get().await().documents
+            else -> posts.page(PAGE).get(source).await().documents
         }
     }
 
+    private fun toPost(doc: DocumentSnapshot): Post? = try {
+        Post(
+            id = doc.id,
+            userId = doc.getString("userId") ?: "",
+            username = doc.getString("username") ?: "",
+            displayName = doc.getString("displayName") ?: "",
+            userAvatarUrl = doc.getString("userAvatarUrl") ?: "",
+            content = doc.getString("content") ?: "",
+            imageUrl = doc.getString("imageUrl") ?: "",
+            likesCount = (doc.getLong("likesCount") ?: 0).toInt(),
+            commentsCount = (doc.getLong("commentsCount") ?: 0).toInt(),
+            createdAt = doc.getTimestamp("createdAt"),
+            isLikedByMe = doc.id in likedIds
+        )
+    } catch (e: Exception) { null }
+
+    private suspend fun fetchLikes(source: Source): Set<String> {
+        val uid = currentUserId
+        if (uid.isEmpty()) return emptySet()
+        return db.collection("userLikes").document(uid).collection("likedPosts")
+            .get(source).await().documents.map { it.id }.toSet()
+    }
+
+    /**
+     * Recharge le fil depuis le début.
+     * 1) ce qui est déjà sur le téléphone s'affiche tout de suite (et reste visible hors connexion) ;
+     * 2) puis la version à jour du serveur remplace l'affichage.
+     */
     fun loadPosts() {
         val requested = mode to profileId
         viewModelScope.launch {
             _loading.value = true
             try {
-                val uid = currentUserId
-                val documents = fetchDocs()
-
-                val postList = documents.mapNotNull { doc ->
-                    try {
-                        Post(
-                            id = doc.id,
-                            userId = doc.getString("userId") ?: "",
-                            username = doc.getString("username") ?: "",
-                            displayName = doc.getString("displayName") ?: "",
-                            userAvatarUrl = doc.getString("userAvatarUrl") ?: "",
-                            content = doc.getString("content") ?: "",
-                            imageUrl = doc.getString("imageUrl") ?: "",
-                            likesCount = (doc.getLong("likesCount") ?: 0).toInt(),
-                            commentsCount = (doc.getLong("commentsCount") ?: 0).toInt(),
-                            createdAt = doc.getTimestamp("createdAt")
-                        )
-                    } catch (e: Exception) { null }
+                if (_posts.value.isEmpty()) runCatching {
+                    likedIds = fetchLikes(Source.CACHE)
+                    val cached = fetchDocs(null, Source.CACHE).mapNotNull(::toPost)
+                    if (cached.isNotEmpty() && requested == mode to profileId && _posts.value.isEmpty()) _posts.value = cached
                 }
-
-                // Charger les likes en une seule requête
-                val likedPostIds = if (uid.isNotEmpty()) {
-                    try {
-                        db.collection("userLikes").document(uid)
-                            .collection("likedPosts")
-                            .get().await()
-                            .documents.map { it.id }.toSet()
-                    } catch (e: Exception) { emptySet() }
-                } else emptySet<String>()
-
+                likedIds = runCatching { fetchLikes(Source.DEFAULT) }.getOrDefault(likedIds)
+                val docs = fetchDocs(null, Source.DEFAULT)
                 // Ignorer une réponse arrivée après un changement d'onglet
-                if (requested == mode to profileId)
-                    _posts.value = postList.map { it.copy(isLikedByMe = it.id in likedPostIds) }
-
+                if (requested == mode to profileId) {
+                    _posts.value = docs.mapNotNull(::toPost)
+                    cursor = docs.lastOrNull()?.getTimestamp("createdAt")
+                    endReached = docs.size < PAGE
+                }
             } catch (e: Exception) {
-                // Ne pas crasher — garder l'état actuel
+                // On garde l'affichage actuel (cache) ; les vraies erreurs partent dans Crashlytics
+                com.socialfeed.app.services.Crash.log("feed:load:$mode", e)
             } finally {
                 _loading.value = false
             }
         }
     }
 
+    /** Page suivante, appelée quand on approche du bas du fil. */
+    fun loadMore() {
+        val before = cursor ?: return
+        if (endReached || _loading.value || _loadingMore.value) return
+        val requested = mode to profileId
+        viewModelScope.launch {
+            _loadingMore.value = true
+            try {
+                val docs = fetchDocs(before, Source.DEFAULT)
+                if (requested != mode to profileId) return@launch
+                val known = _posts.value.map { it.id }.toSet()
+                _posts.value = _posts.value + docs.mapNotNull(::toPost).filter { it.id !in known }
+                cursor = docs.lastOrNull()?.getTimestamp("createdAt") ?: cursor
+                endReached = docs.size < PAGE
+            } catch (e: Exception) {
+                com.socialfeed.app.services.Crash.log("feed:more:$mode", e)
+            } finally {
+                _loadingMore.value = false
+            }
+        }
+    }
+
     /** Publication, avec photo facultative (JPEG déjà réduit) : posts/{uid}/{id}.jpg dans Storage. */
     fun createPost(content: String, image: ByteArray? = null, onDone: (Boolean) -> Unit) {
+        // Sans réseau, la publication attendrait indéfiniment : on le dit tout de suite
+        if (!com.socialfeed.app.services.Net.isOnline) { onDone(false); return }
         viewModelScope.launch {
             var imagePath = ""
             try {
@@ -202,6 +246,7 @@ class FeedViewModel : ViewModel() {
                 loadPosts()
                 onDone(true)
             } catch (e: Exception) {
+                com.socialfeed.app.services.Crash.log("feed:post", e)
                 if (imagePath.isNotEmpty()) Media.delete(imagePath)
                 onDone(false)
             }
@@ -504,6 +549,14 @@ class MainActivity : AppCompatActivity() {
         binding.swipeRefresh.setOnRefreshListener {
             viewModel.loadPosts()
         }
+        // Fil par pages : on charge la suite à 5 publications de la fin
+        binding.rvFeed.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
+                if (dy <= 0) return
+                val lm = rv.layoutManager as LinearLayoutManager
+                if (lm.findLastVisibleItemPosition() >= adapter.itemCount - 5) viewModel.loadMore()
+            }
+        })
     }
 
     private fun setupCreatePost() {
@@ -648,7 +701,7 @@ class MainActivity : AppCompatActivity() {
                                 Toast.makeText(this, "Publié !", Toast.LENGTH_SHORT).show()
                             }
                             else
-                                Toast.makeText(this, "Erreur de connexion", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this, if (com.socialfeed.app.services.Net.isOnline) "Publication impossible, réessayez" else "Pas de connexion : publication non envoyée", Toast.LENGTH_LONG).show()
                         }
                     }
                 }

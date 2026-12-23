@@ -1,0 +1,129 @@
+package com.socialfeed.app.services
+
+import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.TextView
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.crashlytics.FirebaseCrashlytics
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * État du réseau, pour tout l'appli.
+ * Les messages texte partent même hors connexion (Firestore les garde et les envoie au retour du réseau) ;
+ * les photos, messages vocaux et publications demandent le réseau : on prévient tout de suite au lieu d'attendre.
+ */
+object Net {
+    private val _online = MutableStateFlow(true)
+    val online: StateFlow<Boolean> = _online
+    val isOnline get() = _online.value
+
+    fun start(app: Application) {
+        val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
+        _online.value = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ?: false
+        val networks = mutableSetOf<Network>()
+        val request = NetworkRequest.Builder().addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build()
+        cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { synchronized(networks) { networks += network; _online.value = true } }
+            override fun onLost(network: Network) { synchronized(networks) { networks -= network; _online.value = networks.isNotEmpty() } }
+        })
+        OfflineBanner.install(app)
+    }
+}
+
+/** Bandeau « Hors connexion » posé en haut de chaque écran, sans code dans les activités. */
+private object OfflineBanner {
+    private const val TAG = "sf-offline-banner"
+    private val main = Handler(Looper.getMainLooper())
+    private var current: Activity? = null
+
+    fun install(app: Application) {
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(a: Activity) { current = a; update() }
+            override fun onActivityPaused(a: Activity) { if (current === a) current = null }
+            override fun onActivityCreated(a: Activity, b: Bundle?) {}
+            override fun onActivityStarted(a: Activity) {}
+            override fun onActivityStopped(a: Activity) {}
+            override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
+            override fun onActivityDestroyed(a: Activity) {}
+        })
+        // Pas de coroutine ici : on regarde l'état à chaque changement via un petit sondage léger
+        val tick = object : Runnable {
+            var last: Boolean? = null
+            override fun run() {
+                val now = Net.isOnline
+                if (now != last) { last = now; update() }
+                main.postDelayed(this, 1000)
+            }
+        }
+        main.post(tick)
+    }
+
+    private fun update() {
+        val a = current ?: return
+        val root = a.findViewById<ViewGroup>(android.R.id.content) ?: return
+        var banner = root.findViewWithTag<TextView>(TAG)
+        if (Net.isOnline) { banner?.visibility = View.GONE; return }
+        if (banner == null) banner = create(a).also { root.addView(it) }
+        banner.visibility = View.VISIBLE
+        banner.bringToFront()
+    }
+
+    private fun create(ctx: Context): TextView {
+        fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), ctx.resources.displayMetrics).toInt()
+        return TextView(ctx).apply {
+            tag = TAG
+            text = "Hors connexion · vos messages partiront au retour du réseau"
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(0xE61C1C1A.toInt()) }
+            elevation = dp(6).toFloat()
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(84) }
+        }
+    }
+}
+
+/**
+ * Rapports de plantage (Firebase Crashlytics).
+ * Seul l'identifiant technique du compte est joint (jamais l'e-mail ni le nom), pour regrouper les rapports.
+ * Désactivé dans les versions de développement.
+ */
+object Crash {
+    fun start(app: Application) {
+        val debug = app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        val c = FirebaseCrashlytics.getInstance()
+        c.setCrashlyticsCollectionEnabled(!debug)
+        FirebaseAuth.getInstance().addAuthStateListener { c.setUserId(it.currentUser?.uid ?: "") }
+    }
+
+    /** Erreur rattrapée mais anormale (les coupures réseau et refus d'accès ne sont pas envoyés : ce ne sont pas des bugs). */
+    fun log(where: String, e: Throwable) {
+        val msg = e.message.orEmpty()
+        val expected = !Net.isOnline || msg.contains("UNAVAILABLE") || msg.contains("network", true) ||
+            msg.contains("PERMISSION_DENIED") || msg.contains("offline", true)
+        if (expected) return
+        runCatching {
+            FirebaseCrashlytics.getInstance().apply { log(where); recordException(e) }
+        }
+    }
+}

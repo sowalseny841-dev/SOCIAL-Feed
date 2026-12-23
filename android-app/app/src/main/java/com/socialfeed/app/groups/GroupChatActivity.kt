@@ -365,6 +365,7 @@ class GroupChatActivity : AppCompatActivity() {
                 binding.etMessage.setSelection(text.length)
                 val denied = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code ==
                     com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+                if (!denied) com.socialfeed.app.services.Crash.log("chat:send", e)
                 GroupUi.toast(this@GroupChatActivity,
                     if (denied && g.direct) "Cette personne ne reçoit pas vos messages." else GroupUi.errorText(e))
             } finally {

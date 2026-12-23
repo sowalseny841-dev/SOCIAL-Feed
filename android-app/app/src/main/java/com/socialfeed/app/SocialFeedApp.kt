@@ -11,6 +11,8 @@ class SocialFeedApp : Application() {
     override fun onCreate() {
         super.onCreate()
         FirebaseApp.initializeApp(this)
+        com.socialfeed.app.services.Crash.start(this)
+        com.socialfeed.app.services.Net.start(this)
         createNotificationChannels()
     }
 
