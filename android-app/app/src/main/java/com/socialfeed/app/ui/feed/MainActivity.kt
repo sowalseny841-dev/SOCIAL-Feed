@@ -415,8 +415,8 @@ class PostAdapter(
         b.btnLike.text = if (post.likesCount > 0) post.likesCount.toString() else "J'aime"
         (b.btnLike as com.google.android.material.button.MaterialButton).apply {
             setIconResource(if (post.isLikedByMe) com.socialfeed.app.R.drawable.ic_l_heart_filled else com.socialfeed.app.R.drawable.ic_l_heart)
-            iconTint = android.content.res.ColorStateList.valueOf(if (post.isLikedByMe) 0xFFC4342D.toInt() else 0xFF6A6963.toInt())
-            setTextColor(if (post.isLikedByMe) 0xFFC4342D.toInt() else 0xFF6A6963.toInt())
+            iconTint = android.content.res.ColorStateList.valueOf(if (post.isLikedByMe) 0xFFC4342D.toInt() else context.getColor(com.socialfeed.app.R.color.text_secondary))
+            setTextColor(if (post.isLikedByMe) 0xFFC4342D.toInt() else context.getColor(com.socialfeed.app.R.color.text_secondary))
         }
         b.btnLike.setOnClickListener { onLike(post) }
         b.btnComment.setOnClickListener { onComment(post) }

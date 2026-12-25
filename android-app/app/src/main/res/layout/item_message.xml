@@ -18,7 +18,7 @@
         android:paddingTop="4dp"
         android:paddingEnd="12dp"
         android:paddingBottom="4dp"
-        android:textColor="#6A6963"
+        android:textColor="@color/text_secondary"
         android:textSize="12sp"
         android:visibility="gone" />
 
@@ -37,7 +37,7 @@
         android:paddingTop="5dp"
         android:paddingEnd="12dp"
         android:paddingBottom="5dp"
-        android:textColor="#6A6963"
+        android:textColor="@color/text_secondary"
         android:textSize="13sp"
         android:visibility="gone" />
 
@@ -100,7 +100,7 @@
             android:layout_marginTop="2dp"
             android:layout_marginBottom="4dp"
             android:adjustViewBounds="true"
-            android:background="#E5E2DA"
+            android:background="@color/line"
             android:contentDescription="Photo — touchez pour agrandir"
             android:maxHeight="320dp"
             android:minHeight="120dp"
@@ -128,7 +128,7 @@
                 android:importantForAccessibility="no"
                 android:padding="6dp"
                 android:src="@drawable/ic_l_file"
-                app:tint="#0B6E55" />
+                app:tint="@color/primary" />
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -143,7 +143,7 @@
                     android:ellipsize="middle"
                     android:maxWidth="190dp"
                     android:singleLine="true"
-                    android:textColor="#1C1C1A"
+                    android:textColor="@color/text_primary"
                     android:textSize="14sp"
                     android:textStyle="bold" />
 
@@ -151,7 +151,7 @@
                     android:id="@+id/tvFileMeta"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textColor="#6A6963"
+                    android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
@@ -187,7 +187,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:minWidth="36dp"
-                android:textColor="#6A6963"
+                android:textColor="@color/text_secondary"
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -211,7 +211,7 @@
             android:paddingTop="2dp"
             android:paddingEnd="8dp"
             android:paddingBottom="2dp"
-            android:textColor="#1C1C1A"
+            android:textColor="@color/text_primary"
             android:textSize="13sp"
             android:visibility="gone" />
 
@@ -221,7 +221,7 @@
             android:layout_height="wrap_content"
             android:layout_gravity="end"
             android:layout_marginTop="2dp"
-            android:textColor="#6A6963"
+            android:textColor="@color/text_secondary"
             android:textSize="11sp" />
     </LinearLayout>
 </LinearLayout>

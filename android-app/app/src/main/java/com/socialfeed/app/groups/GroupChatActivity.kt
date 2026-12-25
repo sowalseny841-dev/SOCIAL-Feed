@@ -188,18 +188,18 @@ class MessageAdapter(
         if (hidden) {
             b.quote.visibility = View.GONE
             b.tvText.text = "Message masqué (personne bloquée)"
-            b.tvText.setTextColor(0xFF97958E.toInt())
+            b.tvText.setTextColor(b.tvText.context.getColor(com.socialfeed.app.R.color.text_hint))
             b.tvText.setTypeface(null, android.graphics.Typeface.ITALIC)
         } else if (m.deleted) {
             b.tvText.text = "Message supprimé"
-            b.tvText.setTextColor(0xFF97958E.toInt())
+            b.tvText.setTextColor(b.tvText.context.getColor(com.socialfeed.app.R.color.text_hint))
             b.tvText.setTypeface(null, android.graphics.Typeface.ITALIC)
         } else {
             b.tvText.text = m.text
-            b.tvText.setTextColor(0xFF1C1C1A.toInt())
+            b.tvText.setTextColor(b.tvText.context.getColor(com.socialfeed.app.R.color.text_primary))
             b.tvText.setTypeface(null, android.graphics.Typeface.NORMAL)
         }
-        b.tvTime.text = timeWithReceipt(m)
+        b.tvTime.text = timeWithReceipt(m, b.tvTime.context)
         // Réactions : « ❤️ 2  👍 1 »
         val counts = if (hidden || m.deleted) emptyList() else m.reactionCounts()
         b.tvReactions.visibility = if (counts.isEmpty()) View.GONE else View.VISIBLE
@@ -221,7 +221,7 @@ class MessageAdapter(
      * Heure + accusé pour mes messages : ✓ envoyé, ✓✓ gris reçu par une partie du groupe, ✓✓ vert lu par tous.
      * (Rien sur les messages des autres.)
      */
-    private fun timeWithReceipt(m: GroupMessage): CharSequence {
+    private fun timeWithReceipt(m: GroupMessage, ctx: android.content.Context): CharSequence {
         if (m.pending) return "envoi…"
         val time = GroupUi.time(m.createdAt)
         val g = group
@@ -229,7 +229,7 @@ class MessageAdapter(
         val readers = g.readersOf(myUid, m.createdAt).size
         val all = g.readByAll(myUid, m.createdAt)
         val mark = if (readers == 0) "✓" else "✓✓"
-        val color = if (all) 0xFF0B6E55.toInt() else 0xFF97958E.toInt()
+        val color = ctx.getColor(com.socialfeed.app.R.color.text_hint).let { if (all) ctx.getColor(com.socialfeed.app.R.color.secondary) else it }
         return android.text.SpannableString("$time  $mark").apply {
             setSpan(android.text.style.ForegroundColorSpan(color), time.length + 2, length, 0)
             setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), time.length + 2, length, 0)
@@ -489,7 +489,8 @@ class GroupChatActivity : AppCompatActivity() {
             else -> "${names.size} personnes écrivent…"
         }
         binding.tvSubtitle.text = text ?: normalSubtitle
-        binding.tvSubtitle.setTextColor(if (text != null) 0xFF0B6E55.toInt() else 0xFF6A6963.toInt())
+        // En-tête vert : blanc pendant la frappe, vert très clair sinon
+        binding.tvSubtitle.setTextColor(if (text != null) 0xFFFFFFFF.toInt() else 0xFFE3F0EA.toInt())
     }
 
     override fun onStart() {
@@ -770,7 +771,7 @@ class GroupChatActivity : AppCompatActivity() {
                 val size = GroupUi.dp(context, 46)
                 layoutParams = android.widget.LinearLayout.LayoutParams(size, size).apply { marginStart = GroupUi.dp(context, 2); marginEnd = GroupUi.dp(context, 2) }
                 if (e == mine) background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0xFFE3F0EA.toInt())
+                    shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(getColor(R.color.primary_soft))
                 }
                 contentDescription = if (e == mine) "Retirer la réaction $e" else "Réagir $e"
                 setOnClickListener {

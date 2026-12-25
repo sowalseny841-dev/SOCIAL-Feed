@@ -178,7 +178,7 @@
                         style="@style/GroupActionRow"
                         android:background="@drawable/bg_danger_soft"
                         android:text="Supprimer mon compte"
-                        android:textColor="#B42318"
+                        android:textColor="@color/red"
             android:drawableStart="@drawable/ic_l_trash" android:drawableTint="@color/red" android:drawablePadding="10dp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

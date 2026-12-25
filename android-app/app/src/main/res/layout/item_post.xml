@@ -43,14 +43,14 @@
                     android:layout_height="wrap_content"
                     android:textStyle="bold"
                     android:textSize="15sp"
-                    android:textColor="#1C1C1A"/>
+                    android:textColor="@color/text_primary"/>
 
                 <TextView
                     android:id="@+id/tvTime"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:textSize="12sp"
-                    android:textColor="#6A6963"/>
+                    android:textColor="@color/text_secondary"/>
 
             </LinearLayout>
 
@@ -72,7 +72,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textSize="15sp"
-            android:textColor="#1C1C1A"
+            android:textColor="@color/text_primary"
             android:lineSpacingMultiplier="1.3"
             android:layout_marginBottom="10dp"/>
 
@@ -89,7 +89,7 @@
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="#E5E2DA"
+            android:background="@color/line"
             android:layout_marginBottom="8dp"/>
 
         <!-- Compteurs : affichés dans les boutons J'aime / Commenter (ligne gardée pour le code, masquée) -->
@@ -107,7 +107,7 @@
                 android:layout_weight="1"
                 android:text="0 J'aime"
                 android:textSize="13sp"
-                android:textColor="#6A6963"/>
+                android:textColor="@color/text_secondary"/>
 
             <TextView
                 android:id="@+id/tvCommentsCount"
@@ -115,7 +115,7 @@
                 android:layout_height="wrap_content"
                 android:text="0 commentaires"
                 android:textSize="13sp"
-                android:textColor="#6A6963"/>
+                android:textColor="@color/text_secondary"/>
 
         </LinearLayout>
 
@@ -125,14 +125,14 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textSize="12sp"
-            android:textColor="#6A6963"
+            android:textColor="@color/text_secondary"
             android:layout_marginBottom="8dp"/>
 
         <!-- Séparateur -->
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="#E5E2DA"
+            android:background="@color/line"
             android:layout_marginBottom="4dp"/>
 
         <!-- Actions -->
@@ -148,15 +148,15 @@
                 android:layout_weight="1"
                 android:text="J&apos;aime"
                 android:textSize="13sp"
-                android:backgroundTint="#FFFFFF"
-                android:textColor="#6A6963"
+                android:backgroundTint="@color/surface"
+                android:textColor="@color/text_secondary"
                 style="@style/Widget.MaterialComponents.Button.TextButton"
             app:icon="@drawable/ic_l_heart" app:iconSize="19dp" app:iconPadding="6dp" app:iconGravity="textStart" app:iconTint="@color/text_secondary" android:textAllCaps="false" />
 
             <View
                 android:layout_width="1dp"
                 android:layout_height="match_parent"
-                android:background="#E5E2DA"/>
+                android:background="@color/line"/>
 
             <Button
                 android:id="@+id/btnComment"
@@ -165,8 +165,8 @@
                 android:layout_weight="1"
                 android:text="Commenter"
                 android:textSize="13sp"
-                android:backgroundTint="#FFFFFF"
-                android:textColor="#6A6963"
+                android:backgroundTint="@color/surface"
+                android:textColor="@color/text_secondary"
                 style="@style/Widget.MaterialComponents.Button.TextButton"
             app:icon="@drawable/ic_l_comment" app:iconSize="19dp" app:iconPadding="6dp" app:iconGravity="textStart" app:iconTint="@color/text_secondary" android:textAllCaps="false" />
 

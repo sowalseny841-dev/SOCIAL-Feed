@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F6F5F1"
+    android:background="@color/background"
     android:orientation="vertical">
 
     <!-- En-tête : retour, icône, nom (touchez pour les infos), inviter -->
@@ -178,7 +178,7 @@
         android:id="@+id/replyBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#F6F5F1"
+        android:background="@color/background"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="12dp"
@@ -230,7 +230,7 @@
         android:id="@+id/tvUploading"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#F6F5F1"
+        android:background="@color/background"
         android:paddingStart="16dp"
         android:paddingTop="6dp"
         android:paddingEnd="16dp"
@@ -243,7 +243,7 @@
         android:id="@+id/recordBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#F6F5F1"
+        android:background="@color/background"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:padding="8dp"
@@ -300,7 +300,7 @@
         android:id="@+id/composer"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#F6F5F1"
+        android:background="@color/background"
         android:gravity="bottom"
         android:orientation="horizontal"
         android:padding="8dp">
@@ -356,7 +356,7 @@
         android:id="@+id/tvLocked"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#F6F5F1"
+        android:background="@color/background"
         android:gravity="center"
         android:padding="16dp"
         android:text="Seuls les administrateurs peuvent écrire dans ce groupe"

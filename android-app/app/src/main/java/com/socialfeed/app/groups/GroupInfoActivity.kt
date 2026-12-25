@@ -153,7 +153,7 @@ class GroupInfoActivity : AppCompatActivity() {
         val tip = TextView(this).apply {
             text = "Plus simple : partagez le code d'invitation, chacun rejoint tout seul."
             textSize = 13f
-            setTextColor(0xFF65676B.toInt())
+            setTextColor(context.getColor(com.socialfeed.app.R.color.text_secondary))
             setPadding(0, GroupUi.dp(this@GroupInfoActivity, 12), 0, 0)
         }
         box.addView(input); box.addView(results); box.addView(tip)
@@ -172,7 +172,7 @@ class GroupInfoActivity : AppCompatActivity() {
                     val users = runCatching { GroupRepository.searchUsers(q) }.getOrDefault(emptyList())
                     results.removeAllViews()
                     if (q.isNotBlank() && users.isEmpty()) results.addView(TextView(this@GroupInfoActivity).apply {
-                        text = "Aucun résultat"; setPadding(0, pad / 2, 0, pad / 2); setTextColor(0xFF65676B.toInt())
+                        text = "Aucun résultat"; setPadding(0, pad / 2, 0, pad / 2); setTextColor(context.getColor(com.socialfeed.app.R.color.text_secondary))
                     })
                     users.forEach { u ->
                         val already = u.uid in (group?.memberIds ?: g.memberIds)

@@ -12,6 +12,12 @@
     <color name="line">#E5E2DA</color>
     <color name="primary_soft">#E3F0EA</color>
     <color name="white">#FFFFFF</color>
+    <!-- Ajoutées pour le mode sombre (valeurs nuit dans values-night/colors.xml) -->
+    <color name="danger_soft">#FDECEB</color>
+    <color name="system_pill">#EFEDE7</color>
+    <color name="bubble_out">#E3F0EA</color>
+    <color name="quote_bg">#0F000000</color>
+    <color name="icon">#1C1C1A</color>
     <color name="colorPrimary">#0B6E55</color>
     <color name="colorPrimaryDark">#085A45</color>
     <color name="colorAccent">#0B6E55</color>

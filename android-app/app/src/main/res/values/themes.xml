@@ -1,13 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Theme de base - hérite de MaterialComponents pour compatibilité -->
-    <style name="Theme.SocialFeed" parent="Theme.MaterialComponents.Light.NoActionBar">
+    <style name="Theme.SocialFeed" parent="Theme.MaterialComponents.DayNight.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
         <item name="colorPrimaryDark">@color/primary_dark</item>
         <item name="colorAccent">@color/secondary</item>
         <item name="android:colorBackground">@color/background</item>
         <item name="android:statusBarColor">@color/primary</item>
         <item name="android:windowBackground">@color/background</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/text_primary</item>
+        <item name="android:textColorPrimary">@color/text_primary</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="android:textColorHint">@color/text_hint</item>
         <item name="materialCardViewStyle">@style/SFCard</item>
     </style>
 
@@ -15,6 +20,7 @@
     <style name="SFCard" parent="Widget.MaterialComponents.CardView">
         <item name="cardElevation">0dp</item>
         <item name="strokeColor">@color/line</item>
+        <item name="cardBackgroundColor">@color/surface</item>
         <item name="strokeWidth">1dp</item>
         <item name="cardCornerRadius">14dp</item>
     </style>

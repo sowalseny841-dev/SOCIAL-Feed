@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mode sombre : suit le réglage du téléphone. Mêmes noms que values/colors.xml. -->
+<resources>
+    <color name="primary">#1F9470</color>
+    <color name="primary_dark">#0B6E55</color>
+    <color name="secondary">#3DBF96</color>
+    <color name="background">#121413</color>
+    <color name="surface">#1C1F1D</color>
+    <color name="text_primary">#ECEBE6</color>
+    <color name="text_secondary">#A9A8A1</color>
+    <color name="text_hint">#7D7C76</color>
+    <color name="line">#2F3431</color>
+    <color name="primary_soft">#173A2F</color>
+    <color name="red">#F07A6B</color>
+    <color name="colorPrimary">#1F9470</color>
+    <color name="colorPrimaryDark">#0B6E55</color>
+    <color name="colorAccent">#3DBF96</color>
+    <color name="danger_soft">#3A1F1C</color>
+    <color name="system_pill">#2A2E2C</color>
+    <color name="bubble_out">#1E4A3C</color>
+    <color name="quote_bg">#22FFFFFF</color>
+    <color name="icon">#ECEBE6</color>
+</resources>

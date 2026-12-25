@@ -74,7 +74,7 @@ class GroupAdapter(
         val unread = g.unreadFor(myUid)
         b.tvBadge.visibility = if (unread > 0) View.VISIBLE else View.GONE
         b.tvBadge.text = if (unread > 99) "99+" else unread.toString()
-        b.tvTime.setTextColor(if (unread > 0) 0xFF1877F2.toInt() else 0xFF65676B.toInt())
+        b.tvTime.setTextColor(b.root.context.getColor(com.socialfeed.app.R.color.text_secondary).let { if (unread > 0) b.root.context.getColor(com.socialfeed.app.R.color.primary) else it })
         b.root.contentDescription = "$title, ${if (unread > 0) "$unread non lus" else "aucun non lu"}"
         b.root.setOnClickListener { onClick(g) }
     }
@@ -178,7 +178,7 @@ class GroupsActivity : AppCompatActivity() {
                         .filter { it.uid != GroupRepository.uid }
                     results.removeAllViews()
                     if (q.isNotBlank() && users.isEmpty()) results.addView(android.widget.TextView(this@GroupsActivity).apply {
-                        text = "Aucun résultat"; setPadding(0, pad / 2, 0, pad / 2); setTextColor(0xFF65676B.toInt())
+                        text = "Aucun résultat"; setPadding(0, pad / 2, 0, pad / 2); setTextColor(context.getColor(com.socialfeed.app.R.color.text_secondary))
                     })
                     users.forEach { u ->
                         results.addView(android.widget.TextView(this@GroupsActivity).apply {

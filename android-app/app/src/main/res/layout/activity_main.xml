@@ -54,7 +54,7 @@
                 android:layout_weight="1"
                 android:text="Quoi de neuf ?"
                 android:textColor="@color/text_secondary"
-                android:background="#F6F5F1"
+                android:background="@color/background"
                 android:paddingStart="14dp"
                 android:paddingEnd="14dp"
                 android:gravity="center_vertical"

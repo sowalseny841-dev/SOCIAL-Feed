@@ -248,7 +248,7 @@
                         style="@style/GroupActionRow"
                         android:background="@drawable/bg_danger_soft"
                         android:text="Quitter le groupe"
-                        android:textColor="#B42318"
+                        android:textColor="@color/red"
             android:drawableStart="@drawable/ic_l_logout" android:drawableTint="@color/red" android:drawablePadding="10dp" />
 
                     <TextView
@@ -256,7 +256,7 @@
                         style="@style/GroupActionRow"
                         android:background="@drawable/bg_danger_soft"
                         android:text="Supprimer le groupe"
-                        android:textColor="#B42318"
+                        android:textColor="@color/red"
                         android:visibility="gone"
             android:drawableStart="@drawable/ic_l_trash" android:drawableTint="@color/red" android:drawablePadding="10dp" />
                 </LinearLayout>
