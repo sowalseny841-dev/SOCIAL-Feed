@@ -5,6 +5,10 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+# Nécessaire pour créer la Release (étiquette + fichiers attachés)
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Build APK and AAB
@@ -160,6 +164,27 @@ jobs:
           name: SocialFeed-Release-AAB
           path: android-app/app/build/outputs/bundle/release/app-release.aab
           retention-days: 30
+
+      # Release GitHub « vX.Y.Z » (versionName de build.gradle) avec l'APK : lien direct et permanent.
+      # Si la version existe déjà, ses fichiers sont remplacés par ceux de cette fabrication.
+      - name: Publier la Release
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -oP 'versionName\s+"\K[^"]+' android-app/app/build.gradle)
+          TAG="v$VERSION"
+          cp android-app/app/build/outputs/apk/debug/app-debug.apk "SocialFeed-$VERSION.apk"
+          cp android-app/app/build/outputs/bundle/release/app-release.aab "SocialFeed-$VERSION.aab"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "SocialFeed-$VERSION.apk" "SocialFeed-$VERSION.aab" --clobber
+          else
+            printf '%s\n' "Installer : télécharger **SocialFeed-$VERSION.apk** ci-dessous sur le téléphone, puis l'ouvrir." \
+              "" "Le fichier .aab est destiné au Play Store." "" "Commit : ${GITHUB_SHA::7}" > notes.md
+            gh release create "$TAG" "SocialFeed-$VERSION.apk" "SocialFeed-$VERSION.aab" \
+              --target "$GITHUB_SHA" --title "SocialFeed $VERSION" --notes-file notes.md --latest
+          fi
+          echo "Release : https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build Summary
         if: success()
