@@ -28,6 +28,16 @@ import kotlinx.coroutines.flow.StateFlow
  * Les messages texte partent même hors connexion (Firestore les garde et les envoie au retour du réseau) ;
  * les photos, messages vocaux et publications demandent le réseau : on prévient tout de suite au lieu d'attendre.
  */
+/**
+ * Firebase Storage n'est disponible qu'avec le plan Blaze. Tant qu'il est à false :
+ * photos et vocaux (≤ 30 s) sont compressés et rangés dans le message lui-même (Firestore),
+ * vidéos, documents, photos de publication et de profil sont masqués.
+ * Passer à true après activation de Storage (plan Blaze) et déploiement de storage.rules.
+ */
+object Features {
+    const val STORAGE = false
+}
+
 object Net {
     private val _online = MutableStateFlow(true)
     val online: StateFlow<Boolean> = _online

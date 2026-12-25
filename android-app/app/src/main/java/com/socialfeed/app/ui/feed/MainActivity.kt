@@ -659,7 +659,11 @@ class MainActivity : AppCompatActivity() {
         }
         val photoBtn = com.google.android.material.button.MaterialButton(
             this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
-        ).apply { text = "Ajouter une photo" }
+        ).apply {
+            text = "Ajouter une photo"
+            // Photos de publication : nécessitent Storage (plan Blaze)
+            if (!com.socialfeed.app.services.Features.STORAGE) visibility = android.view.View.GONE
+        }
         photoBtn.setOnClickListener {
             onPostPhoto = { uri ->
                 photoBtn.isEnabled = false

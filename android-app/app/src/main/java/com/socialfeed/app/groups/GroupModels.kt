@@ -19,7 +19,9 @@ const val TYPE_FILE = "file"
 const val MAX_VIDEO_MS = 3 * 60 * 1000L
 const val MAX_FILE_BYTES = 25L * 1024 * 1024
 /** Durée maximale d'un message vocal */
-const val MAX_VOICE_MS = 5 * 60 * 1000L
+val MAX_VOICE_MS: Long get() = if (com.socialfeed.app.services.Features.STORAGE) 5 * 60 * 1000L else 30_000L
+/** Photo / vocal intégrés au message (sans Storage) : taille maximale de l'adresse data: (mêmes limites que les règles) */
+const val MAX_INLINE_CHARS = 190_000
 const val MAX_GROUP_NAME = 50
 
 data class LastMessage(

@@ -90,6 +90,13 @@ await ko('vidéo : miniature trop grosse', msgDoc(A, { type: 'video', mediaUrl: 
 await ok('message document', msgDoc(A, { type: 'file', mediaUrl: 'https://f/x', mediaPath: 'groups/g1/alice/d.pdf', fileName: 'facture.pdf', fileSize: 120000, mime: 'application/pdf' }));
 await ko('document sans nom', msgDoc(A, { type: 'file', mediaUrl: 'https://f/x', mediaPath: 'groups/g1/alice/d.pdf', fileName: '', fileSize: 120000, mime: 'application/pdf' }));
 await ko('document trop lourd', msgDoc(A, { type: 'file', mediaUrl: 'https://f/x', mediaPath: 'groups/g1/alice/d.pdf', fileName: 'a.pdf', fileSize: 30000000, mime: 'application/pdf' }));
+await ok('photo intégrée (sans Storage)', msgDoc(A, { type: 'image', mediaUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==' }));
+await ok('vocal intégré 30 s', msgDoc(A, { type: 'audio', mediaUrl: 'data:audio/mp4;base64,AAAAGGZ0eXA=', durationMs: 30000 }));
+await ko('vocal intégré trop long', msgDoc(A, { type: 'audio', mediaUrl: 'data:audio/mp4;base64,AAAA', durationMs: 90000 }));
+await ko('photo intégrée trop lourde', msgDoc(A, { type: 'image', mediaUrl: 'data:image/jpeg;base64,' + 'A'.repeat(210000) }));
+await ko('intégré : autre type (html)', msgDoc(A, { type: 'image', mediaUrl: 'data:text/html;base64,PHNjcmlwdD4=' }));
+await ko('intégré : contenu non base64', msgDoc(A, { type: 'image', mediaUrl: 'data:image/jpeg;base64,<script>' }));
+await ko('vidéo intégrée refusée', msgDoc(A, { type: 'video', mediaUrl: 'data:video/mp4;base64,AAAA' }));
 await ko('type inconnu', msgDoc(A, { type: 'sticker', mediaUrl: 'https://f/x', mediaPath: 'groups/g1/alice/a.webp' }));
 await ko('vocal de plus de 10 minutes', msgDoc(A, { type: 'audio', mediaUrl: 'https://f/x', mediaPath: 'groups/g1/alice/v.m4a', durationMs: 700000 }));
 

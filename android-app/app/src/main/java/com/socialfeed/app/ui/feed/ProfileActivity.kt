@@ -77,7 +77,7 @@ class ProfileActivity : AppCompatActivity() {
         binding.swipeRefresh.setOnRefreshListener { load(); vm.loadPosts() }
 
         val own = userId == Social.uid
-        if (own) {
+        if (own && com.socialfeed.app.services.Features.STORAGE) {
             header.tvEditPhoto.visibility = View.VISIBLE
             header.avatarBox.contentDescription = "Changer ma photo de profil"
             header.avatarBox.setOnClickListener { photoMenu() }

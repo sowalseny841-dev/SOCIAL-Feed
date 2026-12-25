@@ -238,6 +238,14 @@ service cloud.firestore {
         // Photo / vocal / vidéo / document : le fichier doit être dans le dossier du groupe et de l'auteur
         function validMedia() {
           return !('type' in msg()) || msg().type == 'text'
+            // Sans Storage (plan gratuit) : petite photo JPEG ou vocal ≤ 1 min rangé dans le message
+            || (msg().type == 'image' && msg().get('mediaPath', '') == ''
+                && msg().mediaUrl is string && msg().mediaUrl.size() <= 200000
+                && msg().mediaUrl.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+'))
+            || (msg().type == 'audio' && msg().get('mediaPath', '') == ''
+                && msg().mediaUrl is string && msg().mediaUrl.size() <= 200000
+                && msg().mediaUrl.matches('data:audio/mp4;base64,[A-Za-z0-9+/=]+')
+                && msg().get('durationMs', 0) is int && msg().get('durationMs', 0) <= 60000)
             || (msg().type in ['image', 'audio', 'video', 'file']
                 && msg().mediaUrl is string && msg().mediaUrl.size() > 0 && msg().mediaUrl.size() <= 2048
                 && msg().mediaPath is string

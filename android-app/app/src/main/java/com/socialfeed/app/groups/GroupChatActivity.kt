@@ -301,6 +301,10 @@ class GroupChatActivity : AppCompatActivity() {
         binding.btnUnpin.setOnClickListener { lifecycleScope.launch { runCatching { GroupRepository.pin(groupId, null) } } }
 
         binding.btnAttach.setOnClickListener {
+            if (!com.socialfeed.app.services.Features.STORAGE) {
+                pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                return@setOnClickListener
+            }
             AlertDialog.Builder(this)
                 .setItems(arrayOf("Photo ou vidéo", "Document (PDF, Word, Excel…)")) { _, i ->
                     if (i == 0) pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))

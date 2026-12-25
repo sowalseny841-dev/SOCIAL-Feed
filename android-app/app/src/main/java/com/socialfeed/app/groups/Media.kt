@@ -30,13 +30,32 @@ object Media {
      * Une photo de 4 Mo devient ~300 Ko : envoi rapide même en 3G, moins de données consommées.
      */
     suspend fun compressImage(ctx: Context, uri: Uri): ByteArray = withContext(Dispatchers.IO) {
+        val inline = !com.socialfeed.app.services.Features.STORAGE
+        val side = if (inline) 1024 else MAX_SIDE
         val bmp: Bitmap = Glide.with(ctx.applicationContext).asBitmap().load(uri)
             .diskCacheStrategy(DiskCacheStrategy.NONE).skipMemoryCache(true)
-            .fitCenter().submit(MAX_SIDE, MAX_SIDE).get()
-        val out = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
-        out.toByteArray()
+            .fitCenter().submit(side, side).get()
+        if (!inline) {
+            val out = ByteArrayOutputStream()
+            bmp.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            return@withContext out.toByteArray()
+        }
+        // Sans Storage : la photo est rangée dans le message → ≤ 130 Ko (base64 ≤ 190 000 caractères)
+        var b = bmp
+        var q = 70
+        while (true) {
+            val out = ByteArrayOutputStream()
+            b.compress(Bitmap.CompressFormat.JPEG, q, out)
+            if (out.size() <= 135_000) return@withContext out.toByteArray()
+            if (q > 40) q -= 10
+            else b = Bitmap.createScaledBitmap(b, (b.width * 0.8f).toInt().coerceAtLeast(1), (b.height * 0.8f).toInt().coerceAtLeast(1), true)
+        }
+        @Suppress("UNREACHABLE_CODE") ByteArray(0)
     }
+
+    /** Adresse « data: » d'un petit fichier (photo / vocal intégrés au message). */
+    fun dataUrl(bytes: ByteArray, contentType: String) =
+        "data:$contentType;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
 
     /** Photo de profil : recadrée au centre en carré de 512 px, JPEG. */
     suspend fun compressAvatar(ctx: Context, uri: Uri): ByteArray = withContext(Dispatchers.IO) {
@@ -148,8 +167,10 @@ class VoiceRecorder(private val ctx: Context) {
             r.setAudioSource(MediaRecorder.AudioSource.MIC)
             r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            r.setAudioEncodingBitRate(64_000)
-            r.setAudioSamplingRate(44_100)
+            // Sans Storage, le vocal est rangé dans le message : son plus léger (30 s ≈ 90 Ko)
+            val light = !com.socialfeed.app.services.Features.STORAGE
+            r.setAudioEncodingBitRate(if (light) 24_000 else 64_000)
+            r.setAudioSamplingRate(if (light) 22_050 else 44_100)
             r.setAudioChannels(1)
             r.setMaxDuration(MAX_VOICE_MS.toInt())
             r.setOnInfoListener { _, what, _ ->
@@ -215,7 +236,13 @@ class VoicePlayer(private val onChange: (String) -> Unit) {
         val p = MediaPlayer()
         player = p
         try {
-            p.setDataSource(url)
+            if (url.startsWith("data:")) {
+                // Vocal intégré au message : écrit dans un fichier temporaire du cache
+                val f = File.createTempFile("vocal", ".m4a")
+                f.deleteOnExit()
+                f.writeBytes(android.util.Base64.decode(url.substringAfter("base64,"), android.util.Base64.DEFAULT))
+                p.setDataSource(f.absolutePath)
+            } else p.setDataSource(url)
             p.setOnPreparedListener { if (player === it) { isLoading = false; it.start(); isPlaying = true; handler.post(tick) } }
             p.setOnCompletionListener { stop() }
             p.setOnErrorListener { _, _, _ -> stop(); true }

@@ -206,6 +206,17 @@ object GroupRepository {
                 else -> "le message vocal n'a pas été envoyé"
             })
         val msg = messagesCol(group.id).document()
+        if (!com.socialfeed.app.services.Features.STORAGE) {
+            // Sans Storage (plan gratuit) : photo ou vocal rangé dans le message lui-même
+            if (type != TYPE_IMAGE && type != TYPE_AUDIO) throw GroupException("Envoi indisponible pour le moment")
+            val url = Media.dataUrl(bytes, if (type == TYPE_IMAGE) "image/jpeg" else "audio/mp4")
+            if (url.length > MAX_INLINE_CHARS)
+                throw GroupException(if (type == TYPE_IMAGE) "Photo trop lourde" else "Message vocal trop long (30 secondes au maximum)")
+            val media = mutableMapOf<String, Any>("type" to type, "mediaUrl" to url)
+            if (type == TYPE_AUDIO) media["durationMs"] = durationMs.coerceIn(0L, 60_000L)
+            write(group, msg, if (type == TYPE_IMAGE) caption.trim().take(MAX_MESSAGE_LENGTH) else "", replyTo, media)
+            return
+        }
         val path = "groups/${group.id}/${me.uid}/${msg.id}.$ext"
         val url = Media.upload(path, bytes, contentType)
         val media = mutableMapOf<String, Any>("type" to type, "mediaUrl" to url, "mediaPath" to path)
