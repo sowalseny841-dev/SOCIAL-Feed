@@ -50,6 +50,28 @@ jobs:
         run: |
           echo '${{ secrets.GOOGLE_SERVICES_JSON }}' > android-app/app/google-services.json
 
+      # Sans clé API valide, l'appli se ferme dès l'ouverture (FirebaseInitProvider).
+      # N'affiche que des informations non secrètes : projet, appli, présence et longueur de la clé.
+      - name: Vérifier google-services.json
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          try:
+              j = json.load(open('android-app/app/google-services.json'))
+          except Exception as e:
+              print(f"::error::google-services.json illisible ({e.__class__.__name__}) : recopiez le fichier entier dans le secret GOOGLE_SERVICES_JSON"); sys.exit(1)
+          print("Projet :", j.get('project_info', {}).get('project_id'))
+          ok = False
+          for c in j.get('client', []):
+              pkg = c.get('client_info', {}).get('android_client_info', {}).get('package_name')
+              keys = [k.get('current_key', '') for k in c.get('api_key', [])]
+              good = [k for k in keys if k.startswith('AIza') and len(k) == 39]
+              print(f"Appli {pkg} : {len(keys)} clé(s) API, valides : {len(good)}, longueurs : {[len(k) for k in keys]}")
+              if pkg == 'com.socialfeed.app' and good: ok = True
+          if not ok:
+              print("::error::Pas de clé API valide pour com.socialfeed.app dans google-services.json : retéléchargez-le depuis la console Firebase (Paramètres du projet → Vos applications) et remplacez le secret GOOGLE_SERVICES_JSON"); sys.exit(1)
+          PY
+
       - name: Create Android drawable resources
         run: |
           BASE="android-app/app/src/main/res"
