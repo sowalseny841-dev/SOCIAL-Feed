@@ -166,7 +166,7 @@ jobs:
           retention-days: 30
 
       # Release GitHub « vX.Y.Z » (versionName de build.gradle) avec l'APK : lien direct et permanent.
-      # Si la version existe déjà, ses fichiers sont remplacés par ceux de cette fabrication.
+      # Si la version existe déjà, rien n'est republié (Releases immuables).
       - name: Publier la Release
         if: success()
         env:
@@ -177,7 +177,8 @@ jobs:
           cp android-app/app/build/outputs/apk/debug/app-debug.apk "SocialFeed-$VERSION.apk"
           cp android-app/app/build/outputs/bundle/release/app-release.aab "SocialFeed-$VERSION.aab"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "SocialFeed-$VERSION.apk" "SocialFeed-$VERSION.aab" --clobber
+            # Les Releases de ce dépôt sont immuables : une version publiée ne change plus
+            echo "La Release $TAG existe déjà (immuable) : augmenter versionName pour en publier une nouvelle."
           else
             printf '%s\n' "Installer : télécharger **SocialFeed-$VERSION.apk** ci-dessous sur le téléphone, puis l'ouvrir." \
               "" "Le fichier .aab est destiné au Play Store." "" "Commit : ${GITHUB_SHA::7}" > notes.md
