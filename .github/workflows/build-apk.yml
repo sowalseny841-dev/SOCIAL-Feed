@@ -192,3 +192,61 @@ jobs:
           echo "BUILD SUCCESS - v1.9.0"
           echo "Theme: Theme.MaterialComponents.Light.NoActionBar"
           ls -lh android-app/app/build/outputs/apk/debug/app-debug.apk
+
+  # Test de démarrage : installe l'APK sur un émulateur Android, ouvre l'appli et récupère
+  # le plantage éventuel (journal « crash »). Le résultat est affiché dans le résumé de l'exécution.
+  smoke-test:
+    name: Démarrage sur émulateur
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SocialFeed-Debug-APK
+
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Lancer l'appli
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install -r app-debug.apk
+            adb logcat -c
+            adb shell monkey -p com.socialfeed.app -c android.intent.category.LAUNCHER 1
+            sleep 25
+            adb logcat -d -b crash > crash.txt || true
+            adb logcat -d -v brief AndroidRuntime:E '*:S' >> crash.txt || true
+            adb shell pidof com.socialfeed.app > pid.txt || true
+            adb exec-out screencap -p > ecran.png || true
+
+      - name: Résultat
+        if: always()
+        run: |
+          {
+            echo "## Démarrage sur émulateur (Android 11)"
+            if [ -s pid.txt ]; then echo "✅ L'appli tourne après 25 s"; else echo "❌ L'appli n'est plus ouverte après 25 s"; fi
+            if grep -q "FATAL EXCEPTION" crash.txt 2>/dev/null; then
+              echo '```'; grep -A40 "FATAL EXCEPTION" crash.txt | head -60; echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat crash.txt 2>/dev/null | head -120 || true
+          [ -s pid.txt ] && ! grep -q "FATAL EXCEPTION" crash.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Demarrage-emulateur
+          path: |
+            crash.txt
+            ecran.png
+          retention-days: 14
