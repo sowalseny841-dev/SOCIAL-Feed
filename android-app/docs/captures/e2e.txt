@@ -15,6 +15,11 @@
   ✓ à l'écran : Message hors ligne E2E
 ▶ 9. Rechercher
   ✓ à l'écran : Cuisine guinéenne
+▶ 10. Tournoi : accepter l'invitation de Dixinn Stars
+  ✓ à l'écran : Dixinn Stars
+▶ 11. Tournoi : l'organisatrice valide Kaloum FC (5 joueurs)
+  ✓ à l'écran : Vous êtes joueur
+  ✓ à l'écran : Validée
 Plantages : 0
   ✓ publication enregistrée
   ✓ mention J'aime enregistrée
@@ -26,4 +31,7 @@ Plantages : 0
   ✓ membre du groupe public
   ✓ message dans le groupe
   ✓ message écrit hors connexion envoyé au retour du réseau
+  ✓ tournoi : Aminata est joueuse de Dixinn Stars
+  ✓ tournoi : sa place est réservée (une seule équipe)
+  ✓ tournoi : Kaloum FC validée par l'organisatrice
 PARCOURS COMPLET VÉRIFIÉ
