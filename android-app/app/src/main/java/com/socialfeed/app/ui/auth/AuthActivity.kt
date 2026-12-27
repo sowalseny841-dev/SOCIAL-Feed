@@ -97,10 +97,26 @@ class AuthActivity : AppCompatActivity() {
                     e.message?.contains("password is invalid") == true -> "Mot de passe incorrect"
                     e.message?.contains("network") == true -> "Pas de connexion internet"
                     e.message?.contains("INVALID_LOGIN_CREDENTIALS") == true -> "Email ou mot de passe incorrect"
-                    else -> "Erreur de connexion"
+                    else -> authError(e, "Erreur de connexion")
                 }
                 showError(msg)
             }
+        }
+    }
+
+    /** Message clair pour les erreurs de configuration, sinon le code technique entre parenthèses (aide au dépannage). */
+    private fun authError(e: Exception, base: String): String {
+        val code = (e as? com.google.firebase.auth.FirebaseAuthException)?.errorCode
+            ?: (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code?.name
+            ?: e.javaClass.simpleName
+        val raw = "$code ${e.message}"
+        return when {
+            raw.contains("CONFIGURATION_NOT_FOUND") || raw.contains("OPERATION_NOT_ALLOWED") || raw.contains("not allowed") ->
+                "Inscription par e-mail désactivée dans Firebase (Authentication → Sign-in method)"
+            raw.contains("PERMISSION_DENIED") -> "$base : accès refusé par les règles Firestore"
+            raw.contains("API key") || raw.contains("API_KEY") -> "$base : clé API Firebase refusée"
+            raw.contains("TOO_MANY_REQUESTS") || raw.contains("too-many") -> "Trop d'essais, réessayez dans quelques minutes"
+            else -> "$base ($code)"
         }
     }
 
@@ -142,7 +158,7 @@ class AuthActivity : AppCompatActivity() {
                     e.message?.contains("email address is already") == true -> "Cet email est déjà utilisé"
                     e.message?.contains("network") == true -> "Pas de connexion internet"
                     e.message?.contains("weak-password") == true -> "Mot de passe trop court (6 min)"
-                    else -> "Erreur lors de l'inscription"
+                    else -> authError(e, "Erreur lors de l'inscription")
                 }
                 showError(msg)
             }
