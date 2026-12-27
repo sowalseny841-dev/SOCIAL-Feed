@@ -1,0 +1,53 @@
+#!/bin/bash
+# Parcours de bout en bout : de vraies actions dans l'appli (compte démo Aminata).
+# Le résultat est vérifié ensuite dans la base par e2e-check.mjs. Sortie : captures/e2e-*.png, captures/e2e.txt
+set -u
+OUT=captures; mkdir -p $OUT
+UI="python3 android-app/tools/ui.py"
+LOG=$OUT/e2e.txt; : > $LOG
+step() { echo "▶ $1" | tee -a $LOG; }
+check() { if $UI has "$1"; then echo "  ✓ à l'écran : $1" | tee -a $LOG; else echo "  ✗ absent de l'écran : $1" | tee -a $LOG; fi; }
+shot() { sleep "${2:-2}"; adb exec-out screencap -p > "$OUT/e2e-$1.png"; }
+home() { adb shell am start -W -f 0x10008000 -n com.socialfeed.app/.ui.feed.MainActivity >/dev/null; $UI wait btnNavFeed 15; sleep 3; }
+read W H < <(adb shell wm size | tail -1 | sed 's/.*: //; s/x/ /' | tr -d '\r')
+scroll() { adb shell input swipe $((W/2)) $((H*7/10)) $((W/2)) $((H*3/10)) 700; sleep 2; }
+
+step "1. Publier un texte"
+home; $UI tap btnCreatePost; $UI field 0; $UI type "Test E2E bonjour Conakry"; $UI tap "Publier"; sleep 4
+home; check "Test E2E bonjour Conakry"; shot publication
+
+step "2. Aimer la publication du haut"
+$UI tap btnLike; sleep 2
+
+step "3. Commenter"
+$UI tap btnComment; $UI field 0; $UI type "Commentaire E2E"; $UI tap "Envoyer le commentaire"; sleep 3
+check "Commentaire E2E"; shot commentaire; $UI back; $UI back
+
+step "4. Changer son vote au sondage (Samedi matin → Dimanche)"
+home; for i in 1 2 3 4; do $UI has "Dimanche" && break; scroll; done
+$UI tap "Dimanche"; sleep 3; shot sondage
+
+step "5. Participer à l'événement"
+home; for i in 1 2 3 4; do $UI has "Je participe" && break; scroll; done
+$UI tap "Je participe"; sleep 3; check "✓ Je participe"; shot evenement
+
+step "6. Rejoindre un groupe public"
+home; $UI tap btnNavGroups; $UI tap "Découvrir"; $UI tap "Étudiants de Conakry"; $UI tap "Rejoindre"; sleep 4
+check "a rejoint le groupe"; shot groupe-public
+
+step "7. Écrire dans le groupe"
+$UI tap etMessage; $UI type "Salut E2E"; $UI tap btnSend; sleep 3; check "Salut E2E"
+
+step "8. Hors connexion : écrire, puis reconnecter"
+adb shell "svc wifi disable; svc data disable"; sleep 6
+check "Hors connexion"; shot hors-connexion 1
+$UI tap etMessage; $UI type "Message hors ligne E2E"; $UI tap btnSend; sleep 3
+adb shell "svc wifi enable; svc data enable"; sleep 15
+check "Message hors ligne E2E"
+
+step "9. Rechercher"
+home; adb shell am start -W -n com.socialfeed.app/.ui.feed.SearchActivity >/dev/null; sleep 2; $UI type cuisine; sleep 5
+check "Cuisine guinéenne"; shot recherche
+
+adb logcat -d -b crash > $OUT/e2e-plantages.txt || true
+echo "Plantages : $(grep -c FATAL $OUT/e2e-plantages.txt)" | tee -a $LOG

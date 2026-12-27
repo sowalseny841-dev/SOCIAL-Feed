@@ -1,0 +1,27 @@
+// Vérifie dans la base (émulateur) que le parcours e2e.sh a vraiment enregistré ses actions.
+import admin from 'firebase-admin';
+admin.initializeApp({ projectId: process.argv[2] });
+const db = admin.firestore();
+const me = 'aminata';
+let bad = 0;
+const ok = (label, cond) => { console.log((cond ? '  ✓ ' : '  ✗ ') + label); if (!cond) bad++; };
+
+const posts = await db.collection('posts').where('content', '==', 'Test E2E bonjour Conakry').get();
+ok('publication enregistrée', posts.size === 1 && posts.docs[0].data().userId === me);
+const top = posts.docs[0];
+ok('mention J\'aime enregistrée', top && (await top.ref.collection('likes').doc(me).get()).exists);
+const com = top ? await top.ref.collection('comments').where('content', '==', 'Commentaire E2E').get() : { size: 0 };
+ok('commentaire enregistré', com.size === 1);
+ok('compteur de commentaires à 1', top && (await top.ref.get()).data().commentsCount === 1);
+const poll = (await db.collection('posts').where('kind', '==', 'poll').get()).docs[0];
+const vote = poll && await poll.ref.collection('votes').doc(me).get();
+ok('vote changé pour « Dimanche »', vote?.exists && vote.data().option === 2);
+const ev = (await db.collection('posts').where('kind', '==', 'event').get()).docs[0];
+ok('participation à l\'événement', ev && (await ev.ref.collection('going').doc(me).get()).exists);
+const g = (await db.doc('groups/etud').get()).data();
+ok('membre du groupe public', g.memberIds.includes(me));
+const msgs = (await db.collection('groups/etud/messages').get()).docs.map((d) => d.data().text);
+ok('message dans le groupe', msgs.includes('Salut E2E'));
+ok('message écrit hors connexion envoyé au retour du réseau', msgs.includes('Message hors ligne E2E'));
+console.log(bad ? `ÉCHEC : ${bad} vérification(s)` : 'PARCOURS COMPLET VÉRIFIÉ');
+process.exit(bad ? 1 : 0);

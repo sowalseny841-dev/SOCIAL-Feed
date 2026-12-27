@@ -27,6 +27,17 @@ if cmd in ("tap", "wait"):
         time.sleep(1)
     if not p: print("introuvable :", arg); sys.exit(0)
     if cmd == "tap": subprocess.run(["adb", "shell", "input", "tap", str(p[0]), str(p[1])])
+elif cmd == "field":
+    # Touche le n-ième champ de saisie visible (0 = le premier)
+    nodes = [n for n in re.findall(r"<node [^>]*>", dump()) if 'class="android.widget.EditText"' in n]
+    i = int(arg or 0)
+    if i < len(nodes):
+        b = list(map(int, re.findall(r"\d+", re.search(r'bounds="([^"]*)"', nodes[i]).group(1))))
+        subprocess.run(["adb", "shell", "input", "tap", str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)])
+    else: print("champ introuvable :", i)
+elif cmd == "has":
+    # Code de sortie 0 si l'élément est à l'écran (pour les vérifications)
+    sys.exit(0 if find(arg) else 1)
 elif cmd == "type":
     subprocess.run(["adb", "shell", "input", "text", arg.replace(" ", "%s")])
 elif cmd == "back":

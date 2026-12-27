@@ -317,7 +317,11 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           profile: pixel_4
-          script: bash android-app/tools/screenshots.sh
+          script: bash android-app/tools/screenshots.sh && bash android-app/tools/e2e.sh
+      - name: Vérifier les données du parcours
+        if: always()
+        run: |
+          cd android-app/tools && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node e2e-check.mjs "$PROJECT" | tee -a ../../captures/e2e.txt
       - name: Enregistrer les captures
         if: always()
         run: |
