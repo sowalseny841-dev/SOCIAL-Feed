@@ -54,6 +54,8 @@ class AccountActivity : AppCompatActivity() {
             runCatching { GroupRepository.me() }.onSuccess { showProfile(it.displayName, it.username) }
         }
         binding.btnEditProfile.setOnClickListener { editProfile() }
+        binding.swDataSaver.isChecked = com.socialfeed.app.ui.feed.DataSaver.isOn(this)
+        binding.swDataSaver.setOnCheckedChangeListener { _, on -> com.socialfeed.app.ui.feed.DataSaver.set(this, on) }
 
         binding.btnNotifSettings.setOnClickListener { openNotificationSettings() }
         // Notifications d'activité (lu par les Cloud Functions : users/{uid}.notifyActivity)
@@ -137,7 +139,8 @@ class AccountActivity : AppCompatActivity() {
                         val taken = db.collection("users").whereEqualTo("username", user).limit(2).get().await()
                             .documents.any { it.id != uid }
                         if (taken) return@runCatching false
-                        db.collection("users").document(uid).update(mapOf("displayName" to name, "username" to user)).await()
+                        db.collection("users").document(uid).update(mapOf("displayName" to name, "username" to user,
+                            "nameKeys" to com.socialfeed.app.ui.feed.SearchKeys.forUser(name, user))).await()
                         runCatching {
                             auth.currentUser?.updateProfile(com.google.firebase.auth.UserProfileChangeRequest.Builder()
                                 .setDisplayName(name).build())?.await()

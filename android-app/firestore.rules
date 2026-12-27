@@ -114,6 +114,7 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.userId == uid()
         && request.resource.data.content is string && request.resource.data.content.size() <= 5000
+        && request.resource.data.get('keywords', []) is list && request.resource.data.get('keywords', []).size() <= 40
         // Photo : fichier rangé dans le dossier Storage de l'auteur
         && request.resource.data.get('imageUrl', '') is string
         && request.resource.data.get('imageUrl', '').size() <= 2048
@@ -123,11 +124,23 @@ service cloud.firestore {
       // Compteurs : +1 ou -1 à la fois, jamais négatifs (impossible de les gonfler).
       allow update: if signedIn() && counterStep('likesCount') && counterStep('commentsCount') && (
         (resource.data.userId == uid()
-          && changedKeys().hasOnly(['content', 'editedAt', 'displayName', 'username', 'userAvatarUrl', 'likesCount', 'commentsCount'])
+          && changedKeys().hasOnly(['content', 'keywords', 'editedAt', 'displayName', 'username', 'userAvatarUrl', 'likesCount', 'commentsCount'])
+          && request.resource.data.get('keywords', []) is list && request.resource.data.get('keywords', []).size() <= 40
           && request.resource.data.content is string && request.resource.data.content.size() <= 5000
           && (!('editedAt' in changedKeys()) || request.resource.data.editedAt == request.time))
         || changedKeys().hasOnly(['likesCount', 'commentsCount']));
       allow delete: if signedIn() && resource.data.userId == uid();
+
+      // Photo d'une publication sans Storage (chargée seulement à l'affichage)
+      match /media/{mediaId} {
+        allow read: if signedIn();
+        allow create: if signedIn() && mediaId == 'photo'
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.userId == uid()
+          && request.resource.data.keys().hasOnly(['data', 'userId']) && request.resource.data.userId == uid()
+          && request.resource.data.data is string && request.resource.data.data.size() <= 200000
+          && request.resource.data.data.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+');
+        allow delete: if signedIn() && resource.data.userId == uid();
+      }
 
       match /comments/{commentId} {
         allow read: if signedIn();

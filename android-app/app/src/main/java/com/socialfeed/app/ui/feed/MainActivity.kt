@@ -54,7 +54,8 @@ data class Post(
     var commentsCount: Int = 0,
     var isLikedByMe: Boolean = false,
     val createdAt: com.google.firebase.Timestamp? = null,
-    val edited: Boolean = false
+    val edited: Boolean = false,
+    val hasPhoto: Boolean = false
 )
 
 // ── DiffUtil ──────────────────────────────────────────────────────────────────
@@ -149,6 +150,7 @@ class FeedViewModel : ViewModel() {
             commentsCount = (doc.getLong("commentsCount") ?: 0).toInt(),
             createdAt = doc.getTimestamp("createdAt"),
             edited = doc.getTimestamp("editedAt") != null,
+            hasPhoto = doc.getBoolean("hasPhoto") == true,
             isLikedByMe = doc.id in likedIds
         )
     } catch (e: Exception) { null }
@@ -225,12 +227,16 @@ class FeedViewModel : ViewModel() {
                 val userDoc = db.collection("users").document(user.uid).get().await()
                 val ref = db.collection("posts").document()
                 var imageUrl = ""
-                if (image != null) {
+                val inline = image != null && !com.socialfeed.app.services.Features.STORAGE
+                if (image != null && !inline) {
                     imagePath = "posts/${user.uid}/${ref.id}.jpg"
                     imageUrl = Media.upload(imagePath, image, "image/jpeg")
                 }
-                ref.set(
+                val batch = db.batch()
+                batch.set(ref,
                     mapOf(
+                        "hasPhoto" to inline,
+                        "keywords" to SearchKeys.words(content),
                         "userId" to user.uid,
                         "username" to (userDoc.getString("username") ?: ""),
                         "displayName" to (userDoc.getString("displayName") ?: user.displayName ?: ""),
@@ -242,7 +248,10 @@ class FeedViewModel : ViewModel() {
                         "commentsCount" to 0,
                         "createdAt" to com.google.firebase.Timestamp.now()
                     )
-                ).await()
+                )
+                // Photo sans Storage : document à part, chargé seulement à l'affichage
+                if (inline) batch.set(PostPhotos.doc(ref.id), mapOf("data" to Media.dataUrl(image!!, "image/jpeg"), "userId" to user.uid))
+                batch.commit().await()
                 db.collection("users").document(user.uid)
                     .update("postsCount", com.google.firebase.firestore.FieldValue.increment(1))
                 loadPosts()
@@ -305,7 +314,8 @@ class FeedViewModel : ViewModel() {
         viewModelScope.launch {
             val ok = runCatching {
                 db.collection("posts").document(postId)
-                    .update(mapOf("content" to content, "editedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp())).await()
+                    .update(mapOf("content" to content, "keywords" to SearchKeys.words(content),
+                        "editedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp())).await()
             }.isSuccess
             if (ok) _posts.value = _posts.value.map { if (it.id == postId) it.copy(content = content, edited = true) else it }
             onDone(ok)
@@ -315,6 +325,7 @@ class FeedViewModel : ViewModel() {
     fun deletePost(postId: String, onDone: () -> Unit) {
         viewModelScope.launch {
             try {
+                runCatching { PostPhotos.doc(postId).delete().await() }
                 db.collection("posts").document(postId).delete().await()
                 _posts.value = _posts.value.filter { it.id != postId }
                 onDone()
@@ -427,7 +438,10 @@ class PostAdapter(
                 b.root.context, post.displayName.ifEmpty { post.username }, post.userId))
         }
 
-        if (post.imageUrl.isNotEmpty()) {
+        if (post.hasPhoto) {
+            PostPhotos.bind(b.ivPostImage, post.id)
+        } else if (post.imageUrl.isNotEmpty()) {
+            b.ivPostImage.tag = null
             b.ivPostImage.visibility = View.VISIBLE
             Glide.with(b.root)
                 .load(post.imageUrl)
@@ -446,6 +460,7 @@ class PostAdapter(
         }
         b.btnLike.setOnClickListener { onLike(post) }
         b.btnComment.setOnClickListener { onComment(post) }
+        b.btnShare.setOnClickListener { PostPhotos.share(b.root.context, post) }
         b.btnMore.setOnClickListener { onMore(post, it) }
         b.ivAvatar.setOnClickListener { onProfile(post) }
         b.tvDisplayName.setOnClickListener { onProfile(post) }
@@ -485,6 +500,13 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         lifecycleScope.launch { Social.recordActive() }
+        lifecycleScope.launch { runCatching { SearchKeys.backfill(this@MainActivity) } }
+        // Recherche (loupe dans la barre du haut)
+        binding.toolbar.menu.add("Rechercher").apply {
+            setIcon(getDrawable(com.socialfeed.app.R.drawable.ic_l_search)?.mutate()?.apply { setTint(getColor(com.socialfeed.app.R.color.white)) })
+            setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+            setOnMenuItemClickListener { SearchActivity.open(this@MainActivity); true }
+        }
         refreshNotifBadge()
         showMyAvatar()
     }
@@ -680,8 +702,6 @@ class MainActivity : AppCompatActivity() {
             this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
         ).apply {
             text = "Ajouter une photo"
-            // Photos de publication : nécessitent Storage (plan Blaze)
-            if (!com.socialfeed.app.services.Features.STORAGE) visibility = android.view.View.GONE
         }
         photoBtn.setOnClickListener {
             onPostPhoto = { uri ->

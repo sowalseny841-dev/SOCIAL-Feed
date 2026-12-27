@@ -147,6 +147,7 @@ class AuthActivity : AppCompatActivity() {
                         "avatarUrl" to "",
                         "coverUrl" to "",
                         "postsCount" to 0,
+                        "nameKeys" to com.socialfeed.app.ui.feed.SearchKeys.forUser(displayName, username),
                         "createdAt" to com.google.firebase.Timestamp.now()
                     )
                 ).await()

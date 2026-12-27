@@ -256,6 +256,28 @@ await ok('alice change son nom sur sa publication', updateDoc(pRef(A), { display
 await ko('alice change l\'auteur', updateDoc(pRef(A), { userId: 'bob' }));
 await ko('alice gonfle ses likes', updateDoc(pRef(A), { likesCount: L + 100 }));
 
+// ── Photo de publication à part (sans Storage) ──
+{
+  const img = 'data:image/jpeg;base64,' + 'A'.repeat(1000);
+  const b1 = writeBatch(A);
+  b1.set(doc(A, 'posts', 'ph1'), { userId: 'alice', content: '', hasPhoto: true, likesCount: 0, commentsCount: 0, createdAt: Timestamp.now() });
+  b1.set(doc(A, 'posts', 'ph1', 'media', 'photo'), { data: img, userId: 'alice' });
+  await ok('alice publie une photo (post + photo ensemble)', b1.commit());
+  await ok('bob voit la photo', getDoc(doc(B, 'posts', 'ph1', 'media', 'photo')));
+  await ko('bob ajoute une photo sur la publication d\'alice', setDoc(doc(B, 'posts', 'ph1', 'media', 'photo'), { data: img, userId: 'bob' }));
+  await ko('photo trop lourde', setDoc(doc(A, 'posts', 'p9', 'media', 'photo'), { data: 'data:image/jpeg;base64,' + 'A'.repeat(200001), userId: 'alice' }));
+  await ko('autre type que JPEG', setDoc(doc(A, 'posts', 'p9', 'media', 'photo'), { data: 'data:text/html;base64,AAAA', userId: 'alice' }));
+  await ko('bob supprime la photo d\'alice', deleteDoc(doc(B, 'posts', 'ph1', 'media', 'photo')));
+  await ok('alice supprime sa photo', deleteDoc(doc(A, 'posts', 'ph1', 'media', 'photo')));
+}
+
+// ── Mots-clés de recherche ──
+await ok('alice publie avec mots-clés', setDoc(doc(A, 'posts', 'k1'), { userId: 'alice', content: 'Match de foot', keywords: ['match', 'de', 'foot'], likesCount: 0, commentsCount: 0 }));
+await ko('trop de mots-clés', setDoc(doc(A, 'posts', 'k2'), { userId: 'alice', content: 'x', keywords: Array.from({ length: 41 }, (_, i) => 'm' + i), likesCount: 0, commentsCount: 0 }));
+await ok('alice met à jour ses mots-clés', updateDoc(doc(A, 'posts', 'k1'), { content: 'Match ce soir', keywords: ['match', 'ce', 'soir'] }));
+await ok('bob cherche une publication', getDocs(query(collection(B, 'posts'), where('keywords', 'array-contains', 'match'), limit(40))));
+await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where('nameKeys', 'array-contains', 'al'), limit(15))));
+
 await env.cleanup();
 console.log(fails ? `\n${fails} ÉCHEC(S)` : '\nTOUS LES TESTS PASSENT');
 process.exit(fails ? 1 : 0);
