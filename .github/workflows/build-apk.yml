@@ -138,7 +138,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: socialfeed
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleDebug --no-daemon --stacktrace 2>&1
+        run: ./gradlew assembleRelease --no-daemon --stacktrace 2>&1
 
       - name: Build Release AAB
         working-directory: android-app
@@ -154,7 +154,7 @@ jobs:
         if: always()
         with:
           name: SocialFeed-Debug-APK
-          path: android-app/app/build/outputs/apk/debug/app-debug.apk
+          path: android-app/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Upload Release AAB
@@ -174,7 +174,7 @@ jobs:
         run: |
           VERSION=$(grep -oP 'versionName\s+"\K[^"]+' android-app/app/build.gradle)
           TAG="v$VERSION"
-          cp android-app/app/build/outputs/apk/debug/app-debug.apk "SocialFeed-$VERSION.apk"
+          cp android-app/app/build/outputs/apk/release/app-release.apk "SocialFeed-$VERSION.apk"
           cp android-app/app/build/outputs/bundle/release/app-release.aab "SocialFeed-$VERSION.aab"
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Les Releases de ce dépôt sont immuables : une version publiée ne change plus
@@ -192,7 +192,7 @@ jobs:
         run: |
           echo "BUILD SUCCESS - v1.9.0"
           echo "Theme: Theme.MaterialComponents.Light.NoActionBar"
-          ls -lh android-app/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh android-app/app/build/outputs/apk/release/app-release.apk
 
   # Test de démarrage : installe l'APK sur un émulateur Android, ouvre l'appli et récupère
   # le plantage éventuel (journal « crash »). Le résultat est affiché dans le résumé de l'exécution.
@@ -221,7 +221,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: |
-            adb install -r app-debug.apk
+            adb install -r app-release.apk
             adb logcat -c
             adb shell monkey -p com.socialfeed.app -c android.intent.category.LAUNCHER 1
             sleep 25

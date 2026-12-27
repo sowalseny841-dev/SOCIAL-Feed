@@ -27,6 +27,30 @@ object PostUi {
             }
         }
         if (post.userId == vm.currentUserId) {
+            menu.menu.add("Modifier").setOnMenuItemClickListener {
+                val input = android.widget.EditText(activity).apply {
+                    setText(post.content)
+                    setSelection(text.length)
+                    setPadding(48, 32, 48, 32)
+                    inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                            android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                }
+                AlertDialog.Builder(activity)
+                    .setTitle("Modifier la publication")
+                    .setView(input)
+                    .setPositiveButton("Enregistrer") { _, _ ->
+                        val text = input.text.toString().trim()
+                        when {
+                            text.isEmpty() -> GroupUi.toast(activity, "La publication ne peut pas être vide")
+                            text.length > 5000 -> GroupUi.toast(activity, "5000 caractères au maximum")
+                            text != post.content -> vm.editPost(post.id, text) { ok ->
+                                GroupUi.toast(activity, if (ok) "Publication modifiée" else "Modification impossible, vérifiez la connexion")
+                            }
+                        }
+                    }
+                    .setNegativeButton("Annuler", null).show()
+                true
+            }
             menu.menu.add("Supprimer").setOnMenuItemClickListener {
                 AlertDialog.Builder(activity)
                     .setMessage("Supprimer cette publication ?")

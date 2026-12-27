@@ -103,6 +103,13 @@ service cloud.firestore {
     }
 
     // ── Publications ───────────────────────────────────────────────────────
+    // Compteur d'une publication : ne bouge que de 1 et reste positif
+    function counterStep(k) {
+      return !(k in changedKeys())
+        || (request.resource.data[k] is int && request.resource.data[k] >= 0
+            && (request.resource.data[k] - resource.data.get(k, 0)) in [-1, 1]);
+    }
+
     match /posts/{postId} {
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.userId == uid()
@@ -112,8 +119,13 @@ service cloud.firestore {
         && request.resource.data.get('imageUrl', '').size() <= 2048
         && (request.resource.data.get('imagePath', '') == ''
             || request.resource.data.imagePath.matches('posts/' + uid() + '/[A-Za-z0-9_.-]+'));
-      // L'auteur modifie son post ; les autres ne touchent qu'aux compteurs (likes / commentaires)
-      allow update: if signedIn() && (resource.data.userId == uid()
+      // L'auteur modifie son texte (et son nom affiché) ; les autres ne touchent qu'aux compteurs.
+      // Compteurs : +1 ou -1 à la fois, jamais négatifs (impossible de les gonfler).
+      allow update: if signedIn() && counterStep('likesCount') && counterStep('commentsCount') && (
+        (resource.data.userId == uid()
+          && changedKeys().hasOnly(['content', 'editedAt', 'displayName', 'username', 'userAvatarUrl', 'likesCount', 'commentsCount'])
+          && request.resource.data.content is string && request.resource.data.content.size() <= 5000
+          && (!('editedAt' in changedKeys()) || request.resource.data.editedAt == request.time))
         || changedKeys().hasOnly(['likesCount', 'commentsCount']));
       allow delete: if signedIn() && resource.data.userId == uid();
 

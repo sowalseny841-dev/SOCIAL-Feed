@@ -243,6 +243,19 @@ await ko('bob ne supprime pas la réponse de charlie', deleteDoc(cRef(B, 'r1')))
 await ok('alice (auteure de la publication) supprime la réponse', deleteDoc(cRef(A, 'r1')));
 await ok('bob supprime son commentaire', deleteDoc(cRef(B, 'c1')));
 
+// ── Compteurs protégés et modification de publication ──
+const pRef = (d) => doc(d, 'posts', 'p9');
+await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'posts', 'p9'), { userId: 'alice', content: 'hello', likesCount: 3, commentsCount: 0 }));
+const L = 3;
+await ok('bob ajoute 1 like', updateDoc(pRef(B), { likesCount: L + 1 }));
+await ko('bob gonfle les likes (+50)', updateDoc(pRef(B), { likesCount: L + 51 }));
+await ko('bob met un compteur négatif', updateDoc(pRef(B), { likesCount: -1 }));
+await ko('bob modifie le texte d\'alice', updateDoc(pRef(B), { content: 'piraté' }));
+await ok('alice modifie son texte', updateDoc(pRef(A), { content: 'hello modifié', editedAt: serverTimestamp() }));
+await ok('alice change son nom sur sa publication', updateDoc(pRef(A), { displayName: 'Alice D.', username: 'alice.d' }));
+await ko('alice change l\'auteur', updateDoc(pRef(A), { userId: 'bob' }));
+await ko('alice gonfle ses likes', updateDoc(pRef(A), { likesCount: L + 100 }));
+
 await env.cleanup();
 console.log(fails ? `\n${fails} ÉCHEC(S)` : '\nTOUS LES TESTS PASSENT');
 process.exit(fails ? 1 : 0);

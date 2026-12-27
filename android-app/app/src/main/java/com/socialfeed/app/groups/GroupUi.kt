@@ -38,6 +38,22 @@ object GroupUi {
     fun initials(name: String) =
         name.split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
 
+    /** Rond coloré avec les initiales (avatar sans photo). */
+    fun initialsDrawable(ctx: Context, name: String, key: String): android.graphics.drawable.Drawable {
+        val size = dp(ctx, 88)
+        val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(bmp)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        p.color = colorFor(key)
+        c.drawCircle(size / 2f, size / 2f, size / 2f, p)
+        p.color = 0xFFFFFFFF.toInt()
+        p.textSize = size * 0.38f
+        p.typeface = android.graphics.Typeface.DEFAULT_BOLD
+        p.textAlign = android.graphics.Paint.Align.CENTER
+        c.drawText(initials(name.ifBlank { "?" }), size / 2f, size / 2f - (p.descent() + p.ascent()) / 2, p)
+        return android.graphics.drawable.BitmapDrawable(ctx.resources, bmp)
+    }
+
     fun circle(color: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
 
     fun dp(ctx: Context, v: Int) =

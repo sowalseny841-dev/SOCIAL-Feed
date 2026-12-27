@@ -53,7 +53,8 @@ data class Post(
     var likesCount: Int = 0,
     var commentsCount: Int = 0,
     var isLikedByMe: Boolean = false,
-    val createdAt: com.google.firebase.Timestamp? = null
+    val createdAt: com.google.firebase.Timestamp? = null,
+    val edited: Boolean = false
 )
 
 // ── DiffUtil ──────────────────────────────────────────────────────────────────
@@ -147,6 +148,7 @@ class FeedViewModel : ViewModel() {
             likesCount = (doc.getLong("likesCount") ?: 0).toInt(),
             commentsCount = (doc.getLong("commentsCount") ?: 0).toInt(),
             createdAt = doc.getTimestamp("createdAt"),
+            edited = doc.getTimestamp("editedAt") != null,
             isLikedByMe = doc.id in likedIds
         )
     } catch (e: Exception) { null }
@@ -298,6 +300,18 @@ class FeedViewModel : ViewModel() {
         }
     }
 
+    /** Modifier le texte de sa publication (marquée « modifiée »). */
+    fun editPost(postId: String, content: String, onDone: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val ok = runCatching {
+                db.collection("posts").document(postId)
+                    .update(mapOf("content" to content, "editedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp())).await()
+            }.isSuccess
+            if (ok) _posts.value = _posts.value.map { if (it.id == postId) it.copy(content = content, edited = true) else it }
+            onDone(ok)
+        }
+    }
+
     fun deletePost(postId: String, onDone: () -> Unit) {
         viewModelScope.launch {
             try {
@@ -396,6 +410,7 @@ class PostAdapter(
                 android.text.format.DateUtils.MINUTE_IN_MILLIS
             ).toString()
         } ?: "À l'instant"
+        if (post.edited) b.tvTime.text = "${b.tvTime.text} · modifiée"
 
         if (post.userAvatarUrl.isNotEmpty()) {
             Glide.with(b.root)
@@ -406,7 +421,10 @@ class PostAdapter(
                 .error(com.socialfeed.app.R.drawable.ic_default_avatar)
                 .into(b.ivAvatar)
         } else {
-            b.ivAvatar.setImageResource(com.socialfeed.app.R.drawable.ic_default_avatar)
+            // Sans photo : initiales sur la couleur du membre (comme le profil et les groupes)
+            Glide.with(b.root).clear(b.ivAvatar)
+            b.ivAvatar.setImageDrawable(com.socialfeed.app.groups.GroupUi.initialsDrawable(
+                b.root.context, post.displayName.ifEmpty { post.username }, post.userId))
         }
 
         if (post.imageUrl.isNotEmpty()) {

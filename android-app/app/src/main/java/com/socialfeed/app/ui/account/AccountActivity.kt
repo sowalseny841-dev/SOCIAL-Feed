@@ -53,6 +53,7 @@ class AccountActivity : AppCompatActivity() {
         lifecycleScope.launch {
             runCatching { GroupRepository.me() }.onSuccess { showProfile(it.displayName, it.username) }
         }
+        binding.btnEditProfile.setOnClickListener { editProfile() }
 
         binding.btnNotifSettings.setOnClickListener { openNotificationSettings() }
         // Notifications d'activité (lu par les Cloud Functions : users/{uid}.notifyActivity)
@@ -90,6 +91,77 @@ class AccountActivity : AppCompatActivity() {
     }
 
     override fun onSupportNavigateUp(): Boolean { finish(); return true }
+
+    /** Changer le nom affiché et l'identifiant (@pseudo unique), puis mettre à jour ses publications. */
+    private fun editProfile() {
+        val uid = auth.currentUser?.uid ?: return
+        val pad = GroupUi.dp(this, 20)
+        val nameIn = EditText(this).apply {
+            hint = "Nom affiché"
+            setText(binding.tvDisplayName.text)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        val userIn = EditText(this).apply {
+            hint = "Identifiant (ex. : abdou.sow)"
+            setText(binding.tvUsername.text.toString().removePrefix("@"))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        }
+        val help = TextView(this).apply {
+            text = "3 à 20 caractères : lettres, chiffres, point ou tiret bas."
+            setTextColor(getColor(com.socialfeed.app.R.color.text_secondary))
+            textSize = 13f
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(nameIn); addView(userIn); addView(help)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Modifier mon profil")
+            .setView(box)
+            .setPositiveButton("Enregistrer", null)
+            .setNegativeButton("Annuler", null)
+            .create()
+        dialog.setOnShowListener {
+            val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            save.setOnClickListener {
+                val name = nameIn.text.toString().trim()
+                val user = userIn.text.toString().trim().removePrefix("@").lowercase()
+                when {
+                    name.length !in 2..60 -> { nameIn.error = "2 à 60 caractères"; return@setOnClickListener }
+                    !Regex("^[a-z0-9._]{3,20}$").matches(user) -> { userIn.error = "3 à 20 : lettres, chiffres, . ou _"; return@setOnClickListener }
+                }
+                save.isEnabled = false
+                lifecycleScope.launch {
+                    val result = runCatching {
+                        val taken = db.collection("users").whereEqualTo("username", user).limit(2).get().await()
+                            .documents.any { it.id != uid }
+                        if (taken) return@runCatching false
+                        db.collection("users").document(uid).update(mapOf("displayName" to name, "username" to user)).await()
+                        runCatching {
+                            auth.currentUser?.updateProfile(com.google.firebase.auth.UserProfileChangeRequest.Builder()
+                                .setDisplayName(name).build())?.await()
+                        }
+                        // Ses publications récentes affichent le nouveau nom
+                        val mine = db.collection("posts").whereEqualTo("userId", uid).limit(300).get().await().documents
+                        mine.chunked(400).forEach { part ->
+                            val batch = db.batch()
+                            part.forEach { batch.update(it.reference, mapOf("displayName" to name, "username" to user)) }
+                            runCatching { batch.commit().await() }
+                        }
+                        true
+                    }
+                    save.isEnabled = true
+                    when (result.getOrNull()) {
+                        true -> { showProfile(name, user); dialog.dismiss(); GroupUi.toast(this@AccountActivity, "Profil mis à jour") }
+                        false -> userIn.error = "Cet identifiant est déjà pris"
+                        null -> GroupUi.toast(this@AccountActivity, "Enregistrement impossible, vérifiez la connexion")
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
 
     private fun showProfile(name: String, username: String) {
         val shown = name.ifBlank { "Moi" }
