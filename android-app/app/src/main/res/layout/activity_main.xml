@@ -71,6 +71,23 @@
 
         </LinearLayout>
 
+        <!-- Stories (24 h) -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/surface"
+            android:scrollbars="none">
+            <LinearLayout
+                android:id="@+id/storyBar"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingStart="6dp"
+                android:paddingTop="6dp"
+                android:paddingEnd="6dp"
+                android:paddingBottom="4dp" />
+        </HorizontalScrollView>
+
         <!-- Onglets du fil -->
         <com.google.android.material.tabs.TabLayout
             android:id="@+id/tabsFeed"

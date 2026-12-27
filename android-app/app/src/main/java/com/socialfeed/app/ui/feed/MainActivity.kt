@@ -501,6 +501,7 @@ class MainActivity : AppCompatActivity() {
         super.onStart()
         lifecycleScope.launch { Social.recordActive() }
         lifecycleScope.launch { runCatching { SearchKeys.backfill(this@MainActivity) } }
+        refreshStories()
         // Recherche (loupe dans la barre du haut)
         binding.toolbar.menu.add("Rechercher").apply {
             setIcon(getDrawable(com.socialfeed.app.R.drawable.ic_l_search)?.mutate()?.apply { setTint(getColor(com.socialfeed.app.R.color.white)) })
@@ -679,6 +680,12 @@ class MainActivity : AppCompatActivity() {
     private var onPostPhoto: ((android.net.Uri) -> Unit)? = null
     private val pickPostPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onPostPhoto?.invoke(uri)
+    }
+
+    /** Barre des stories (photo choisie avec le même sélecteur que les publications). */
+    private fun refreshStories() = Stories.bindBar(this, binding.storyBar) { cb ->
+        onPostPhoto = cb
+        pickPostPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
 
     private fun showCreatePostDialog() {

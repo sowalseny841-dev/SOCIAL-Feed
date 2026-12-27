@@ -278,6 +278,27 @@ await ok('alice met à jour ses mots-clés', updateDoc(doc(A, 'posts', 'k1'), { 
 await ok('bob cherche une publication', getDocs(query(collection(B, 'posts'), where('keywords', 'array-contains', 'match'), limit(40))));
 await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where('nameKeys', 'array-contains', 'al'), limit(15))));
 
+// ── Stories ──
+{
+  const exp = (h) => Timestamp.fromMillis(Date.now() + h * 3600 * 1000);
+  const st = (o) => ({ userId: 'alice', name: 'Alice', kind: 'text', text: 'Bonjour', color: 2, createdAt: serverTimestamp(), expiresAt: exp(24), ...o });
+  await ok('alice publie une story texte', setDoc(doc(A, 'stories', 's1'), st({})));
+  await ko('story de 3 jours', setDoc(doc(A, 'stories', 's2'), st({ expiresAt: exp(72) })));
+  await ko('story au nom de bob', setDoc(doc(A, 'stories', 's3'), st({ userId: 'bob' })));
+  await ko('texte trop long', setDoc(doc(A, 'stories', 's4'), st({ text: 'x'.repeat(301) })));
+  const bs = writeBatch(A);
+  bs.set(doc(A, 'stories', 's5'), st({ kind: 'photo', text: '' }));
+  bs.set(doc(A, 'stories', 's5', 'media', 'photo'), { data: 'data:image/jpeg;base64,AAAA', userId: 'alice' });
+  await ok('alice publie une story photo', bs.commit());
+  await ok('bob voit les stories', getDocs(query(collection(B, 'stories'), where('expiresAt', '>', Timestamp.now()))));
+  await ok('bob marque la story vue', setDoc(doc(B, 'stories', 's1', 'views', 'bob'), { name: 'Bob', at: serverTimestamp() }));
+  await ko('bob marque une vue au nom de charlie', setDoc(doc(B, 'stories', 's1', 'views', 'charlie'), { name: 'C', at: serverTimestamp() }));
+  await ok('alice voit qui a vu', getDocs(collection(A, 'stories', 's1', 'views')));
+  await ko('charlie ne voit pas la liste des vues', getDocs(collection(C, 'stories', 's1', 'views')));
+  await ko('bob supprime la story d\'alice', deleteDoc(doc(B, 'stories', 's1')));
+  await ok('alice supprime sa story', deleteDoc(doc(A, 'stories', 's1')));
+}
+
 await env.cleanup();
 console.log(fails ? `\n${fails} ÉCHEC(S)` : '\nTOUS LES TESTS PASSENT');
 process.exit(fails ? 1 : 0);
