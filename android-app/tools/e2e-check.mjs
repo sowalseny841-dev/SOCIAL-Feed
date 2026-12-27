@@ -37,5 +37,8 @@ ok('tirage : les 3 équipes validées sont dans les poules, pas Dixinn', drawn.l
 const ms = (await db.collection('tournaments/t5x5/matches').get()).docs.map((d) => d.data());
 const pairs = new Set(ms.map((m) => [m.homeId, m.awayId].sort().join('-')));
 ok('calendrier : 3 matchs, chacun contre chacun une fois', ms.length === 3 && pairs.size === 3);
+const first = ms.map((m) => m.at.toDate()).sort((x, y) => x - y)[0];
+ok('calendrier : premier match à 9 h, puis toutes les 25 min', first && first.getHours() === 9 && first.getMinutes() === 0
+  && ms.map((m) => m.at.toMillis()).sort().every((v, i, a) => i === 0 || v - a[i - 1] === 25 * 60000));
 console.log(bad ? `ÉCHEC : ${bad} vérification(s)` : 'PARCOURS COMPLET VÉRIFIÉ');
 process.exit(bad ? 1 : 0);

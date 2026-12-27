@@ -294,7 +294,8 @@ class TournamentActivity : TournamentBase() {
         text(info, "⚽ Football 5×5 · ${t.minPlayers} à ${t.maxPlayers} joueurs par équipe · poules puis élimination directe", 13.5f, secondary = true)
         text(info, t.statusLabel, 14f, bold = true).setTextColor(getColor(R.color.primary))
         if (t.isOrg(me)) {
-            text(info, "Vous êtes organisateur : touchez une équipe pour la valider ou la refuser.", 13f, secondary = true)
+            text(info, if (t.status == "inscriptions") "Vous êtes organisateur : touchez une équipe pour la valider ou la refuser."
+                       else "Vous êtes organisateur : touchez un match pour changer son horaire ou son terrain.", 13f, secondary = true)
             val started = matches.any { it.status != "prevu" }
             if (t.status == "inscriptions") button(info, "🎲 Clore les inscriptions et tirer au sort") { askDraw() }
             else if (t.drawn && !started) button(info, "🔁 Refaire le tirage au sort", outlined = true) { askDraw() }

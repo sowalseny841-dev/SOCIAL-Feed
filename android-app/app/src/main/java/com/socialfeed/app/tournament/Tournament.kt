@@ -336,7 +336,11 @@ object TournamentRepository {
         val b = db.batch()
         existing.forEach { b.delete(matches(t.id).document(it.id)) }
         // Journée 1 de toutes les poules, puis journée 2…, sur un terrain, un match toutes les 25 minutes
-        val start = (t.startAt ?: Timestamp.now()).toDate().time
+        // Premier match le jour du début, à 9 h
+        val start = java.util.Calendar.getInstance().apply {
+            time = (t.startAt ?: Timestamp.now()).toDate()
+            set(java.util.Calendar.HOUR_OF_DAY, 9); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
         var slot = 0
         val byPool = pools.mapValues { Draw.rounds(it.value) }
         val maxRounds = byPool.values.maxOf { it.size }
