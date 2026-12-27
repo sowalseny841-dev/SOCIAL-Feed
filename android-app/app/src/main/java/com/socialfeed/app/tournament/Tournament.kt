@@ -30,8 +30,12 @@ data class Tournament(
     val minPlayers: Int,
     val maxPlayers: Int,
     /** Poules après le tirage : « A » → ids des équipes */
-    val pools: Map<String, List<String>> = emptyMap()
+    val pools: Map<String, List<String>> = emptyMap(),
+    /** Arbitres : saisissent score, buteurs et cartons */
+    val refereeIds: List<String> = emptyList()
 ) {
+    fun isRef(uid: String) = uid in refereeIds
+    fun canScore(uid: String) = isOrg(uid) || isRef(uid)
     val drawn get() = pools.isNotEmpty()
     val regOpen get() = status == "inscriptions" && (regDeadline?.let { it > Timestamp.now() } ?: false)
     fun isOrg(uid: String) = uid in organizerIds
@@ -55,7 +59,8 @@ data class Tournament(
             organizerIds = (d.get("organizerIds") as? List<String>) ?: emptyList(),
             minPlayers = (d.getLong("minPlayers") ?: 5).toInt(),
             maxPlayers = (d.getLong("maxPlayers") ?: 10).toInt(),
-            pools = ((d.get("pools") as? Map<String, List<String>>) ?: emptyMap()).toSortedMap()
+            pools = ((d.get("pools") as? Map<String, List<String>>) ?: emptyMap()).toSortedMap(),
+            refereeIds = (d.get("refereeIds") as? List<String>) ?: emptyList()
         )
     }
 }
@@ -119,8 +124,15 @@ data class Match(
     val field: String,
     val status: String,
     val homeScore: Int?,
-    val awayScore: Int?
+    val awayScore: Int?,
+    val events: List<MatchEvent> = emptyList(),
+    val startedAt: Timestamp? = null
 ) {
+    val live get() = status == "en_direct"
+    val done get() = status == "termine"
+    /** Minute de jeu (depuis le coup d'envoi) */
+    fun minuteNow() = startedAt?.let { ((System.currentTimeMillis() - it.toDate().time) / 60_000).toInt().coerceIn(0, 99) } ?: 0
+
     companion object {
         fun from(d: DocumentSnapshot) = Match(
             id = d.id,
@@ -135,9 +147,55 @@ data class Match(
             field = d.getString("field") ?: "",
             status = d.getString("status") ?: "prevu",
             homeScore = d.getLong("homeScore")?.toInt(),
-            awayScore = d.getLong("awayScore")?.toInt()
+            awayScore = d.getLong("awayScore")?.toInt(),
+            events = ((d.get("events") as? List<*>) ?: emptyList<Any>()).mapNotNull { MatchEvent.from(it) },
+            startedAt = d.getTimestamp("startedAt")
         )
     }
+}
+
+/** But ou carton. [raw] = le document tel qu'enregistré (pour l'annuler avec arrayRemove). */
+data class MatchEvent(val id: String, val type: String, val teamId: String, val playerId: String, val playerName: String, val minute: Int, val raw: Map<String, Any?>) {
+    val icon get() = when (type) { "but" -> "⚽"; "jaune" -> "🟨"; "rouge" -> "🟥"; else -> "•" }
+    companion object {
+        @Suppress("UNCHECKED_CAST")
+        fun from(o: Any?): MatchEvent? {
+            val m = o as? Map<String, Any?> ?: return null
+            return MatchEvent(m["id"] as? String ?: "", m["type"] as? String ?: "", m["teamId"] as? String ?: "",
+                m["playerId"] as? String ?: "", m["playerName"] as? String ?: "Inconnu", (m["minute"] as? Number)?.toInt() ?: 0, m)
+        }
+    }
+}
+
+/** Ligne du classement d'une poule. */
+data class Standing(val teamId: String, val name: String, var played: Int = 0, var won: Int = 0, var drawn: Int = 0, var lost: Int = 0,
+                    var goalsFor: Int = 0, var goalsAgainst: Int = 0) {
+    val points get() = won * 3 + drawn
+    val diff get() = goalsFor - goalsAgainst
+}
+
+/** Classements calculés dans l'appli à partir des matchs terminés (3 pts victoire, 1 nul, 0 défaite). */
+object Rankings {
+    fun pool(teamIds: List<String>, names: Map<String, String>, matches: List<Match>): List<Standing> {
+        val table = teamIds.associateWith { Standing(it, names[it] ?: "Équipe") }
+        matches.filter { it.done && it.homeScore != null && it.awayScore != null }.forEach { m ->
+            val h = table[m.homeId] ?: return@forEach; val a = table[m.awayId] ?: return@forEach
+            val hs = m.homeScore!!; val ab = m.awayScore!!
+            h.played++; a.played++
+            h.goalsFor += hs; h.goalsAgainst += ab; a.goalsFor += ab; a.goalsAgainst += hs
+            when { hs > ab -> { h.won++; a.lost++ }; hs < ab -> { a.won++; h.lost++ }; else -> { h.drawn++; a.drawn++ } }
+        }
+        return table.values.sortedWith(compareByDescending<Standing> { it.points }.thenByDescending { it.diff }
+            .thenByDescending { it.goalsFor }.thenBy { it.name.lowercase() })
+    }
+
+    data class Scorer(val playerId: String, val name: String, val teamId: String, val goals: Int)
+
+    fun scorers(matches: List<Match>): List<Scorer> =
+        matches.flatMap { m -> m.events.filter { it.type == "but" && it.playerId.isNotEmpty() } }
+            .groupBy { it.playerId }
+            .map { (id, evs) -> Scorer(id, evs.first().playerName, evs.first().teamId, evs.size) }
+            .sortedWith(compareByDescending<Scorer> { it.goals }.thenBy { it.name.lowercase() })
 }
 
 /**
@@ -367,6 +425,41 @@ object TournamentRepository {
     suspend fun setMatchTime(t: Tournament, m: Match, at: Timestamp, field: String) {
         matches(t.id).document(m.id).update(mapOf("at" to at, "field" to field.trim().take(40))).await()
     }
+
+    // ── Arbitres et matchs en direct ──
+    suspend fun addReferee(t: Tournament, user: UserLite) { ref(t.id).update("refereeIds", FieldValue.arrayUnion(user.uid)).await() }
+    suspend fun removeReferee(t: Tournament, who: String) { ref(t.id).update("refereeIds", FieldValue.arrayRemove(who)).await() }
+
+    private suspend fun scoreUpdate(t: Tournament, m: Match, data: Map<String, Any>) {
+        try { matches(t.id).document(m.id).update(data + ("updatedAt" to FieldValue.serverTimestamp())).await() }
+        catch (e: FirebaseFirestoreException) {
+            throw TournamentException(if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) "Seuls les organisateurs et les arbitres peuvent saisir le score." else "Enregistrement impossible, réessayez.")
+        }
+    }
+
+    suspend fun kickoff(t: Tournament, m: Match) = scoreUpdate(t, m, mapOf("status" to "en_direct", "startedAt" to FieldValue.serverTimestamp(),
+        "homeScore" to (m.homeScore ?: 0), "awayScore" to (m.awayScore ?: 0)))
+
+    /** But (type « but ») ou carton (« jaune », « rouge »). Fonctionne aussi sans réseau (envoyé au retour). */
+    suspend fun addEvent(t: Tournament, m: Match, type: String, teamId: String, player: Player?, minute: Int) {
+        val ev = mapOf("id" to java.util.UUID.randomUUID().toString().take(8), "type" to type, "teamId" to teamId,
+            "playerId" to (player?.uid ?: ""), "playerName" to (player?.name ?: "Inconnu"), "minute" to minute)
+        val data = mutableMapOf<String, Any>("events" to FieldValue.arrayUnion(ev))
+        if (type == "but") data[if (teamId == m.homeId) "homeScore" else "awayScore"] = FieldValue.increment(1)
+        scoreUpdate(t, m, data)
+    }
+
+    suspend fun undoEvent(t: Tournament, m: Match, ev: MatchEvent) {
+        val data = mutableMapOf<String, Any>("events" to FieldValue.arrayRemove(ev.raw))
+        if (ev.type == "but") {
+            val home = ev.teamId == m.homeId
+            if ((if (home) m.homeScore else m.awayScore) ?: 0 > 0) data[if (home) "homeScore" else "awayScore"] = FieldValue.increment(-1)
+        }
+        scoreUpdate(t, m, data)
+    }
+
+    suspend fun finish(t: Tournament, m: Match) = scoreUpdate(t, m, mapOf("status" to "termine", "endedAt" to FieldValue.serverTimestamp()))
+    suspend fun reopen(t: Tournament, m: Match) = scoreUpdate(t, m, mapOf("status" to "en_direct"))
 
     /** Discussion de l'équipe : le coach la crée (une fois) et y ajoute les joueurs qui n'y sont pas encore. */
     suspend fun syncTeamChat(t: Tournament, team: Team): String {

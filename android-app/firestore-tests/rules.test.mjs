@@ -421,6 +421,20 @@ await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where
   await ok('alice change le terrain', updateDoc(doc(A, 'tournaments', 'T', 'matches', 'm1'), { field: 'Terrain 2' }));
   await ko('une équipe ne joue pas contre elle-même', setDoc(doc(A, 'tournaments', 'T', 'matches', 'm3'), { ...match, awayId: 'kaloum' }));
   await ok('tout le monde voit le calendrier', getDocs(collection(D, 'tournaments', 'T', 'matches')));
+  // Matchs en direct : arbitres
+  const ev = { id: 'e1', type: 'but', teamId: 'kaloum', playerId: 'p0', playerName: 'p0', minute: 3 };
+  await ko('dave (pas arbitre) ne saisit pas de score', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { homeScore: 1 }));
+  await ok('alice nomme dave arbitre', updateDoc(doc(A, 'tournaments', 'T'), { refereeIds: ['dave'] }));
+  await ok('l\'arbitre donne le coup d\'envoi', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { status: 'en_direct', startedAt: serverTimestamp() }));
+  await ok('l\'arbitre saisit un but', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { homeScore: increment(1), events: arrayUnion(ev) }));
+  await ko('l\'arbitre ne change pas les équipes', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { awayId: 'autre' }));
+  await ko('l\'arbitre ne change pas l\'horaire', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { field: 'Terrain 9' }));
+  await ko('score négatif refusé', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { awayScore: -1 }));
+  await ko('l\'arbitre ne nomme pas d\'arbitre', updateDoc(doc(D, 'tournaments', 'T'), { refereeIds: ['dave', 'bob'] }));
+  await ok('l\'arbitre siffle la fin', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { status: 'termine', endedAt: serverTimestamp() }));
+  await ko('bob (coach) ne corrige pas le score', updateDoc(doc(B, 'tournaments', 'T', 'matches', 'm1'), { homeScore: 5 }));
+  await ok('alice retire l\'arbitre', updateDoc(doc(A, 'tournaments', 'T'), { refereeIds: [] }));
+  await ko('dave n\'est plus arbitre', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { status: 'en_direct' }));
   await ok('le coach relie la discussion de l\'équipe après la date limite', updateDoc(doc(B, 'tournaments', 'T', 'teams', 'kaloum'), { groupId: 'g_kaloum' }));
   await ko('un joueur ne relie pas la discussion', updateDoc(doc(E, 'tournaments', 'T', 'teams', 'kaloum'), { groupId: 'pirate' }));
   await ok('alice ouvre le tournoi aux co-organisateurs', updateDoc(doc(A, 'tournaments', 'T'), { organizerIds: ['alice', 'eve'] }));

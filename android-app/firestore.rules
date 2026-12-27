@@ -541,9 +541,19 @@ service cloud.firestore {
       match /matches/{mid} {
         function m() { return request.resource.data; }
         allow read: if signedIn();
+        function isRef() { return signedIn() && uid() in t().get('refereeIds', []); }
+        function scoreOk() {
+          return m().get('homeScore', 0) is int && m().get('homeScore', 0) >= 0 && m().get('homeScore', 0) <= 99
+            && m().get('awayScore', 0) is int && m().get('awayScore', 0) >= 0 && m().get('awayScore', 0) <= 99
+            && m().get('events', []) is list && m().get('events', []).size() <= 80;
+        }
         allow create, update: if isOrg()
           && m().phase is string && m().homeId is string && m().awayId is string && m().homeId != m().awayId
-          && m().status in ['prevu', 'en_direct', 'termine'];
+          && m().status in ['prevu', 'en_direct', 'termine'] && scoreOk();
+        // Arbitres nommés par l'organisateur : score, buteurs, cartons, coup d'envoi et fin du match uniquement
+        allow update: if isRef()
+          && m().diff(resource.data).affectedKeys().hasOnly(['homeScore', 'awayScore', 'events', 'status', 'startedAt', 'endedAt', 'updatedAt'])
+          && m().status in ['prevu', 'en_direct', 'termine'] && scoreOk();
         allow delete: if isOrg();
       }
     }

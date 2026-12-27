@@ -36,6 +36,14 @@ elif cmd == "field":
         b = list(map(int, re.findall(r"\d+", re.search(r'bounds="([^"]*)"', nodes[i]).group(1))))
         subprocess.run(["adb", "shell", "input", "tap", str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)])
     else: print("champ introuvable :", i)
+elif cmd == "pick":
+    # Touche le n-ième choix d'une liste de dialogue (android:id/text1)
+    nodes = [n for n in re.findall(r"<node [^>]*>", dump()) if 'resource-id="android:id/text1"' in n]
+    i = int(arg or 0)
+    if i < len(nodes):
+        b = list(map(int, re.findall(r"\d+", re.search(r'bounds="([^"]*)"', nodes[i]).group(1))))
+        subprocess.run(["adb", "shell", "input", "tap", str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)])
+    else: print("choix introuvable :", i)
 elif cmd == "has":
     # Code de sortie 0 si l'élément est à l'écran (pour les vérifications)
     sys.exit(0 if find(arg) else 1)

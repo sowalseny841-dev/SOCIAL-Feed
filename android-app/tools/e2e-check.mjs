@@ -40,5 +40,11 @@ ok('calendrier : 3 matchs, chacun contre chacun une fois', ms.length === 3 && pa
 const first = ms.map((m) => m.at.toDate()).sort((x, y) => x - y)[0];
 ok('calendrier : premier match à 9 h, puis toutes les 25 min', first && first.getHours() === 9 && first.getMinutes() === 0
   && ms.map((m) => m.at.toMillis()).sort().every((v, i, a) => i === 0 || v - a[i - 1] === 25 * 60000));
+const ended = (await db.collection('tournaments/t5x5/matches').where('status', '==', 'termine').get()).docs.map((d) => d.data());
+const fin = ended[0];
+ok('match : un match terminé sur 1 – 0', ended.length === 1 && fin.homeScore === 1 && fin.awayScore === 0);
+const homeTeam = fin && (await db.doc(`tournaments/t5x5/teams/${fin.homeId}`).get()).data();
+ok('match : le but est attribué à un joueur de l\'équipe à domicile', fin && fin.events?.length === 1 && fin.events[0].type === 'but'
+  && fin.events[0].teamId === fin.homeId && homeTeam.playerIds.includes(fin.events[0].playerId));
 console.log(bad ? `ÉCHEC : ${bad} vérification(s)` : 'PARCOURS COMPLET VÉRIFIÉ');
 process.exit(bad ? 1 : 0);
