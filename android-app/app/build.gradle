@@ -10,6 +10,10 @@ android {
     compileSdk 34
 
     defaultConfig {
+        // Mode démo (captures d'écran sur émulateur) : base locale de test, jamais dans les versions publiées
+        def demo = project.hasProperty('demo')
+        resValue "bool", "demo_emulator", demo ? "true" : "false"
+        manifestPlaceholders = [cleartext: demo ? "true" : "false"]
         applicationId "com.socialfeed.app"
         minSdk 24
         targetSdk 34

@@ -12,6 +12,11 @@ class SocialFeedApp : Application() {
         super.onCreate()
         com.socialfeed.app.services.CrashReport.install(this)
         FirebaseApp.initializeApp(this)
+        // Mode démo (captures d'écran) : émulateurs Firebase de l'ordinateur hôte, pas la vraie base
+        if (resources.getBoolean(R.bool.demo_emulator)) {
+            com.google.firebase.auth.FirebaseAuth.getInstance().useEmulator("10.0.2.2", 9099)
+            com.google.firebase.firestore.FirebaseFirestore.getInstance().useEmulator("10.0.2.2", 8080)
+        }
         com.socialfeed.app.services.Crash.start(this)
         com.socialfeed.app.services.Net.start(this)
         createNotificationChannels()

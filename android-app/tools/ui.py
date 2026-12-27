@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Pilote l'appli sur l'émulateur : ui.py tap <id|texte> | type <texte> | wait <id|texte> [s] | back."""
+import re, subprocess, sys, time
+
+def dump():
+    subprocess.run(["adb", "shell", "uiautomator", "dump", "/sdcard/ui.xml"], capture_output=True)
+    return subprocess.run(["adb", "shell", "cat", "/sdcard/ui.xml"], capture_output=True, text=True).stdout
+
+def find(key):
+    xml = dump()
+    for node in re.findall(r"<node [^>]*>", xml):
+        rid = re.search(r'resource-id="([^"]*)"', node).group(1)
+        txt = re.search(r' text="([^"]*)"', node).group(1)
+        desc = re.search(r'content-desc="([^"]*)"', node).group(1)
+        if rid.endswith(":id/" + key) or txt == key or desc == key or (len(key) > 3 and key in (txt + " " + desc)):
+            b = list(map(int, re.findall(r"\d+", re.search(r'bounds="([^"]*)"', node).group(1))))
+            return (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+    return None
+
+cmd, arg = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
+if cmd in ("tap", "wait"):
+    limit = float(sys.argv[3]) if len(sys.argv) > 3 else 12
+    end = time.time() + limit
+    while True:
+        p = find(arg)
+        if p or time.time() > end: break
+        time.sleep(1)
+    if not p: print("introuvable :", arg); sys.exit(0)
+    if cmd == "tap": subprocess.run(["adb", "shell", "input", "tap", str(p[0]), str(p[1])])
+elif cmd == "type":
+    subprocess.run(["adb", "shell", "input", "text", arg.replace(" ", "%s")])
+elif cmd == "back":
+    subprocess.run(["adb", "shell", "input", "keyevent", "4"])
+time.sleep(1.5)

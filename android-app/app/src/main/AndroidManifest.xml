@@ -16,6 +16,7 @@
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
 
     <application
+        android:usesCleartextTraffic="${cleartext}"
         android:name=".SocialFeedApp"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"

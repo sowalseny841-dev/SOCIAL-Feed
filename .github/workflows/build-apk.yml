@@ -4,6 +4,11 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      captures:
+        description: "Captures d'écran des pages (mode démo, base de test locale)"
+        required: false
+        default: "false"
 
 # Nécessaire pour créer la Release (étiquette + fichiers attachés)
 permissions:
@@ -157,6 +162,21 @@ jobs:
           path: android-app/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
+      - name: APK de démonstration (captures)
+        if: ${{ inputs.captures == 'true' }}
+        working-directory: android-app
+        run: |
+          ./gradlew assembleDebug -Pdemo --no-daemon 2>&1 | tail -5
+          cp app/build/outputs/apk/debug/app-debug.apk ../app-demo.apk
+
+      - name: Upload APK démo
+        if: ${{ inputs.captures == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: SocialFeed-Demo-APK
+          path: app-demo.apk
+          retention-days: 3
+
       - name: Upload Release AAB
         uses: actions/upload-artifact@v4
         if: always()
@@ -251,3 +271,60 @@ jobs:
             crash.txt
             ecran.png
           retention-days: 14
+
+  # Captures d'écran : appli en mode démo sur émulateur, branchée sur les émulateurs Firebase
+  # (données fictives, jamais la vraie base). Images enregistrées dans android-app/docs/captures.
+  captures:
+    name: Captures d'écran
+    needs: build
+    if: ${{ inputs.captures == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: SocialFeed-Demo-APK
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Émulateurs Firebase et données de démonstration
+        env:
+          GS: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          PROJECT=$(printf '%s' "$GS" | python3 -c "import json,sys; print(json.load(sys.stdin)['project_info']['project_id'])")
+          echo "PROJECT=$PROJECT" >> "$GITHUB_ENV"
+          npm install -g firebase-tools@13 >/dev/null 2>&1
+          (cd android-app/tools && npm init -y >/dev/null && npm install firebase-admin@12 >/dev/null 2>&1)
+          (cd android-app && nohup firebase emulators:start --only auth,firestore --project "$PROJECT" > /tmp/emu.log 2>&1 &)
+          for i in $(seq 1 60); do curl -s 127.0.0.1:8080 >/dev/null && curl -s 127.0.0.1:9099 >/dev/null && break; sleep 2; done
+          cd android-app/tools && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node demo-seed.mjs "$PROJECT"
+      - name: Activer KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Parcourir l'appli
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash android-app/tools/screenshots.sh
+      - name: Enregistrer les captures
+        if: always()
+        run: |
+          mkdir -p android-app/docs/captures && rm -f android-app/docs/captures/*.png
+          cp captures/* android-app/docs/captures/ 2>/dev/null || true
+          ls -la android-app/docs/captures
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android-app/docs/captures
+          git commit -m "Captures d'écran de l'appli (mode démo)" || exit 0
+          git push origin HEAD:${{ github.ref_name }}
