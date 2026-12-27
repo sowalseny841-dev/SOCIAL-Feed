@@ -20,27 +20,21 @@ $UI tap etPassword; $UI type demo1234
 adb shell input keyevent 4
 $UI tap btnSubmit
 $UI wait btnNavFeed 25
+home() { adb shell am start -W -f 0x10008000 -n com.socialfeed.app/.ui.feed.MainActivity >/dev/null; $UI wait btnNavFeed 15; sleep 3; }
+scroll() { adb shell input swipe 540 1500 540 700 800; sleep 2; }
 shot accueil 8
-adb shell input swipe 540 1700 540 900 400; shot fil-sondage-evenement 3
-adb shell input swipe 540 900 540 1900 300; sleep 2
-$UI tap btnComment; shot commentaires 4
-$UI back; $UI back
-$UI tap "Story de Mamadou"; shot story 1.5
-$UI tap Fermer; sleep 2
-$UI tap btnCreatePost; shot creer-publication 2
-$UI back
-start .ui.feed.SearchActivity; $UI type foot; shot recherche 5
-$UI back; $UI back
-$UI tap btnNavProfile; shot profil 5
-$UI back
-$UI tap btnNavGroups; shot discussions 5
+scroll; shot fil-sondage-evenement 3
+scroll; scroll; shot fil-publications 3
+home; scroll; $UI tap btnComment; shot commentaires 4
+home; $UI tap "Story de Mamadou"; shot story 1.5
+home; $UI tap btnCreatePost; shot creer-publication 2
+home; start .ui.feed.SearchActivity; $UI type foot; shot recherche 5
+home; $UI tap btnNavProfile; shot profil 5
+home; $UI tap btnNavGroups; shot discussions 5
 $UI tap "Football Guinée"; shot groupe 5
-$UI back; $UI back
-$UI tap btnNavNotifications; shot notifications 5
-$UI back
-$UI tap btnNavLogout; shot reglages 4
-# Mode sombre
+home; $UI tap btnNavNotifications; shot notifications 5
+home; $UI tap btnNavLogout; shot reglages 4
 adb shell "cmd uimode night yes"; sleep 3
-$UI back; shot accueil-mode-sombre 5
+home; shot accueil-mode-sombre 5
 adb shell "cmd uimode night no"
 adb logcat -d -b crash > $OUT/plantages.txt || true
