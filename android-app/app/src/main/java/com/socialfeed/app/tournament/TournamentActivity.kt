@@ -309,7 +309,7 @@ class TournamentActivity : TournamentBase() {
         if (t.isRef(me) && !t.isOrg(me)) text(info, "Vous êtes arbitre : touchez un match pour saisir le score.", 13f, secondary = true)
         if (t.isOrg(me)) {
             text(info, if (t.status == "inscriptions") "Vous êtes organisateur : touchez une équipe pour la valider ou la refuser."
-                       else "Vous êtes organisateur : touchez un match pour changer son horaire ou son terrain.", 13f, secondary = true)
+                       else "Vous êtes organisateur : touchez un match pour saisir le score, ou changer son horaire et son terrain.", 13f, secondary = true)
             val started = matches.any { it.status != "prevu" }
             button(info, "🧑‍⚖️ Arbitres (${t.refereeIds.size})", outlined = true) { manageReferees(t) }
             if (t.status == "inscriptions") button(info, "🎲 Clore les inscriptions et tirer au sort") { askDraw() }

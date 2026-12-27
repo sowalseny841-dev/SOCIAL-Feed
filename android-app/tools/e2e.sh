@@ -73,7 +73,7 @@ $UI tap "But pour"; sleep 2; $UI pick 0; sleep 4; check "1  –  0"; shot feuill
 $UI tap "Fin du match"; sleep 2; $UI tap "Terminer"; sleep 4; check "Match terminé"
 $UI back; sleep 1
 $UI tap "Onglet Poules"; sleep 2; check "3 pts"; shot classement
-$UI tap "Onglet Buteurs"; sleep 2; check "1 ⚽"; shot buteurs
+$UI tap "Onglet Buteurs"; sleep 2; check "MEILLEURS BUTEURS"; check "—  1"; shot buteurs
 
 adb logcat -d -b crash > $OUT/e2e-plantages.txt || true
 echo "Plantages : $(grep -c FATAL $OUT/e2e-plantages.txt)"
