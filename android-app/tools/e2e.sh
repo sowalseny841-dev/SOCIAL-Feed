@@ -60,5 +60,12 @@ for i in 1 2 3; do $UI has "Kaloum FC" && break; scroll; done
 $UI tap "Kaloum FC"; sleep 2; shot fiche-equipe
 $UI tap "Valider l'équipe"; sleep 3; check "Validée"
 
+step "12. Tirage au sort (3 équipes validées → 1 poule, Dixinn Stars non validée exclue)"
+$UI back; sleep 2; check "Qui peut créer des tournois"; shot tournois-admin
+$UI tap "Tournoi 5×5 des quartiers"; sleep 3
+$UI tap "tirer au sort"; sleep 2; $UI tap "Lancer le tirage"; sleep 5
+check "POULE A"; shot poules
+$UI tap "Onglet Matchs"; sleep 2; check "journée 1"; shot matchs
+
 adb logcat -d -b crash > $OUT/e2e-plantages.txt || true
 echo "Plantages : $(grep -c FATAL $OUT/e2e-plantages.txt)"

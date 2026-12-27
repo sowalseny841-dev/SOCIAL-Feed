@@ -364,6 +364,15 @@ await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where
     b.update(doc(D_, 'tournaments', tid, 'teams', teamId), { playerIds: arrayRemove(me), [`players.${me}`]: deleteField() });
     b.delete(doc(D_, 'tournaments', tid, 'entries', me)); return b.commit(); };
 
+  await env.withSecurityRulesDisabled(async (c) => { await setDoc(doc(c.firestore(), 'admins', 'alice'), { at: 1 }); });
+  await ko('bob (non autorisé) ne crée pas de tournoi', setDoc(doc(B, 'tournaments', 'TB'), { ...tour('TB'), ownerId: 'bob', organizerIds: ['bob'] }));
+  await ko('bob ne s\'autorise pas lui-même', setDoc(doc(B, 'tournamentCreators', 'bob'), { name: 'Bob' }));
+  await ok('l\'admin autorise frank à créer des tournois', setDoc(doc(A, 'tournamentCreators', 'frank'), { name: 'Frank', at: serverTimestamp() }));
+  await ok('frank (autorisé) crée un tournoi', setDoc(doc(F, 'tournaments', 'TF'), { ...tour('TF'), ownerId: 'frank', organizerIds: ['frank'] }));
+  await ok('frank voit son autorisation', getDoc(doc(F, 'tournamentCreators', 'frank')));
+  await ko('bob ne voit pas la liste des créateurs', getDocs(collection(B, 'tournamentCreators')));
+  await ok('l\'admin retire l\'autorisation', deleteDoc(doc(A, 'tournamentCreators', 'frank')));
+  await ko('frank ne crée plus de tournoi', setDoc(doc(F, 'tournaments', 'TF2'), { ...tour('TF2'), ownerId: 'frank', organizerIds: ['frank'] }));
   await ko('anonyme ne crée pas de tournoi', setDoc(doc(anon, 'tournaments', 'T'), tour('T')));
   await ko('tournoi déjà en cours à la création', setDoc(doc(A, 'tournaments', 'T'), tour('T', { status: 'en_cours' })));
   await ko('effectif autre que 5 à 10', setDoc(doc(A, 'tournaments', 'T'), tour('T', { maxPlayers: 30 })));
@@ -403,6 +412,17 @@ await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where
   // Inscriptions closes
   await env.withSecurityRulesDisabled(async (c) => { await updateDoc(doc(c.firestore(), 'tournaments', 'T'), { regDeadline: Timestamp.fromMillis(Date.now() - 1000) }); });
   await ko('plus d\'équipe après la date limite', found(F, 'T', 'tard', 'frank', 'En retard'));
+  // Tirage au sort et calendrier
+  const match = { phase: 'poule', pool: 'A', round: 1, homeId: 'kaloum', awayId: 'dixinn', homeName: 'Kaloum FC', awayName: 'Dixinn Stars', status: 'prevu' };
+  await ok('alice (organisatrice) lance le tirage', updateDoc(doc(A, 'tournaments', 'T'), { status: 'en_cours', pools: { A: ['kaloum', 'dixinn'] } }));
+  await ok('alice crée un match du calendrier', setDoc(doc(A, 'tournaments', 'T', 'matches', 'm1'), match));
+  await ko('bob (coach) ne crée pas de match', setDoc(doc(B, 'tournaments', 'T', 'matches', 'm2'), match));
+  await ko('bob ne change pas l\'horaire', updateDoc(doc(B, 'tournaments', 'T', 'matches', 'm1'), { field: 'Terrain 2' }));
+  await ok('alice change le terrain', updateDoc(doc(A, 'tournaments', 'T', 'matches', 'm1'), { field: 'Terrain 2' }));
+  await ko('une équipe ne joue pas contre elle-même', setDoc(doc(A, 'tournaments', 'T', 'matches', 'm3'), { ...match, awayId: 'kaloum' }));
+  await ok('tout le monde voit le calendrier', getDocs(collection(D, 'tournaments', 'T', 'matches')));
+  await ok('le coach relie la discussion de l\'équipe après la date limite', updateDoc(doc(B, 'tournaments', 'T', 'teams', 'kaloum'), { groupId: 'g_kaloum' }));
+  await ko('un joueur ne relie pas la discussion', updateDoc(doc(E, 'tournaments', 'T', 'teams', 'kaloum'), { groupId: 'pirate' }));
   await ok('alice ouvre le tournoi aux co-organisateurs', updateDoc(doc(A, 'tournaments', 'T'), { organizerIds: ['alice', 'eve'] }));
   await ko('eve (co-organisatrice) ne retire pas alice', updateDoc(doc(E, 'tournaments', 'T'), { organizerIds: ['eve'] }));
 }

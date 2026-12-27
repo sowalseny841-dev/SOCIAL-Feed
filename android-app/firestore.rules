@@ -429,6 +429,16 @@ service cloud.firestore {
     // Chaque personne n'a qu'UNE place par tournoi : entries/{uid} = {teamId, role}.
     // Le document est créé quand on fonde une équipe (coach) ou qu'on accepte une invitation (joueur),
     // et ne peut jamais être modifié : il faut le supprimer (quitter l'équipe) pour aller ailleurs.
+    // Qui peut créer un tournoi : l'administrateur de l'appli (admins/{uid}, console Firebase)
+    // et les personnes qu'il autorise depuis l'appli
+    match /tournamentCreators/{who} {
+      allow get: if signedIn() && (uid() == who || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.keys().hasOnly(['name', 'at'])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 60;
+      allow delete: if isAdmin();
+    }
+
     match /tournaments/{tid} {
       function t() { return get(/databases/$(database)/documents/tournaments/$(tid)).data; }
       function isOrg() { return signedIn() && uid() in t().organizerIds; }
@@ -437,6 +447,7 @@ service cloud.firestore {
 
       allow read: if signedIn();
       allow create: if signedIn()
+        && (isAdmin() || exists(/databases/$(database)/documents/tournamentCreators/$(uid())))
         && tNext().ownerId == uid() && tNext().organizerIds == [uid()] && tNext().refereeIds == []
         && tNext().status == 'inscriptions'
         && tNext().name is string && tNext().name.size() >= 3 && tNext().name.size() <= 80
@@ -500,6 +511,8 @@ service cloud.firestore {
             && (n().playerIds.toSet().difference(o().playerIds.toSet()).size() == 0
                 || n().playerIds.toSet().difference(o().playerIds.toSet()) == [uid()].toSet())
             && rosterOk())
+          // Coach : relier la discussion de l'équipe (à tout moment)
+          || (o().coachId == uid() && ch().hasOnly(['groupId']) && n().groupId is string && n().groupId.size() <= 60)
           // Joueur invité qui accepte : il s'ajoute (lui seul) et prend sa place dans le tournoi
           || (uid() in o().invited && regOpen() && o().status != 'refused'
             && ch().hasOnly(['playerIds', 'invited', 'players'])
@@ -522,6 +535,16 @@ service cloud.firestore {
             && (n().status != 'validated' || o().playerIds.size() >= t().minPlayers))
         );
         allow delete: if signedIn() && ((o().coachId == uid() && t().status == 'inscriptions') || isOrg());
+      }
+
+      // Calendrier : créé par le tirage au sort, modifié (horaire, terrain, score) par les organisateurs
+      match /matches/{mid} {
+        function m() { return request.resource.data; }
+        allow read: if signedIn();
+        allow create, update: if isOrg()
+          && m().phase is string && m().homeId is string && m().awayId is string && m().homeId != m().awayId
+          && m().status in ['prevu', 'en_direct', 'termine'];
+        allow delete: if isOrg();
       }
     }
 

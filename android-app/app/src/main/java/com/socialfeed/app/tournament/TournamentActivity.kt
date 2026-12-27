@@ -152,7 +152,62 @@ class TournamentsActivity : TournamentBase() {
             c.setOnClickListener { TournamentActivity.open(this@TournamentsActivity, t.id) }
             c.contentDescription = "Ouvrir le tournoi ${t.name}"
         }
-        button(body, "＋ Créer un tournoi", outlined = true) { create() }
+        val admin = TournamentRepository.isAppAdmin()
+        if (admin || TournamentRepository.canCreate()) button(body, "＋ Créer un tournoi", outlined = true) { create() }
+        else text(body, "Pour organiser un tournoi, demandez l'autorisation à l'administrateur de SocialFeed.", 13f, secondary = true)
+            .setPadding(dp(4), dp(12), dp(4), 0)
+        if (admin) button(body, "👑 Qui peut créer des tournois ?", outlined = true) { manageCreators() }
+    }
+
+    /** Administrateur : autoriser / retirer des créateurs de tournois. */
+    private fun manageCreators() = lifecycleScope.launch {
+        val list = runCatching { TournamentRepository.creators() }.getOrElse { fail(it); return@launch }
+        val box = LinearLayout(this@TournamentsActivity).apply { orientation = LinearLayout.VERTICAL }
+        if (list.isEmpty()) text(box, "Personne pour l'instant (à part vous).", secondary = true)
+        val dialog = AlertDialog.Builder(this@TournamentsActivity).setTitle("Créateurs de tournois")
+            .setView(form(box, TextView(this@TournamentsActivity).apply {
+                text = "Touchez un nom pour lui retirer le droit."; textSize = 13f; setTextColor(getColor(R.color.text_secondary)); setPadding(0, dp(10), 0, 0)
+            }))
+            .setPositiveButton("＋ Autoriser quelqu'un") { _, _ -> addCreator() }
+            .setNegativeButton("Fermer", null).create()
+        list.forEach { (who, name) ->
+            text(box, "✅ $name", 16f).apply {
+                setPadding(0, dp(9), 0, dp(9))
+                setOnClickListener {
+                    AlertDialog.Builder(this@TournamentsActivity).setMessage("Retirer à $name le droit de créer des tournois ?")
+                        .setPositiveButton("Retirer") { _, _ -> go("$name ne peut plus créer de tournoi") { TournamentRepository.removeCreator(who); dialog.dismiss() } }
+                        .setNegativeButton("Annuler", null).show()
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun addCreator() {
+        val q = input("Nom ou identifiant")
+        val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val dialog = AlertDialog.Builder(this).setTitle("Autoriser à créer des tournois").setView(form(q, results))
+            .setNegativeButton("Fermer", null).show()
+        var job: Job? = null
+        q.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                job?.cancel()
+                val qs = s?.toString().orEmpty()
+                job = lifecycleScope.launch {
+                    delay(300)
+                    val users = runCatching { GroupRepository.searchUsers(qs) }.getOrDefault(emptyList())
+                    results.removeAllViews()
+                    users.forEach { u ->
+                        text(results, "${u.displayName}  @${u.username}", 16f).apply {
+                            setPadding(0, dp(9), 0, dp(9))
+                            setOnClickListener { go("${u.displayName} peut maintenant créer des tournois") { TournamentRepository.addCreator(u); dialog.dismiss() } }
+                        }
+                    }
+                }
+            }
+        })
     }
 
     private fun create() {
@@ -203,6 +258,8 @@ class TournamentActivity : TournamentBase() {
     private lateinit var tid: String
     private var t: Tournament? = null
     private var teams: List<Team> = emptyList()
+    private var matches: List<Match> = emptyList()
+    private var tab = 0 // 0 équipes, 1 poules, 2 matchs
     private val subs = mutableListOf<ListenerRegistration>()
     private var openTeam: AlertDialog? = null
     private var openTeamId: String? = null
@@ -214,6 +271,9 @@ class TournamentActivity : TournamentBase() {
         subs += TournamentRepository.ref(tid).addSnapshotListener { s, _ -> if (s != null && s.exists()) { t = Tournament.from(s); render() } }
         subs += TournamentRepository.teams(tid).addSnapshotListener { s, _ ->
             if (s != null) { teams = s.documents.map { Team.from(it) }.sortedBy { it.name.lowercase() }; render() }
+        }
+        subs += TournamentRepository.matches(tid).addSnapshotListener { s, _ ->
+            if (s != null) { matches = s.documents.map { Match.from(it) }.sortedWith(compareBy({ it.at?.seconds ?: Long.MAX_VALUE }, { it.pool })); render() }
         }
     }
 
@@ -233,7 +293,29 @@ class TournamentActivity : TournamentBase() {
         text(info, "⏳ Inscriptions jusqu'au ${day(t.regDeadline)}", 14f, secondary = true)
         text(info, "⚽ Football 5×5 · ${t.minPlayers} à ${t.maxPlayers} joueurs par équipe · poules puis élimination directe", 13.5f, secondary = true)
         text(info, t.statusLabel, 14f, bold = true).setTextColor(getColor(R.color.primary))
-        if (t.isOrg(me)) text(info, "Vous êtes organisateur : touchez une équipe pour la valider ou la refuser.", 13f, secondary = true)
+        if (t.isOrg(me)) {
+            text(info, "Vous êtes organisateur : touchez une équipe pour la valider ou la refuser.", 13f, secondary = true)
+            val started = matches.any { it.status != "prevu" }
+            if (t.status == "inscriptions") button(info, "🎲 Clore les inscriptions et tirer au sort") { askDraw() }
+            else if (t.drawn && !started) button(info, "🔁 Refaire le tirage au sort", outlined = true) { askDraw() }
+        }
+
+        if (t.drawn) {
+            val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(2), 0, dp(4)) }
+            listOf("Équipes", "Poules", "Matchs").forEachIndexed { i, label ->
+                tabs.addView(TextView(this).apply {
+                    text = label; textSize = 14f; gravity = Gravity.CENTER; minHeight = dp(38); setPadding(dp(16), 0, dp(16), 0)
+                    typeface = if (i == tab) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    setTextColor(if (i == tab) Color.WHITE else getColor(R.color.text_primary))
+                    background = GradientDrawable().apply { cornerRadius = dp(19).toFloat(); setColor(if (i == tab) getColor(R.color.primary) else getColor(R.color.surface)) }
+                    contentDescription = "Onglet $label"
+                    setOnClickListener { tab = i; render() }
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+            }
+            body.addView(tabs)
+            if (tab == 1) { renderPools(t); return }
+            if (tab == 2) { renderMatches(t); return }
+        }
 
         // Ma situation dans ce tournoi
         val mine = teams.firstOrNull { me in it.playerIds || it.coachId == me }
@@ -273,6 +355,90 @@ class TournamentActivity : TournamentBase() {
         }
         // La fiche d'équipe ouverte suit les changements
         openTeamId?.let { id -> if (openTeam?.isShowing == true) teams.firstOrNull { it.id == id }?.let { showTeam(it) } ?: openTeam?.dismiss() }
+    }
+
+    private fun teamName(id: String) = teams.firstOrNull { it.id == id }?.name ?: "Équipe"
+
+    private fun renderPools(t: Tournament) {
+        t.pools.forEach { (pool, ids) ->
+            section("POULE $pool")
+            val c = card()
+            ids.mapNotNull { id -> teams.firstOrNull { it.id == id } }.forEach { team ->
+                teamHeader(c, team)
+                c.addView(View(this), LinearLayout.LayoutParams(1, dp(8)))
+            }
+            val n = matches.count { it.pool == pool && it.phase == "poule" }
+            text(c, "$n matchs · chaque équipe rencontre toutes les autres · les 2 premières se qualifient", 13f, secondary = true)
+        }
+    }
+
+    private fun renderMatches(t: Tournament) {
+        val me = TournamentRepository.uid
+        val myTeam = teams.firstOrNull { me in it.playerIds || it.coachId == me }?.id
+        if (matches.isEmpty()) { text(card(), "Pas encore de calendrier.", secondary = true); return }
+        if (t.isOrg(me)) text(body, "Touchez un match pour changer l'horaire ou le terrain.", 13f, secondary = true).setPadding(dp(4), dp(4), 0, dp(4))
+        val dayFmt = SimpleDateFormat("EEEE d MMMM", Locale.FRENCH)
+        val hour = SimpleDateFormat("HH:mm", Locale.FRENCH)
+        var lastDay = ""
+        matches.forEach { m ->
+            val d = m.at?.toDate()?.let { dayFmt.format(it) } ?: "Date à fixer"
+            if (d != lastDay) { section(d.uppercase(Locale.FRENCH)); lastDay = d }
+            val c = card()
+            val mine = myTeam != null && (m.homeId == myTeam || m.awayId == myTeam)
+            text(c, "${m.at?.toDate()?.let { hour.format(it) } ?: "--:--"} · Poule ${m.pool} · journée ${m.round}" +
+                (if (m.field.isNotBlank()) " · ${m.field}" else "") + (if (mine) " · ⭐ votre équipe" else ""), 13f, secondary = true)
+            val score = if (m.homeScore != null && m.awayScore != null) "  ${m.homeScore} – ${m.awayScore}  " else "  –  "
+            text(c, teamName(m.homeId) + score + teamName(m.awayId), 16.5f, bold = true)
+            c.contentDescription = "${teamName(m.homeId)} contre ${teamName(m.awayId)}"
+            if (t.isOrg(me)) c.setOnClickListener { editMatch(t, m) }
+        }
+    }
+
+    private fun askDraw() {
+        val t = t ?: return
+        val ok = teams.filter { it.status == "validated" }
+        val left = teams.size - ok.size
+        val p = Draw.poolCount(ok.size)
+        AlertDialog.Builder(this)
+            .setTitle("Tirage au sort")
+            .setMessage("${ok.size} équipes validées → $p poule${if (p > 1) "s" else ""}, calendrier créé automatiquement (un match toutes les ${Draw.MATCH_MINUTES} min à partir du ${day(t.startAt)} à 9 h)." +
+                (if (left > 0) "\n\n⚠️ $left équipe(s) non validée(s) ne participeront pas." else "") +
+                (if (t.status == "inscriptions") "\n\nLes inscriptions seront closes." else "\n\nLe calendrier actuel sera remplacé."))
+            .setPositiveButton("Lancer le tirage") { _, _ ->
+                go("Tirage effectué ! Les poules et le calendrier sont prêts.") { TournamentRepository.draw(t, teams, matches); tab = 1 }
+            }
+            .setNegativeButton("Annuler", null).show()
+    }
+
+    private fun editMatch(t: Tournament, m: Match) {
+        val cal = Calendar.getInstance().apply { m.at?.let { time = it.toDate() } }
+        val field = input("Terrain", m.field, 40)
+        val whenBtn = TextView(this).apply { textSize = 15f; setPadding(0, dp(14), 0, dp(8)) }
+        fun paint() { whenBtn.text = "🕘 " + SimpleDateFormat("EEEE d MMMM 'à' HH:mm", Locale.FRENCH).format(cal.time) + "  (touchez pour changer)" }
+        paint()
+        whenBtn.setOnClickListener {
+            DatePickerDialog(this, { _, y, mo, d ->
+                cal.set(y, mo, d)
+                android.app.TimePickerDialog(this, { _, h, mi -> cal.set(Calendar.HOUR_OF_DAY, h); cal.set(Calendar.MINUTE, mi); paint() },
+                    cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), true).show()
+            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+        }
+        AlertDialog.Builder(this).setTitle("${teamName(m.homeId)} – ${teamName(m.awayId)}").setView(form(whenBtn, field))
+            .setPositiveButton("Enregistrer") { _, _ -> go("Match modifié") { TournamentRepository.setMatchTime(t, m, Timestamp(cal.time), field.text.toString()) } }
+            .setNegativeButton("Annuler", null).show()
+    }
+
+    private fun openTeamChat(t: Tournament, team: Team) {
+        val me = TournamentRepository.uid
+        lifecycleScope.launch {
+            runCatching {
+                if (team.isCoach(me)) TournamentRepository.syncTeamChat(t, team)
+                else team.groupId.ifEmpty { throw TournamentException("Le coach n'a pas encore créé la discussion de l'équipe.") }
+            }.onSuccess { gid ->
+                startActivity(Intent(this@TournamentActivity, com.socialfeed.app.groups.GroupChatActivity::class.java)
+                    .putExtra(com.socialfeed.app.groups.GroupChatActivity.EXTRA_GROUP_ID, gid))
+            }.onFailure(::fail)
+        }
     }
 
     private fun teamHeader(c: LinearLayout, team: Team) {
@@ -320,6 +486,8 @@ class TournamentActivity : TournamentBase() {
             }
         }
         val actions = mutableListOf<Pair<String, () -> Unit>>()
+        if (team.isCoach(me) || me in team.playerIds)
+            actions += (if (team.isCoach(me)) "💬 Discussion de l'équipe (ajoute les joueurs)" else "💬 Discussion de l'équipe") to { openTeamChat(t, team) }
         if (coach) {
             actions += "➕ Inviter un joueur" to { invite(team) }
             if (me !in team.playerIds) actions += "🏃 Je joue aussi" to { go("Vous êtes dans l'effectif") { TournamentRepository.coachPlays(t, team) } }

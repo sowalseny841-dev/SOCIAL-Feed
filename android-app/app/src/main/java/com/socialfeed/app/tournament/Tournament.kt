@@ -28,8 +28,11 @@ data class Tournament(
     val ownerId: String,
     val organizerIds: List<String>,
     val minPlayers: Int,
-    val maxPlayers: Int
+    val maxPlayers: Int,
+    /** Poules après le tirage : « A » → ids des équipes */
+    val pools: Map<String, List<String>> = emptyMap()
 ) {
+    val drawn get() = pools.isNotEmpty()
     val regOpen get() = status == "inscriptions" && (regDeadline?.let { it > Timestamp.now() } ?: false)
     fun isOrg(uid: String) = uid in organizerIds
     val statusLabel get() = when {
@@ -51,7 +54,8 @@ data class Tournament(
             ownerId = d.getString("ownerId") ?: "",
             organizerIds = (d.get("organizerIds") as? List<String>) ?: emptyList(),
             minPlayers = (d.getLong("minPlayers") ?: 5).toInt(),
-            maxPlayers = (d.getLong("maxPlayers") ?: 10).toInt()
+            maxPlayers = (d.getLong("maxPlayers") ?: 10).toInt(),
+            pools = ((d.get("pools") as? Map<String, List<String>>) ?: emptyMap()).toSortedMap()
         )
     }
 }
@@ -69,7 +73,9 @@ data class Team(
     val playerIds: List<String>,
     val players: Map<String, Player>,
     val invited: List<String>,
-    val captainId: String
+    val captainId: String,
+    /** Discussion de l'équipe (groupe créé par le coach) */
+    val groupId: String = ""
 ) {
     fun isCoach(uid: String) = uid == coachId
     fun roster() = playerIds.mapNotNull { players[it] }.sortedWith(compareBy({ if (it.pos == "gardien") 0 else 1 }, { if (it.number == 0) 99 else it.number }, { it.name }))
@@ -92,8 +98,75 @@ data class Team(
                     Player(uid, m["name"] as? String ?: "Joueur", (m["number"] as? Number)?.toInt() ?: 0, m["pos"] as? String ?: "joueur")
                 },
                 invited = (d.get("invited") as? List<String>) ?: emptyList(),
-                captainId = d.getString("captainId") ?: ""
+                captainId = d.getString("captainId") ?: "",
+                groupId = d.getString("groupId") ?: ""
             )
+        }
+    }
+}
+
+/** Un match du calendrier. */
+data class Match(
+    val id: String,
+    val phase: String,
+    val pool: String,
+    val round: Int,
+    val homeId: String,
+    val awayId: String,
+    val homeName: String,
+    val awayName: String,
+    val at: Timestamp?,
+    val field: String,
+    val status: String,
+    val homeScore: Int?,
+    val awayScore: Int?
+) {
+    companion object {
+        fun from(d: DocumentSnapshot) = Match(
+            id = d.id,
+            phase = d.getString("phase") ?: "poule",
+            pool = d.getString("pool") ?: "",
+            round = (d.getLong("round") ?: 1).toInt(),
+            homeId = d.getString("homeId") ?: "",
+            awayId = d.getString("awayId") ?: "",
+            homeName = d.getString("homeName") ?: "Équipe",
+            awayName = d.getString("awayName") ?: "Équipe",
+            at = d.getTimestamp("at"),
+            field = d.getString("field") ?: "",
+            status = d.getString("status") ?: "prevu",
+            homeScore = d.getLong("homeScore")?.toInt(),
+            awayScore = d.getLong("awayScore")?.toInt()
+        )
+    }
+}
+
+/**
+ * Tirage au sort et calendrier (calculés dans l'appli : pas de Cloud Functions sur le plan gratuit).
+ * Poules de 3 à 5 équipes (de 4 autant que possible), chacun rencontre chacun une fois.
+ */
+object Draw {
+    const val MATCH_MINUTES = 25
+
+    fun poolCount(n: Int) = maxOf(1, (n + 2) / 4)
+
+    fun pools(teamIds: List<String>, random: kotlin.random.Random = kotlin.random.Random.Default): Map<String, List<String>> {
+        val p = poolCount(teamIds.size)
+        val shuffled = teamIds.shuffled(random)
+        return (0 until p).associate { i -> ('A' + i).toString() to shuffled.filterIndexed { k, _ -> k % p == i } }
+    }
+
+    /** Rencontres par journée (méthode du cercle) : liste de journées, chacune une liste de paires. */
+    fun rounds(ids: List<String>): List<List<Pair<String, String>>> {
+        val list = ids.toMutableList<String?>()
+        if (list.size % 2 == 1) list.add(null) // équipe au repos
+        val n = list.size
+        return (0 until n - 1).map { r ->
+            val round = (0 until n / 2).mapNotNull { i ->
+                val a = list[i]; val b = list[n - 1 - i]
+                if (a == null || b == null) null else if (r % 2 == 0) a to b else b to a
+            }
+            list.add(1, list.removeAt(n - 1)) // rotation, la première reste fixe
+            round
         }
     }
 }
@@ -110,6 +183,20 @@ object TournamentRepository {
     fun ref(tid: String) = db.collection("tournaments").document(tid)
     fun teams(tid: String) = ref(tid).collection("teams")
     private fun entry(tid: String, who: String) = ref(tid).collection("entries").document(who)
+
+    // ── Droit de créer un tournoi ──
+    suspend fun isAppAdmin(): Boolean = runCatching { db.collection("admins").document(uid).get().await().exists() }.getOrDefault(false)
+    suspend fun canCreate(): Boolean = isAppAdmin() ||
+        runCatching { db.collection("tournamentCreators").document(uid).get().await().exists() }.getOrDefault(false)
+    suspend fun creators(): List<Pair<String, String>> =
+        db.collection("tournamentCreators").get().await().documents.map { it.id to (it.getString("name") ?: "Compte") }
+    suspend fun addCreator(user: UserLite) {
+        db.collection("tournamentCreators").document(user.uid)
+            .set(mapOf("name" to user.displayName.take(60), "at" to FieldValue.serverTimestamp())).await()
+    }
+    suspend fun removeCreator(who: String) { db.collection("tournamentCreators").document(who).delete().await() }
+
+    fun matches(tid: String) = ref(tid).collection("matches")
 
     suspend fun list(): List<Tournament> =
         db.collection("tournaments").orderBy("startAt", Query.Direction.DESCENDING).limit(30).get().await()
@@ -234,6 +321,57 @@ object TournamentRepository {
         if (status == "validated" && team.playerIds.size < t.minPlayers)
             throw TournamentException("Il faut au moins ${t.minPlayers} joueurs pour valider l'équipe (${team.playerIds.size} pour l'instant).")
         teams(t.id).document(team.id).update("status", status).await()
+    }
+
+    /**
+     * Tirage au sort : clôt les inscriptions, répartit les équipes VALIDÉES en poules et crée le calendrier.
+     * Peut être refait tant qu'aucun match n'a commencé.
+     */
+    suspend fun draw(t: Tournament, teams: List<Team>, existing: List<Match>) {
+        if (existing.any { it.status != "prevu" }) throw TournamentException("Un match a déjà commencé : le tirage ne peut plus être refait.")
+        val ok = teams.filter { it.status == "validated" }
+        if (ok.size < 2) throw TournamentException("Il faut au moins 2 équipes validées pour le tirage (${ok.size} pour l'instant).")
+        val names = ok.associate { it.id to it.name }
+        val pools = Draw.pools(ok.map { it.id })
+        val b = db.batch()
+        existing.forEach { b.delete(matches(t.id).document(it.id)) }
+        // Journée 1 de toutes les poules, puis journée 2…, sur un terrain, un match toutes les 25 minutes
+        val start = (t.startAt ?: Timestamp.now()).toDate().time
+        var slot = 0
+        val byPool = pools.mapValues { Draw.rounds(it.value) }
+        val maxRounds = byPool.values.maxOf { it.size }
+        for (r in 0 until maxRounds) for ((pool, rounds) in byPool) {
+            rounds.getOrNull(r)?.forEach { (h, a) ->
+                b.set(matches(t.id).document(), mapOf(
+                    "phase" to "poule", "pool" to pool, "round" to r + 1, "order" to slot,
+                    "homeId" to h, "awayId" to a, "homeName" to names[h], "awayName" to names[a],
+                    "at" to Timestamp(java.util.Date(start + slot * Draw.MATCH_MINUTES * 60_000L)), "field" to "Terrain 1",
+                    "status" to "prevu"
+                ))
+                slot++
+            }
+        }
+        b.update(ref(t.id), mapOf("status" to "en_cours", "pools" to pools, "drawAt" to FieldValue.serverTimestamp()))
+        commit(b, "Tirage impossible : seuls les organisateurs peuvent le lancer.")
+    }
+
+    suspend fun setMatchTime(t: Tournament, m: Match, at: Timestamp, field: String) {
+        matches(t.id).document(m.id).update(mapOf("at" to at, "field" to field.trim().take(40))).await()
+    }
+
+    /** Discussion de l'équipe : le coach la crée (une fois) et y ajoute les joueurs qui n'y sont pas encore. */
+    suspend fun syncTeamChat(t: Tournament, team: Team): String {
+        var gid = team.groupId
+        if (gid.isEmpty()) {
+            gid = GroupRepository.createGroup("${team.name}".take(50), "⚽", "Équipe du ${t.name}")
+            teams(t.id).document(team.id).update("groupId", gid).await()
+        }
+        val snap = db.collection("groups").document(gid).get().await()
+        val group = com.socialfeed.app.groups.Group.from(snap) ?: throw TournamentException("Discussion introuvable.")
+        team.roster().filter { it.uid !in group.memberIds }.forEach { p ->
+            GroupRepository.addMember(group, UserLite(p.uid, "", p.name))
+        }
+        return gid
     }
 
     /** Noms des comptes invités (pour le coach). */

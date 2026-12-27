@@ -100,4 +100,13 @@ await db.doc('tournaments/t5x5/teams/dixinn').set({ name: 'Dixinn Stars', quarti
   status: 'pending', playerIds: ['fatou'], invited: ['aminata'], captainId: '', createdAt: ago(200),
   players: { fatou: { name: 'Fatoumata Camara', number: 10, pos: 'joueur' } } });
 await db.doc('tournaments/t5x5/entries/fatou').set({ teamId: 'dixinn', role: 'coach', at: ago(200) });
+// Deux autres équipes déjà validées (comptes de démonstration fictifs), et Aminata administratrice de l'appli
+for (const [id, name, q, color] of [['matam', 'Matam United', 'Matam', '#F9A825'], ['ratoma', 'Ratoma City', 'Ratoma', '#6A1B9A']]) {
+  const ids = [1, 2, 3, 4, 5].map((i) => `${id}_j${i}`);
+  await db.doc(`tournaments/t5x5/teams/${id}`).set({ name, quartier: q, color, coachId: ids[0], coachName: `Coach ${q}`, status: 'validated',
+    playerIds: ids, invited: [], captainId: ids[0], createdAt: ago(400),
+    players: Object.fromEntries(ids.map((u, i) => [u, { name: `Joueur ${i + 1} ${q}`, number: i + 1, pos: i === 0 ? 'gardien' : 'joueur' }])) });
+  for (const u of ids) await db.doc(`tournaments/t5x5/entries/${u}`).set({ teamId: id, role: u === ids[0] ? 'coach' : 'player', at: ago(400) });
+}
+await db.doc('admins/aminata').set({ at: ago(1000) });
 console.log('Données de démonstration prêtes');
