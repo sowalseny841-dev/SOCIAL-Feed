@@ -13,8 +13,8 @@ android {
         applicationId "com.socialfeed.app"
         minSdk 24
         targetSdk 34
-        versionCode 20
-        versionName "1.19.1"
+        versionCode 21
+        versionName "1.19.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         multiDexEnabled true
         // Appels (WebRTC) : bibliothèques natives pour les téléphones actuels uniquement (APK plus léger)
@@ -40,6 +40,9 @@ android {
         debug {
             debuggable true
             minifyEnabled false
+            // Sur GitHub : même clé que la version Play Store, pour que chaque nouvel APK
+            // s'installe par-dessus le précédent (sinon Android refuse : « Application non installée »)
+            if (System.getenv("KEYSTORE_PASSWORD")) signingConfig signingConfigs.release
         }
     }
 
