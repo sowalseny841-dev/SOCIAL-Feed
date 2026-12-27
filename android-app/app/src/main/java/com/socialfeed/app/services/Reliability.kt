@@ -162,7 +162,8 @@ private object OfflineBanner {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(84) }
+                // En haut, sous la barre de titre : en bas, il cachait le dernier message écrit
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(64) }
         }
     }
 }
