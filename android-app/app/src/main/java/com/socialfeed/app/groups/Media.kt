@@ -209,7 +209,7 @@ class VoiceRecorder(private val ctx: Context) {
  * Lecteur unique pour les messages vocaux d'une discussion : un seul vocal joue à la fois.
  * onChange(messageId) est appelé à chaque changement (lecture, pause, progression, fin).
  */
-class VoicePlayer(private val onChange: (String) -> Unit) {
+class VoicePlayer(private val onError: (String) -> Unit = {}, private val onChange: (String) -> Unit) {
     private var player: MediaPlayer? = null
     private val handler = Handler(Looper.getMainLooper())
     var currentId: String? = null; private set
@@ -241,14 +241,19 @@ class VoicePlayer(private val onChange: (String) -> Unit) {
                 val f = File.createTempFile("vocal", ".m4a")
                 f.deleteOnExit()
                 f.writeBytes(android.util.Base64.decode(url.substringAfter("base64,"), android.util.Base64.DEFAULT))
-                p.setDataSource(f.absolutePath)
+                // Le lecteur du système ne peut pas toujours ouvrir un fichier privé par son chemin
+                // (Samsung…) : on lui passe le fichier déjà ouvert
+                java.io.FileInputStream(f).use { p.setDataSource(it.fd) }
             } else p.setDataSource(url)
             p.setOnPreparedListener { if (player === it) { isLoading = false; it.start(); isPlaying = true; handler.post(tick) } }
             p.setOnCompletionListener { stop() }
-            p.setOnErrorListener { _, _, _ -> stop(); true }
+            p.setOnErrorListener { _, what, extra ->
+                stop(); onError("Lecture du vocal impossible ($what/$extra)"); true
+            }
             p.prepareAsync()
         } catch (e: Exception) {
-            stop()
+            com.socialfeed.app.services.Crash.log("voice:play", e)
+            stop(); onError("Lecture du vocal impossible : ${e.javaClass.simpleName}")
         }
     }
 

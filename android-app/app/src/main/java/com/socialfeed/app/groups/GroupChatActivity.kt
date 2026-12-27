@@ -329,7 +329,7 @@ class GroupChatActivity : AppCompatActivity() {
             }
         })
 
-        player = VoicePlayer { id ->
+        player = VoicePlayer(onError = { GroupUi.toast(this, it) }) { id ->
             val pos = adapter.currentList.indexOfFirst { it.id == id }
             if (pos >= 0) adapter.notifyItemChanged(pos, MessageAdapter.PAYLOAD_VOICE)
         }
