@@ -125,7 +125,7 @@ class TournamentsActivity : TournamentBase() {
 
     override fun onResume() { super.onResume(); load() }
 
-    private fun load() = lifecycleScope.launch {
+    private fun load(): Job = lifecycleScope.launch {
         val list = runCatching { TournamentRepository.list() }.getOrElse { body.removeAllViews(); fail(it); return@launch }
         // Invitations en attente (tournois aux inscriptions ouvertes)
         val invites = list.filter { it.regOpen }.flatMap { t ->
