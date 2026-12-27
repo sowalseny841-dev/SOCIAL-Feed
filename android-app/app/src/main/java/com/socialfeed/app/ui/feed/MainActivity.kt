@@ -576,16 +576,9 @@ class MainActivity : AppCompatActivity() {
         binding.btnNavProfile.setOnClickListener {
             ProfileActivity.open(this, viewModel.currentUserId)
         }
+        // Réglages : compte, confidentialité, déconnexion (écran Compte)
         binding.btnNavLogout.setOnClickListener {
-            lifecycleScope.launch {
-                Push.unregister()
-                GroupRepository.clearCache()
-                viewModel.logout()
-                startActivity(Intent(this@MainActivity, AuthActivity::class.java).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                })
-                finish()
-            }
+            startActivity(Intent(this, com.socialfeed.app.ui.account.AccountActivity::class.java))
         }
     }
 

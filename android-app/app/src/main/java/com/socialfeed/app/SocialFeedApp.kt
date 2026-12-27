@@ -10,6 +10,7 @@ import com.socialfeed.app.groups.GroupNotifications
 class SocialFeedApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        com.socialfeed.app.services.CrashReport.install(this)
         FirebaseApp.initializeApp(this)
         com.socialfeed.app.services.Crash.start(this)
         com.socialfeed.app.services.Net.start(this)

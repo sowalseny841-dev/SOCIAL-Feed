@@ -93,17 +93,6 @@ jobs:
           </vector>
           XMLEOF
 
-          # ic_default_avatar.xml
-          cat > "$BASE/drawable/ic_default_avatar.xml" << 'XMLEOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="44dp" android:height="44dp"
-              android:viewportWidth="44" android:viewportHeight="44">
-            <path android:fillColor="#1877F2" android:pathData="M22,22m-22,0a22,22 0,1 1,44 0a22,22 0,1 1,-44 0"/>
-            <path android:fillColor="#FFFFFF" android:pathData="M22,12a6,6 0,1 0,0 12a6,6 0,0 0,0-12zM10,30c0,-4 5.4,-7 12,-7s12,3 12,7v2H10v-2z"/>
-          </vector>
-          XMLEOF
-
           # bg_card.xml
           cat > "$BASE/drawable/bg_card.xml" << 'XMLEOF'
           <?xml version="1.0" encoding="utf-8"?>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Avatar par défaut : cercle vert clair et silhouette verte (couleurs de l'appli, adaptées au mode sombre) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="44dp" android:height="44dp"
+    android:viewportWidth="44" android:viewportHeight="44">
+    <path android:fillColor="@color/primary_soft" android:pathData="M22,0a22,22 0,1 1,0 44a22,22 0,1 1,0 -44z" />
+    <path android:fillColor="@color/primary" android:pathData="M22,11a6.5,6.5 0,1 0,0 13a6.5,6.5 0,0 0,0 -13zM10.5,34.5c0,-5 5.2,-8.2 11.5,-8.2s11.5,3.2 11.5,8.2v0.5H10.5z" />
+</vector>

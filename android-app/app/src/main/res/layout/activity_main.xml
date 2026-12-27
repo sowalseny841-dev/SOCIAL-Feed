@@ -18,8 +18,8 @@
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
             android:background="@color/primary"
-            android:title="SocialFeed"
-            android:titleTextColor="@color/white" />
+            app:title="SocialFeed"
+            app:titleTextColor="@color/white" />
 
     </com.google.android.material.appbar.AppBarLayout>
 
@@ -64,7 +64,7 @@
                 android:id="@+id/btnCreatePost"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:src="@android:drawable/ic_input_add"
+                android:src="@drawable/ic_l_plus"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:tint="@color/primary"
                 android:layout_marginStart="8dp" />
@@ -145,7 +145,7 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:src="@android:drawable/ic_menu_today"
+                android:src="@drawable/ic_l_home" android:padding="15dp" android:scaleType="fitCenter"
                 android:tint="@color/primary"
                 android:background="?attr/selectableItemBackground"
                 android:contentDescription="Accueil" />
@@ -160,7 +160,7 @@
                     android:id="@+id/btnNavGroups"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:src="@drawable/ic_groups"
+                    android:src="@drawable/ic_l_chat" android:padding="15dp" android:scaleType="fitCenter"
                     android:tint="@color/text_secondary"
                     android:background="?attr/selectableItemBackground"
                     android:contentDescription="Discussions" />
@@ -193,7 +193,7 @@
                     android:id="@+id/btnNavNotifications"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:src="@android:drawable/ic_popup_reminder"
+                    android:src="@drawable/ic_l_bell" android:padding="15dp" android:scaleType="fitCenter"
                     android:tint="@color/text_secondary"
                     android:background="?attr/selectableItemBackground"
                     android:contentDescription="Notifications" />
@@ -222,7 +222,7 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:src="@android:drawable/ic_menu_myplaces"
+                android:src="@drawable/ic_l_user" android:padding="15dp" android:scaleType="fitCenter"
                 android:tint="@color/text_secondary"
                 android:background="?attr/selectableItemBackground"
                 android:contentDescription="Profil" />
@@ -232,10 +232,10 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:src="@android:drawable/ic_menu_close_clear_cancel"
+                android:src="@drawable/ic_l_settings" android:padding="15dp" android:scaleType="fitCenter"
                 android:tint="@color/text_secondary"
                 android:background="?attr/selectableItemBackground"
-                android:contentDescription="Déconnexion" />
+                android:contentDescription="Réglages et compte" />
 
         </LinearLayout>
 

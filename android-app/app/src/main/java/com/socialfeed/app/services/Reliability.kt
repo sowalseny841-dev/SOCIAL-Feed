@@ -38,6 +38,60 @@ object Features {
     const val STORAGE = false
 }
 
+/**
+ * Rapport de plantage visible : la trace est gardée sur le téléphone, puis affichée
+ * à l'ouverture suivante avec un bouton « Copier » (en attendant les rapports Crashlytics).
+ */
+object CrashReport {
+    private const val PREFS = "sf_crash"
+
+    fun install(app: Application) {
+        val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching {
+                val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
+                val where = (e.stackTrace + generateSequence(e.cause) { it.cause }.flatMap { it.stackTrace.asSequence() })
+                    .firstOrNull { it.className.startsWith("com.socialfeed") }?.let { "${it.fileName}:${it.lineNumber}" } ?: "?"
+                prefs.edit().putString("trace", "SocialFeed $version · Android ${android.os.Build.VERSION.RELEASE}\n" +
+                    "Lieu : $where\n\n" + e.stackTraceToString().take(6000)).commit()
+            }
+            previous?.uncaughtException(t, e)
+        }
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(a: Activity) {
+                val trace = prefs.getString("trace", null) ?: return
+                prefs.edit().remove("trace").apply()
+                val text = TextView(a).apply {
+                    this.text = trace
+                    setTextIsSelectable(true)
+                    textSize = 11f
+                    typeface = android.graphics.Typeface.MONOSPACE
+                    val p = (16 * a.resources.displayMetrics.density).toInt()
+                    setPadding(p, p / 2, p, 0)
+                }
+                android.app.AlertDialog.Builder(a)
+                    .setTitle("L'appli s'est fermée la dernière fois")
+                    .setMessage("Copiez ce rapport et envoyez-le au développeur :")
+                    .setView(android.widget.ScrollView(a).apply { addView(text) })
+                    .setPositiveButton("Copier") { _, _ ->
+                        a.getSystemService(android.content.ClipboardManager::class.java)
+                            ?.setPrimaryClip(android.content.ClipData.newPlainText("Rapport SocialFeed", trace))
+                        android.widget.Toast.makeText(a, "Rapport copié", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Fermer", null)
+                    .show()
+            }
+            override fun onActivityPaused(a: Activity) {}
+            override fun onActivityCreated(a: Activity, b: Bundle?) {}
+            override fun onActivityStarted(a: Activity) {}
+            override fun onActivityStopped(a: Activity) {}
+            override fun onActivitySaveInstanceState(a: Activity, b: Bundle) {}
+            override fun onActivityDestroyed(a: Activity) {}
+        })
+    }
+}
+
 object Net {
     private val _online = MutableStateFlow(true)
     val online: StateFlow<Boolean> = _online
