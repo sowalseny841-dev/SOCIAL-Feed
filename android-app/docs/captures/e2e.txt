@@ -20,6 +20,10 @@
 ▶ 11. Tournoi : l'organisatrice valide Kaloum FC (5 joueurs)
   ✓ à l'écran : Vous êtes joueur
   ✓ à l'écran : Validée
+▶ 12. Tirage au sort (3 équipes validées → 1 poule, Dixinn Stars non validée exclue)
+  ✓ à l'écran : Qui peut créer des tournois
+  ✓ à l'écran : POULE A
+  ✓ à l'écran : journée 1
 Plantages : 0
   ✓ publication enregistrée
   ✓ mention J'aime enregistrée
@@ -34,4 +38,7 @@ Plantages : 0
   ✓ tournoi : Aminata est joueuse de Dixinn Stars
   ✓ tournoi : sa place est réservée (une seule équipe)
   ✓ tournoi : Kaloum FC validée par l'organisatrice
+  ✓ tirage : inscriptions closes, tournoi en cours
+  ✓ tirage : les 3 équipes validées sont dans les poules, pas Dixinn
+  ✓ calendrier : 3 matchs, chacun contre chacun une fois
 PARCOURS COMPLET VÉRIFIÉ
