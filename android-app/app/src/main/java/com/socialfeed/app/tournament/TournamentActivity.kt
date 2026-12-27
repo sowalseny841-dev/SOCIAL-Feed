@@ -154,8 +154,17 @@ class TournamentsActivity : TournamentBase() {
         }
         val admin = TournamentRepository.isAppAdmin()
         if (admin || TournamentRepository.canCreate()) button(body, "＋ Créer un tournoi", outlined = true) { create() }
-        else text(body, "Pour organiser un tournoi, demandez l'autorisation à l'administrateur de SocialFeed.", 13f, secondary = true)
-            .setPadding(dp(4), dp(12), dp(4), 0)
+        else {
+            val c = card()
+            text(c, "Pour organiser un tournoi, demandez l'autorisation à l'administrateur de SocialFeed. Donnez-lui votre identifiant :", 13.5f, secondary = true)
+            val id = TournamentRepository.uid
+            text(c, id, 13f, bold = true).apply { setTextIsSelectable(true); setPadding(0, dp(8), 0, 0) }
+            button(c, "Copier mon identifiant", outlined = true) {
+                (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("Identifiant SocialFeed", id))
+                GroupUi.toast(this@TournamentsActivity, "Identifiant copié")
+            }
+        }
         if (admin) button(body, "👑 Qui peut créer des tournois ?", outlined = true) { manageCreators() }
     }
 

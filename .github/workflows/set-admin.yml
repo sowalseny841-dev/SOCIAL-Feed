@@ -1,0 +1,88 @@
+# Nomme un administrateur de l'appli (document admins/{uid}) : il gère qui peut créer des tournois.
+# Lancement manuel uniquement : onglet Actions → « Nommer un administrateur » → identifiant du compte.
+# L'identifiant (UID) est affiché dans l'appli : Tournois → « Mon identifiant » → Copier.
+name: Nommer un administrateur
+
+on:
+  workflow_dispatch:
+    inputs:
+      uid:
+        description: "Identifiant (UID) du compte à nommer administrateur"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  admin:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Vérifier l'identifiant
+        env:
+          UID_IN: ${{ inputs.uid }}
+        run: |
+          if ! printf '%s' "$UID_IN" | grep -Eq '^[A-Za-z0-9]{20,40}$'; then echo "::error::Identifiant invalide"; exit 1; fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Vérifier le secret
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "::error::Ajoutez le secret FIREBASE_SERVICE_ACCOUNT (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+
+      - name: Clé du compte de service et identifiant du projet
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$SA" > "$RUNNER_TEMP/sa.json"
+          # Copier-coller depuis un téléphone : les « \n » de la clé deviennent de vrais retours
+          # à la ligne. On les remet en « \n » à l'intérieur des chaînes, puis on réécrit le JSON propre.
+          node - "$RUNNER_TEMP/sa.json" <<'JS'
+          const fs = require('fs'); const f = process.argv[2];
+          let src = fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '').trim(), out = '', inStr = false;
+          for (let i = 0; i < src.length; i++) {
+            const c = src[i];
+            if (inStr) {
+              if (c === '\\') { out += c + (src[++i] ?? ''); continue; }
+              if (c === '"') inStr = false;
+              if (c === '\n') { out += '\\n'; continue; }
+              if (c === '\r' || c === '\t') continue;
+            } else if (c === '"') inStr = true;
+            out += c;
+          }
+          const j = JSON.parse(out);
+          if (j.type !== 'service_account' || !j.private_key || !j.client_email) throw new Error('Ce n\'est pas une clé de compte de service complète');
+          fs.writeFileSync(f, JSON.stringify(j));
+          JS
+          PROJECT=$(node -e "console.log(require(process.argv[1]).project_id)" "$RUNNER_TEMP/sa.json")
+          if [ -z "$PROJECT" ]; then echo "::error::Clé JSON invalide (project_id manquant)"; exit 1; fi
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
+          echo "PROJECT=$PROJECT" >> "$GITHUB_ENV"
+          echo "Projet : $PROJECT"
+
+      - name: Nommer l'administrateur
+        env:
+          UID_IN: ${{ inputs.uid }}
+        run: |
+          cd "$RUNNER_TEMP" && npm init -y >/dev/null && npm install firebase-admin@12 >/dev/null 2>&1
+          node - <<'JS'
+          const admin = require(process.env.RUNNER_TEMP + '/node_modules/firebase-admin');
+          admin.initializeApp({ projectId: process.env.PROJECT });
+          (async () => {
+            const uid = process.env.UID_IN;
+            await admin.auth().getUser(uid); // le compte doit exister
+            await admin.firestore().doc(`admins/${uid}`).set({ role: 'admin', at: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+            console.log('Administrateur nommé (compte vérifié).');
+          })().catch((e) => { console.error('::error::' + (e.code === 'auth/user-not-found' ? 'Aucun compte avec cet identifiant' : e.message)); process.exit(1); });
+          JS
+
+      - name: Effacer la clé
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sa.json"

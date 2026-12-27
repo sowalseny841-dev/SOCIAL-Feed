@@ -206,11 +206,16 @@ object TournamentRepository {
 
     suspend fun create(name: String, place: String, startAt: Timestamp, regDeadline: Timestamp): String {
         val doc = db.collection("tournaments").document()
-        doc.set(mapOf(
+        if (!canCreate()) throw TournamentException("Vous n'êtes pas autorisé à créer un tournoi. Demandez l'autorisation à l'administrateur.")
+        try { doc.set(mapOf(
             "name" to name.trim(), "place" to place.trim(), "startAt" to startAt, "regDeadline" to regDeadline,
             "status" to "inscriptions", "ownerId" to uid, "organizerIds" to listOf(uid), "refereeIds" to emptyList<String>(),
             "minPlayers" to 5, "maxPlayers" to 10, "createdAt" to FieldValue.serverTimestamp()
-        )).await()
+        )).await() } catch (e: FirebaseFirestoreException) {
+            throw TournamentException(if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED)
+                "Vous n'êtes pas autorisé à créer un tournoi. Demandez l'autorisation à l'administrateur."
+                else "Création impossible, vérifiez la connexion.")
+        }
         return doc.id
     }
 
