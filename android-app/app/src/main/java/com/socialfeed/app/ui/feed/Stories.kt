@@ -282,7 +282,7 @@ object Stories {
             setPadding(d(14), d(20), d(14), 0)
         }
         val close = TextView(activity).apply {
-            text = "✕"; textSize = 22f; setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER
+            this.text = "✕"; textSize = 22f; setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER
             contentDescription = "Fermer"
         }
         val footer = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, d(8), 0, d(20)) }
@@ -291,7 +291,7 @@ object Stories {
             background = GradientDrawable().apply { cornerRadius = d(20).toFloat(); setColor(0x55FFFFFF) }
         }
         val del = TextView(activity).apply {
-            text = "🗑  Supprimer"; textSize = 15f; setTextColor(0xFFFFFFFF.toInt()); setPadding(d(16), d(10), d(16), d(10))
+            this.text = "🗑  Supprimer"; textSize = 15f; setTextColor(0xFFFFFFFF.toInt()); setPadding(d(16), d(10), d(16), d(10))
             background = GradientDrawable().apply { cornerRadius = d(20).toFloat(); setColor(0x55FFFFFF) }
         }
         footer.addView(views); footer.addView(View(activity), LinearLayout.LayoutParams(d(12), 1)); footer.addView(del)
