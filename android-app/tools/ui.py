@@ -7,15 +7,24 @@ def dump():
     return subprocess.run(["adb", "shell", "cat", "/sdcard/ui.xml"], capture_output=True, text=True).stdout
 
 def find(key):
-    xml = dump()
-    for node in re.findall(r"<node [^>]*>", xml):
+    # Correspondance exacte d'abord (identifiant, texte, description), puis texte contenant la clé
+    nodes = re.findall(r"<node [^>]*>", dump())
+    k = key.casefold()  # boutons de dialogue en MAJUSCULES
+    def center(node):
+        b = list(map(int, re.findall(r"\d+", re.search(r'bounds="([^"]*)"', node).group(1))))
+        return (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+    def attrs(node):
         rid = re.search(r'resource-id="([^"]*)"', node).group(1)
-        txt = re.search(r' text="([^"]*)"', node).group(1)
-        desc = re.search(r'content-desc="([^"]*)"', node).group(1)
-        k, t, d = key.casefold(), txt.casefold(), desc.casefold()  # boutons de dialogue en MAJUSCULES
-        if rid.endswith(":id/" + key) or t == k or d == k or (len(key) > 3 and k in (t + " " + d)):
-            b = list(map(int, re.findall(r"\d+", re.search(r'bounds="([^"]*)"', node).group(1))))
-            return (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+        txt = re.search(r' text="([^"]*)"', node).group(1).casefold()
+        desc = re.search(r'content-desc="([^"]*)"', node).group(1).casefold()
+        return rid, txt, desc
+    for node in nodes:
+        rid, t, d = attrs(node)
+        if rid.endswith(":id/" + key) or t == k or d == k: return center(node)
+    if len(key) > 3:
+        for node in nodes:
+            rid, t, d = attrs(node)
+            if k in (t + " " + d): return center(node)
     return None
 
 cmd, arg = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")
