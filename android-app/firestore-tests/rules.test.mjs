@@ -346,6 +346,67 @@ await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where
   await ok('l\'admin rend le groupe privé', updateDoc(doc(A, 'groups', 'pub'), { isPublic: false }));
 }
 
+// ── Tournois : inscriptions, une seule équipe par tournoi ──
+{
+  const D = db('dave'), E = db('eve'), F = db('frank');
+  const future = (d) => Timestamp.fromMillis(Date.now() + d * 86400000);
+  const tour = (id, extra = {}) => ({ name: 'Tournoi 5×5 de Kaloum', place: 'Kaloum', startAt: future(10), regDeadline: future(5),
+    status: 'inscriptions', ownerId: 'alice', organizerIds: ['alice'], refereeIds: [], minPlayers: 5, maxPlayers: 10, ...extra });
+  const team = (coach, name) => ({ name, quartier: 'Kaloum', color: '#0B6E4F', coachId: coach, coachName: coach, status: 'pending',
+    playerIds: [], players: {}, invited: [] });
+  const found = (D_, tid, teamId, coach, name) => { const b = writeBatch(D_);
+    b.set(doc(D_, 'tournaments', tid, 'teams', teamId), team(coach, name));
+    b.set(doc(D_, 'tournaments', tid, 'entries', coach), { teamId, role: 'coach', at: serverTimestamp() }); return b.commit(); };
+  const accept = (D_, tid, teamId, me) => { const b = writeBatch(D_);
+    b.update(doc(D_, 'tournaments', tid, 'teams', teamId), { playerIds: arrayUnion(me), invited: arrayRemove(me), [`players.${me}`]: { name: me, number: 0, pos: 'joueur' } });
+    b.set(doc(D_, 'tournaments', tid, 'entries', me), { teamId, role: 'player', at: serverTimestamp() }); return b.commit(); };
+  const leave = (D_, tid, teamId, me) => { const b = writeBatch(D_);
+    b.update(doc(D_, 'tournaments', tid, 'teams', teamId), { playerIds: arrayRemove(me), [`players.${me}`]: deleteField() });
+    b.delete(doc(D_, 'tournaments', tid, 'entries', me)); return b.commit(); };
+
+  await ko('anonyme ne crée pas de tournoi', setDoc(doc(anon, 'tournaments', 'T'), tour('T')));
+  await ko('tournoi déjà en cours à la création', setDoc(doc(A, 'tournaments', 'T'), tour('T', { status: 'en_cours' })));
+  await ko('effectif autre que 5 à 10', setDoc(doc(A, 'tournaments', 'T'), tour('T', { maxPlayers: 30 })));
+  await ok('alice crée le tournoi', setDoc(doc(A, 'tournaments', 'T'), tour('T')));
+  await ok('bob fonde son équipe (coach)', found(B, 'T', 'kaloum', 'bob', 'Kaloum FC'));
+  await ko('bob ne fonde pas une 2e équipe dans le même tournoi', found(B, 'T', 'kaloum2', 'bob', 'Kaloum B'));
+  await ko('équipe sans place réservée pour le coach', setDoc(doc(E, 'tournaments', 'T', 'teams', 'x'), team('eve', 'X')));
+  await ok('eve fonde son équipe', found(E, 'T', 'dixinn', 'eve', 'Dixinn Stars'));
+  await ok('bob invite charlie et dave', updateDoc(doc(B, 'tournaments', 'T', 'teams', 'kaloum'), { invited: ['charlie', 'dave'] }));
+  await ok('eve invite aussi charlie', updateDoc(doc(E, 'tournaments', 'T', 'teams', 'dixinn'), { invited: ['charlie'] }));
+  await ko('frank (pas invité) ne s\'ajoute pas', accept(F, 'T', 'kaloum', 'frank'));
+  await ko('bob n\'ajoute pas charlie sans son accord', updateDoc(doc(B, 'tournaments', 'T', 'teams', 'kaloum'), { playerIds: ['charlie'] }));
+  await ok('charlie accepte l\'invitation de Kaloum FC', accept(C, 'T', 'kaloum', 'charlie'));
+  await ko('charlie ne rejoint pas une 2e équipe du même tournoi', accept(C, 'T', 'dixinn', 'charlie'));
+  await ko('charlie ne libère pas sa place en restant dans l\'équipe', deleteDoc(doc(C, 'tournaments', 'T', 'entries', 'charlie')));
+  await ko('charlie ne modifie pas sa place', setDoc(doc(C, 'tournaments', 'T', 'entries', 'charlie'), { teamId: 'dixinn', role: 'player', at: serverTimestamp() }));
+  await ko('bob ne valide pas sa propre équipe', updateDoc(doc(B, 'tournaments', 'T', 'teams', 'kaloum'), { status: 'validated' }));
+  await ko('alice ne valide pas une équipe à 1 joueur', updateDoc(doc(A, 'tournaments', 'T', 'teams', 'kaloum'), { status: 'validated' }));
+  await ok('charlie quitte Kaloum FC', leave(C, 'T', 'kaloum', 'charlie'));
+  await ok('charlie peut alors rejoindre Dixinn Stars', accept(C, 'T', 'dixinn', 'charlie'));
+  // Dans un AUTRE tournoi, charlie peut jouer avec bob
+  await ok('alice crée un 2e tournoi', setDoc(doc(A, 'tournaments', 'T2'), tour('T2')));
+  await ok('bob fonde son équipe dans le 2e tournoi', found(B, 'T2', 'k2', 'bob', 'Kaloum FC'));
+  await ok('bob invite charlie (2e tournoi)', updateDoc(doc(B, 'tournaments', 'T2', 'teams', 'k2'), { invited: ['charlie'] }));
+  await ok('charlie joue aussi dans le 2e tournoi', accept(C, 'T2', 'k2', 'charlie'));
+  // Effectif : 5 minimum pour la validation, 10 maximum
+  const ten = Array.from({ length: 10 }, (_, i) => 'p' + i);
+  await env.withSecurityRulesDisabled(async (c) => {
+    await updateDoc(doc(c.firestore(), 'tournaments', 'T', 'teams', 'kaloum'), { playerIds: ten.slice(0, 5), players: Object.fromEntries(ten.slice(0, 5).map((u) => [u, { name: u }])), invited: ['dave'] });
+  });
+  await ok('alice valide Kaloum FC (5 joueurs)', updateDoc(doc(A, 'tournaments', 'T', 'teams', 'kaloum'), { status: 'validated' }));
+  await ko('bob ne descend pas sous 5 joueurs une fois validé', updateDoc(doc(B, 'tournaments', 'T', 'teams', 'kaloum'), { playerIds: ten.slice(0, 4), players: Object.fromEntries(ten.slice(0, 4).map((u) => [u, { name: u }])) }));
+  await env.withSecurityRulesDisabled(async (c) => {
+    await updateDoc(doc(c.firestore(), 'tournaments', 'T', 'teams', 'kaloum'), { playerIds: ten, players: Object.fromEntries(ten.map((u) => [u, { name: u }])) });
+  });
+  await ko('dave ne fait pas un 11e joueur', accept(D, 'T', 'kaloum', 'dave'));
+  // Inscriptions closes
+  await env.withSecurityRulesDisabled(async (c) => { await updateDoc(doc(c.firestore(), 'tournaments', 'T'), { regDeadline: Timestamp.fromMillis(Date.now() - 1000) }); });
+  await ko('plus d\'équipe après la date limite', found(F, 'T', 'tard', 'frank', 'En retard'));
+  await ok('alice ouvre le tournoi aux co-organisateurs', updateDoc(doc(A, 'tournaments', 'T'), { organizerIds: ['alice', 'eve'] }));
+  await ko('eve (co-organisatrice) ne retire pas alice', updateDoc(doc(E, 'tournaments', 'T'), { organizerIds: ['eve'] }));
+}
+
 await env.cleanup();
 console.log(fails ? `\n${fails} ÉCHEC(S)` : '\nTOUS LES TESTS PASSENT');
 process.exit(fails ? 1 : 0);

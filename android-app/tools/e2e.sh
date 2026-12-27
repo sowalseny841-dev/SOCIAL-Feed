@@ -50,5 +50,15 @@ step "9. Rechercher"
 home; adb shell am start -W -n com.socialfeed.app/.ui.feed.SearchActivity >/dev/null; sleep 2; $UI type cuisine; sleep 5
 check "Cuisine guinéenne"; shot recherche
 
+step "10. Tournoi : accepter l'invitation de Dixinn Stars"
+home; $UI tap "Tournois"; sleep 3; check "Dixinn Stars"; shot tournois
+$UI tap "Accepter"; sleep 4
+
+step "11. Tournoi : l'organisatrice valide Kaloum FC (5 joueurs)"
+$UI tap "Tournoi 5×5 des quartiers"; sleep 3; check "Vous êtes joueur"; shot tournoi
+for i in 1 2 3; do $UI has "Kaloum FC" && break; scroll; done
+$UI tap "Kaloum FC"; sleep 2; shot fiche-equipe
+$UI tap "Valider l'équipe"; sleep 3; check "Validée"
+
 adb logcat -d -b crash > $OUT/e2e-plantages.txt || true
 echo "Plantages : $(grep -c FATAL $OUT/e2e-plantages.txt)"

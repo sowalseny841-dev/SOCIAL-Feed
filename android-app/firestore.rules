@@ -425,6 +425,106 @@ service cloud.firestore {
       }
     }
 
+    // ── Tournois (football 5×5…) ───────────────────────────────────────────
+    // Chaque personne n'a qu'UNE place par tournoi : entries/{uid} = {teamId, role}.
+    // Le document est créé quand on fonde une équipe (coach) ou qu'on accepte une invitation (joueur),
+    // et ne peut jamais être modifié : il faut le supprimer (quitter l'équipe) pour aller ailleurs.
+    match /tournaments/{tid} {
+      function t() { return get(/databases/$(database)/documents/tournaments/$(tid)).data; }
+      function isOrg() { return signedIn() && uid() in t().organizerIds; }
+      function regOpen() { return t().status == 'inscriptions' && request.time < t().regDeadline; }
+      function tNext() { return request.resource.data; }
+
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && tNext().ownerId == uid() && tNext().organizerIds == [uid()] && tNext().refereeIds == []
+        && tNext().status == 'inscriptions'
+        && tNext().name is string && tNext().name.size() >= 3 && tNext().name.size() <= 80
+        && tNext().place is string && tNext().place.size() <= 120
+        && tNext().startAt is timestamp && tNext().regDeadline is timestamp && tNext().regDeadline <= tNext().startAt
+        && tNext().minPlayers == 5 && tNext().maxPlayers == 10;
+      allow update: if signedIn() && uid() in resource.data.organizerIds
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['ownerId', 'minPlayers', 'maxPlayers', 'createdAt'])
+        && resource.data.ownerId in request.resource.data.organizerIds
+        && request.resource.data.status in ['inscriptions', 'en_cours', 'termine']
+        && request.resource.data.name.size() >= 3 && request.resource.data.name.size() <= 80;
+      allow delete: if signedIn() && resource.data.ownerId == uid();
+
+      match /entries/{who} {
+        function team(id) { return /databases/$(database)/documents/tournaments/$(tid)/teams/$(id); }
+        function e() { return request.resource.data; }
+        allow read: if signedIn();
+        allow create: if signedIn() && who == uid() && regOpen()
+          && e().keys().hasOnly(['teamId', 'role', 'at']) && e().at == request.time
+          && ((e().role == 'coach' && getAfter(team(e().teamId)).data.coachId == uid())
+              || (e().role == 'player' && uid() in getAfter(team(e().teamId)).data.playerIds));
+        // Quitter (soi-même), ou être retiré par son coach (déjà sorti de l'effectif), ou par un organisateur
+        function gone() {
+          // Après l'écriture, la personne n'est plus dans l'équipe (ou l'équipe n'existe plus)
+          return !existsAfter(team(resource.data.teamId))
+            || (!(who in getAfter(team(resource.data.teamId)).data.playerIds)
+                && getAfter(team(resource.data.teamId)).data.coachId != who);
+        }
+        allow delete: if signedIn() && gone() && (who == uid()
+          || (exists(team(resource.data.teamId)) && get(team(resource.data.teamId)).data.coachId == uid())
+          || isOrg());
+      }
+
+      match /teams/{teamId} {
+        function entry(u) { return /databases/$(database)/documents/tournaments/$(tid)/entries/$(u); }
+        function n() { return request.resource.data; }
+        function o() { return resource.data; }
+        function ch() { return n().diff(o()).affectedKeys(); }
+        function rosterOk() {
+          return n().playerIds.size() <= t().maxPlayers && n().invited.size() <= 20
+            && n().players.keys().hasOnly(n().playerIds)
+            && !n().invited.hasAny(n().playerIds);
+        }
+        allow read: if signedIn();
+        // Fonder une équipe : on en devient le coach, et on prend sa place dans le tournoi
+        allow create: if signedIn() && regOpen()
+          && n().coachId == uid() && n().status == 'pending'
+          && n().name is string && n().name.size() >= 2 && n().name.size() <= 40
+          && n().quartier is string && n().quartier.size() <= 60
+          && n().playerIds == [] && n().players == {} && n().invited is list && rosterOk()
+          && !exists(entry(uid()))
+          && getAfter(entry(uid())).data.teamId == teamId && getAfter(entry(uid())).data.role == 'coach';
+        allow update: if signedIn() && (
+          // Coach, pendant les inscriptions : nom, quartier, couleur, invitations, numéros/postes, capitaine,
+          // retirer un joueur, ou s'ajouter lui-même comme joueur
+          (o().coachId == uid() && regOpen() && o().status != 'refused'
+            && ch().hasOnly(['name', 'quartier', 'color', 'invited', 'players', 'playerIds', 'captainId', 'updatedAt'])
+            // Équipe validée : l'effectif ne peut pas redescendre sous le minimum
+            && (o().status != 'validated' || n().playerIds.size() >= t().minPlayers)
+            && n().name.size() >= 2 && n().name.size() <= 40
+            && (n().playerIds.toSet().difference(o().playerIds.toSet()).size() == 0
+                || n().playerIds.toSet().difference(o().playerIds.toSet()) == [uid()].toSet())
+            && rosterOk())
+          // Joueur invité qui accepte : il s'ajoute (lui seul) et prend sa place dans le tournoi
+          || (uid() in o().invited && regOpen() && o().status != 'refused'
+            && ch().hasOnly(['playerIds', 'invited', 'players'])
+            && n().playerIds.toSet() == o().playerIds.toSet().union([uid()].toSet())
+            && n().invited.toSet() == o().invited.toSet().difference([uid()].toSet())
+            && n().players.diff(o().players).affectedKeys().hasOnly([uid()])
+            && rosterOk()
+            && getAfter(entry(uid())).data.teamId == teamId)
+          // Joueur invité qui refuse
+          || (uid() in o().invited && ch().hasOnly(['invited'])
+            && n().invited.toSet() == o().invited.toSet().difference([uid()].toSet()))
+          // Joueur qui quitte l'équipe (avant le début du tournoi)
+          || (uid() in o().playerIds && uid() != o().coachId && t().status == 'inscriptions'
+            && ch().hasOnly(['playerIds', 'players', 'captainId'])
+            && n().playerIds.toSet() == o().playerIds.toSet().difference([uid()].toSet())
+            && !(uid() in n().players) && n().get('captainId', '') != uid())
+          // Organisateur : valider (effectif complet) ou refuser une équipe
+          || (isOrg() && ch().hasOnly(['status', 'statusNote'])
+            && n().status in ['pending', 'validated', 'refused']
+            && (n().status != 'validated' || o().playerIds.size() >= t().minPlayers))
+        );
+        allow delete: if signedIn() && ((o().coachId == uid() && t().status == 'inscriptions') || isOrg());
+      }
+    }
+
     // ── Appels audio / vidéo (signalisation WebRTC) ───────────────────────
     // Un document par appel, entre les deux personnes d'une conversation privée.
     // L'offre et la réponse contiennent la description complète de la connexion (SDP).

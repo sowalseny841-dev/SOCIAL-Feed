@@ -522,6 +522,12 @@ class MainActivity : AppCompatActivity() {
             setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
             setOnMenuItemClickListener { SearchActivity.open(this@MainActivity); true }
         }
+        if (binding.toolbar.menu.size() == 1) binding.toolbar.menu.add("Tournois").apply {
+            setIcon(getDrawable(com.socialfeed.app.R.drawable.ic_l_trophy)?.mutate()?.apply { setTint(getColor(com.socialfeed.app.R.color.white)) })
+            setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+            contentDescription = "Tournois"
+            setOnMenuItemClickListener { com.socialfeed.app.tournament.TournamentsActivity.open(this@MainActivity); true }
+        }
         refreshNotifBadge()
         showMyAvatar()
     }

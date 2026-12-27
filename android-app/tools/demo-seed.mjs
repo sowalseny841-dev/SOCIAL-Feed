@@ -87,4 +87,17 @@ const pub = async (id, name, emoji, desc, mem, min) => db.doc(`groups/${id}`).se
   lastMessage: { text: 'Bienvenue à tous !', senderId: mem[0], senderName: nameOf[mem[0]], system: false, at: ago(min) }, createdAt: ago(9000), updatedAt: ago(min) });
 await pub('etud', 'Étudiants de Conakry', '🎓', 'Entraide, cours et bons plans pour les étudiants', ['kadiatou', 'ibrahima', 'mamadou'], 15);
 await pub('cuis', 'Cuisine guinéenne', '🍲', 'Recettes de chez nous : riz gras, fouti, sauce feuille…', ['fatou', 'kadiatou'], 90);
+// Tournoi 5×5 organisé par Aminata : Kaloum FC (5 joueurs, à valider) et Dixinn Stars (invite Aminata)
+await db.doc('tournaments/t5x5').set({ name: 'Tournoi 5×5 des quartiers', place: 'Terrain de Kaloum, Conakry', startAt: inH(240), regDeadline: inH(120),
+  status: 'inscriptions', ownerId: 'aminata', organizerIds: ['aminata'], refereeIds: [], minPlayers: 5, maxPlayers: 10, createdAt: ago(600) });
+const k5 = ['mamadou', 'ibrahima', 'kadiatou', 'fatou_k', 'ousmane'];
+const kNames = { mamadou: 'Mamadou Bah', ibrahima: 'Ibrahima Sow', kadiatou: 'Kadiatou Barry', fatou_k: 'Fatou Keïta', ousmane: 'Ousmane Diallo' };
+await db.doc('tournaments/t5x5/teams/kaloum').set({ name: 'Kaloum FC', quartier: 'Kaloum', color: '#C62828', coachId: 'mamadou', coachName: 'Mamadou Bah',
+  status: 'pending', playerIds: k5, invited: [], captainId: 'mamadou', createdAt: ago(300),
+  players: Object.fromEntries(k5.map((u, i) => [u, { name: kNames[u], number: i + 1, pos: i === 0 ? 'gardien' : 'joueur' }])) });
+for (const u of k5) await db.doc(`tournaments/t5x5/entries/${u}`).set({ teamId: 'kaloum', role: u === 'mamadou' ? 'coach' : 'player', at: ago(300) });
+await db.doc('tournaments/t5x5/teams/dixinn').set({ name: 'Dixinn Stars', quartier: 'Dixinn', color: '#1565C0', coachId: 'fatou', coachName: 'Fatoumata Camara',
+  status: 'pending', playerIds: ['fatou'], invited: ['aminata'], captainId: '', createdAt: ago(200),
+  players: { fatou: { name: 'Fatoumata Camara', number: 10, pos: 'joueur' } } });
+await db.doc('tournaments/t5x5/entries/fatou').set({ teamId: 'dixinn', role: 'coach', at: ago(200) });
 console.log('Données de démonstration prêtes');
