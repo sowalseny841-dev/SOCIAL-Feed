@@ -1,5 +1,5 @@
 ▶ 1. Publier un texte
-  ✗ absent de l'écran : Test E2E bonjour Conakry
+  ✓ à l'écran : Test E2E bonjour Conakry
 ▶ 2. Aimer la publication du haut
 ▶ 3. Commenter
   ✓ à l'écran : Commentaire E2E
@@ -7,22 +7,23 @@
 ▶ 5. Participer à l'événement
   ✓ à l'écran : ✓ Je participe
 ▶ 6. Rejoindre un groupe public
-  ✗ absent de l'écran : a rejoint le groupe
+  ✓ à l'écran : a rejoint le groupe
 ▶ 7. Écrire dans le groupe
-  ✗ absent de l'écran : Salut E2E
+  ✓ à l'écran : Salut E2E
 ▶ 8. Hors connexion : écrire, puis reconnecter
   ✓ à l'écran : Hors connexion
-  ✗ absent de l'écran : Message hors ligne E2E
+  ✓ à l'écran : Message hors ligne E2E
 ▶ 9. Rechercher
   ✓ à l'écran : Cuisine guinéenne
 Plantages : 0
-  ✗ publication enregistrée
-  ✗ mention J'aime enregistrée
-  ✗ commentaire enregistré
-  ✗ compteur de commentaires à 1
+  ✓ publication enregistrée
+  ✓ mention J'aime enregistrée
+  ✓ commentaire enregistré
+  ✓ commentaire sur la nouvelle publication
+  ✓ compteur de commentaires à 1
   ✓ vote changé pour « Dimanche »
   ✓ participation à l'événement
-  ✗ membre du groupe public
-  ✗ message dans le groupe
-  ✗ message écrit hors connexion envoyé au retour du réseau
-ÉCHEC : 7 vérification(s)
+  ✓ membre du groupe public
+  ✓ message dans le groupe
+  ✓ message écrit hors connexion envoyé au retour du réseau
+PARCOURS COMPLET VÉRIFIÉ
