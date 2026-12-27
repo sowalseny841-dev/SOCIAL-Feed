@@ -316,6 +316,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          profile: pixel_4
           script: bash android-app/tools/screenshots.sh
       - name: Enregistrer les captures
         if: always()

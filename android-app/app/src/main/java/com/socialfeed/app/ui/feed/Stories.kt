@@ -317,6 +317,8 @@ object Stories {
         lateinit var show: () -> Unit
         val tick = object : Runnable {
             override fun run() {
+                // Écran fermé ou appli quittée : on arrête (sinon plantage « not attached to window manager »)
+                if (activity.isFinishing || activity.isDestroyed || !dialog.isShowing) return
                 if (!paused) {
                     val p = ((System.currentTimeMillis() - startedAt) * 1000 / STORY_MS).toInt()
                     progress?.progress = p.coerceAtMost(1000)
@@ -324,9 +326,10 @@ object Stories {
                 }
                 handler.postDelayed(this, 50)
             }
+            fun close() { handler.removeCallbacks(this); if (dialog.isShowing && !activity.isDestroyed) dialog.dismiss() }
             fun next() {
-                val list = people.getOrNull(person) ?: return dialog.dismiss()
-                if (index < list.size - 1) index++ else if (person < people.size - 1) { person++; index = 0 } else return dialog.dismiss()
+                val list = people.getOrNull(person) ?: return close()
+                if (index < list.size - 1) index++ else if (person < people.size - 1) { person++; index = 0 } else return close()
                 show()
             }
         }
@@ -432,7 +435,18 @@ object Stories {
             true
         }
         close.setOnClickListener { dialog.dismiss() }
-        dialog.setOnDismissListener { handler.removeCallbacks(tick); bindBar(activity, bar, pickPhoto) }
+        dialog.setOnDismissListener {
+            handler.removeCallbacks(tick)
+            if (!activity.isDestroyed) bindBar(activity, bar, pickPhoto)
+        }
+        // L'appli passe en arrière-plan ou l'écran est détruit : pause / fermeture propre
+        activity.lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onPause(owner: androidx.lifecycle.LifecycleOwner) { paused = true }
+            override fun onResume(owner: androidx.lifecycle.LifecycleOwner) {
+                if (paused) { paused = false; startedAt = System.currentTimeMillis() - (progress?.progress ?: 0) * STORY_MS / 1000 }
+            }
+            override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) { handler.removeCallbacks(tick); runCatching { dialog.dismiss() } }
+        })
         dialog.show()
         show()
     }

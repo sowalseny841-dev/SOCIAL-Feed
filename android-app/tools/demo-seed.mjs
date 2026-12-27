@@ -46,8 +46,8 @@ await post('p_mine', 'aminata', 'Bonne journée à toute la famille SocialFeed �
 const votes = { mamadou: 0, ibrahima: 0, kadiatou: 2, aminata: 0 };
 for (const [u, o] of Object.entries(votes)) await db.doc(`posts/p_poll/votes/${u}`).set({ option: o, at: ago(20) });
 for (const u of ['mamadou', 'fatou', 'kadiatou']) await db.doc(`posts/p_event/going/${u}`).set({ name: nameOf[u], at: ago(10) });
-for (const u of ['fatou', 'ibrahima', 'kadiatou', 'aminata']) await db.doc(`posts/p_text/likes/${u}`).set({ userId: u, postOwnerId: 'mamadou', createdAt: ago(30) });
-for (const u of ['mamadou', 'fatou']) await db.doc(`posts/p_mine/likes/${u}`).set({ userId: u, postOwnerId: 'aminata', createdAt: ago(40) });
+for (const u of ['fatou', 'ibrahima', 'kadiatou', 'aminata']) await db.doc(`posts/p_text/likes/${u}`).set({ userId: u, username: userOf[u], displayName: nameOf[u], postOwnerId: 'mamadou', createdAt: ago(30) });
+for (const u of ['mamadou', 'fatou']) await db.doc(`posts/p_mine/likes/${u}`).set({ userId: u, username: userOf[u], displayName: nameOf[u], postOwnerId: 'aminata', createdAt: ago(40) });
 
 const comment = (pid, id, uid, content, min, owner, parent = '', to = '') =>
   db.doc(`posts/${pid}/comments/${id}`).set({ userId: uid, username: userOf[uid], displayName: nameOf[uid], userAvatarUrl: '',

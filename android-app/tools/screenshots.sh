@@ -21,7 +21,8 @@ adb shell input keyevent 4
 $UI tap btnSubmit
 $UI wait btnNavFeed 25
 home() { adb shell am start -W -f 0x10008000 -n com.socialfeed.app/.ui.feed.MainActivity >/dev/null; $UI wait btnNavFeed 15; sleep 3; }
-scroll() { adb shell input swipe 540 1500 540 700 800; sleep 2; }
+read W H < <(adb shell wm size | tail -1 | sed 's/.*: //; s/x/ /' | tr -d '\r')
+scroll() { adb shell input swipe $((W/2)) $((H*7/10)) $((W/2)) $((H*3/10)) 700; sleep 2; }
 shot accueil 8
 scroll; shot fil-sondage-evenement 3
 scroll; scroll; shot fil-publications 3

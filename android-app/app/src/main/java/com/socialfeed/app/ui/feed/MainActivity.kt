@@ -425,7 +425,8 @@ class PostAdapter(
         b.tvContent.text = post.content
         b.tvLikesCount.text = "${post.likesCount} J'aime"
         b.tvCommentsCount.text = "${post.commentsCount} commentaires"
-        b.btnComment.text = if (post.commentsCount > 0) post.commentsCount.toString() else "Commenter"
+        b.btnComment.text = if (post.commentsCount > 0) post.commentsCount.toString() else ""
+        b.btnComment.contentDescription = if (post.commentsCount > 0) "${post.commentsCount} commentaires" else "Commenter"
         b.tvTime.text = post.createdAt?.toDate()?.let {
             android.text.format.DateUtils.getRelativeTimeSpanString(
                 it.time, System.currentTimeMillis(),

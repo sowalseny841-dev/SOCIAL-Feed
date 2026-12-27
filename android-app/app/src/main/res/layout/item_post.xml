@@ -190,6 +190,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:text="Partager"
+                android:maxLines="1"
                 android:textSize="13sp"
                 android:backgroundTint="@color/surface"
                 android:textColor="@color/text_secondary"
