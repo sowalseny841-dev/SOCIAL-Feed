@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icône SocialFeed : bulle de discussion blanche avec un « S » vert (zone sûre de l'icône adaptative : 66 dp centrés) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M42,30H66A14,14 0 0 1 80,44V58A14,14 0 0 1 66,72H50L37,80L39.5,72H42A14,14 0 0 1 28,58V44A14,14 0 0 1 42,30Z" />
+    <path android:strokeColor="#0B6E55" android:strokeWidth="5.6" android:strokeLineCap="round"
+        android:fillColor="#00000000" android:pathData="M61.8,43.6C60,40.8 57,39.5 54,39.5C49.6,39.5 46.6,42 46.6,45.3C46.6,52.2 61.6,49 61.6,56.7C61.6,60.1 58.4,62.5 54,62.5C50.4,62.5 47.4,61 45.8,58.2" />
+</vector>
