@@ -55,7 +55,13 @@ data class Post(
     var isLikedByMe: Boolean = false,
     val createdAt: com.google.firebase.Timestamp? = null,
     val edited: Boolean = false,
-    val hasPhoto: Boolean = false
+    val hasPhoto: Boolean = false,
+    // Sondage / événement
+    val kind: String = "",
+    val pollOptions: List<String> = emptyList(),
+    val eventTitle: String = "",
+    val eventAt: com.google.firebase.Timestamp? = null,
+    val eventPlace: String = ""
 )
 
 // ── DiffUtil ──────────────────────────────────────────────────────────────────
@@ -151,6 +157,11 @@ class FeedViewModel : ViewModel() {
             createdAt = doc.getTimestamp("createdAt"),
             edited = doc.getTimestamp("editedAt") != null,
             hasPhoto = doc.getBoolean("hasPhoto") == true,
+            kind = doc.getString("kind").orEmpty(),
+            pollOptions = (doc.get("pollOptions") as? List<*>)?.filterIsInstance<String>().orEmpty(),
+            eventTitle = doc.getString("eventTitle").orEmpty(),
+            eventAt = doc.getTimestamp("eventAt"),
+            eventPlace = doc.getString("eventPlace").orEmpty(),
             isLikedByMe = doc.id in likedIds
         )
     } catch (e: Exception) { null }
@@ -217,7 +228,7 @@ class FeedViewModel : ViewModel() {
     }
 
     /** Publication, avec photo facultative (JPEG déjà réduit) : posts/{uid}/{id}.jpg dans Storage. */
-    fun createPost(content: String, image: ByteArray? = null, onDone: (Boolean) -> Unit) {
+    fun createPost(content: String, image: ByteArray? = null, extra: Map<String, Any> = emptyMap(), onDone: (Boolean) -> Unit) {
         // Sans réseau, la publication attendrait indéfiniment : on le dit tout de suite
         if (!com.socialfeed.app.services.Net.isOnline) { onDone(false); return }
         viewModelScope.launch {
@@ -236,7 +247,7 @@ class FeedViewModel : ViewModel() {
                 batch.set(ref,
                     mapOf(
                         "hasPhoto" to inline,
-                        "keywords" to SearchKeys.words(content),
+                        "keywords" to SearchKeys.words(content + " " + (extra["eventTitle"] ?: "") + " " + (extra["eventPlace"] ?: "")),
                         "userId" to user.uid,
                         "username" to (userDoc.getString("username") ?: ""),
                         "displayName" to (userDoc.getString("displayName") ?: user.displayName ?: ""),
@@ -247,7 +258,7 @@ class FeedViewModel : ViewModel() {
                         "likesCount" to 0,
                         "commentsCount" to 0,
                         "createdAt" to com.google.firebase.Timestamp.now()
-                    )
+                    ) + extra
                 )
                 // Photo sans Storage : document à part, chargé seulement à l'affichage
                 if (inline) batch.set(PostPhotos.doc(ref.id), mapOf("data" to Media.dataUrl(image!!, "image/jpeg"), "userId" to user.uid))
@@ -438,6 +449,7 @@ class PostAdapter(
                 b.root.context, post.displayName.ifEmpty { post.username }, post.userId))
         }
 
+        PostExtras.bind(b.extraBox, post)
         if (post.hasPhoto) {
             PostPhotos.bind(b.ivPostImage, post.id)
         } else if (post.imageUrl.isNotEmpty()) {
@@ -736,8 +748,23 @@ class MainActivity : AppCompatActivity() {
             val p = (16 * resources.displayMetrics.density).toInt()
             setPadding(p, 0, p, 0)
             addView(input); addView(preview); addView(photoBtn)
+            // Sondage et événement (formulaires à part)
+            addView(android.widget.LinearLayout(this@MainActivity).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                listOf("📊  Sondage" to true, "📅  Événement" to false).forEach { (label, isPoll) ->
+                    addView(com.google.android.material.button.MaterialButton(this@MainActivity, null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                        text = label
+                        setOnClickListener {
+                            composer?.dismiss()
+                            if (isPoll) PostExtras.createPoll(this@MainActivity) { q, extra -> publishExtra(q, extra) }
+                            else PostExtras.createEvent(this@MainActivity) { t, extra -> publishExtra(t, extra) }
+                        }
+                    }, android.widget.LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = 8 })
+                }
+            })
         }
-        android.app.AlertDialog.Builder(this)
+        composer = android.app.AlertDialog.Builder(this)
             .setTitle("Créer une publication")
             .setView(box)
             .setPositiveButton("Publier") { _, _ ->
@@ -759,5 +786,16 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Annuler", null)
             .show()
+    }
+
+    private var composer: android.app.AlertDialog? = null
+
+    private fun publishExtra(content: String, extra: Map<String, Any>) {
+        viewModel.createPost(content, null, extra) { success ->
+            runOnUiThread {
+                if (success) Track.event(this, "post_created", "kind" to extra["kind"].toString())
+                Toast.makeText(this, if (success) "Publié !" else "Publication impossible, vérifiez la connexion", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 }

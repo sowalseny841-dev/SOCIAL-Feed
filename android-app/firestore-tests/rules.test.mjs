@@ -299,6 +299,25 @@ await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where
   await ok('alice supprime sa story', deleteDoc(doc(A, 'stories', 's1')));
 }
 
+// ── Sondages et événements ──
+{
+  const base = { userId: 'alice', likesCount: 0, commentsCount: 0, createdAt: Timestamp.now() };
+  await ok('alice crée un sondage', setDoc(doc(A, 'posts', 'poll1'), { ...base, content: 'On joue quand ?', kind: 'poll', pollOptions: ['Samedi', 'Dimanche'] }));
+  await ko('sondage à 1 réponse', setDoc(doc(A, 'posts', 'poll2'), { ...base, content: 'x', kind: 'poll', pollOptions: ['Seul'] }));
+  await ko('sondage à 5 réponses', setDoc(doc(A, 'posts', 'poll3'), { ...base, content: 'x', kind: 'poll', pollOptions: ['a', 'b', 'c', 'd', 'e'] }));
+  await ok('bob vote', setDoc(doc(B, 'posts', 'poll1', 'votes', 'bob'), { option: 1, at: serverTimestamp() }));
+  await ok('bob change son vote', setDoc(doc(B, 'posts', 'poll1', 'votes', 'bob'), { option: 0, at: serverTimestamp() }));
+  await ko('vote hors des réponses', setDoc(doc(C, 'posts', 'poll1', 'votes', 'charlie'), { option: 2, at: serverTimestamp() }));
+  await ko('bob vote pour charlie', setDoc(doc(B, 'posts', 'poll1', 'votes', 'charlie'), { option: 0, at: serverTimestamp() }));
+  await ok('tout le monde compte les votes', getDocs(query(collection(C, 'posts', 'poll1', 'votes'), where('option', '==', 0))));
+  await ko('vote sur une publication normale', setDoc(doc(B, 'posts', 'p9', 'votes', 'bob'), { option: 0, at: serverTimestamp() }));
+  await ok('alice crée un événement', setDoc(doc(A, 'posts', 'ev1'), { ...base, content: '', kind: 'event', eventTitle: 'Match', eventAt: Timestamp.now(), eventPlace: 'Stade' }));
+  await ko('événement sans titre', setDoc(doc(A, 'posts', 'ev2'), { ...base, content: '', kind: 'event', eventTitle: '', eventAt: Timestamp.now() }));
+  await ok('bob participe', setDoc(doc(B, 'posts', 'ev1', 'going', 'bob'), { name: 'Bob', at: serverTimestamp() }));
+  await ko('participer à un sondage', setDoc(doc(B, 'posts', 'poll1', 'going', 'bob'), { name: 'Bob', at: serverTimestamp() }));
+  await ok('bob ne participe plus', deleteDoc(doc(B, 'posts', 'ev1', 'going', 'bob')));
+}
+
 await env.cleanup();
 console.log(fails ? `\n${fails} ÉCHEC(S)` : '\nTOUS LES TESTS PASSENT');
 process.exit(fails ? 1 : 0);
