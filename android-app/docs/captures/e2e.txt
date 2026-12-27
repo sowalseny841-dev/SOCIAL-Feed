@@ -24,6 +24,14 @@
   ✓ à l'écran : Qui peut créer des tournois
   ✓ à l'écran : POULE A
   ✓ à l'écran : journée 1
+▶ 13. Match en direct : coup d'envoi, but à domicile, fin du match
+  ✓ à l'écran : EN DIRECT
+  ✓ à l'écran : 1  –  0
+  ✗ absent de l'écran : Match terminé
+introuvable : Onglet Poules
+  ✗ absent de l'écran : 3 pts
+introuvable : Onglet Buteurs
+  ✗ absent de l'écran : 1 ⚽
 Plantages : 0
   ✓ publication enregistrée
   ✓ mention J'aime enregistrée
@@ -42,4 +50,6 @@ Plantages : 0
   ✓ tirage : les 3 équipes validées sont dans les poules, pas Dixinn
   ✓ calendrier : 3 matchs, chacun contre chacun une fois
   ✓ calendrier : premier match à 9 h, puis toutes les 25 min
-PARCOURS COMPLET VÉRIFIÉ
+  ✗ match : un match terminé sur 1 – 0
+  ✗ match : le but est attribué à un joueur de l'équipe à domicile
+ÉCHEC : 2 vérification(s)
