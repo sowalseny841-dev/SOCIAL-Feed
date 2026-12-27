@@ -318,6 +318,34 @@ await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where
   await ok('bob ne participe plus', deleteDoc(doc(B, 'posts', 'ev1', 'going', 'bob')));
 }
 
+// ── Groupes publics et modérateurs ──
+{
+  const D = db('dave');
+  await env.withSecurityRulesDisabled(async (c) => {
+    const f = c.firestore();
+    await setDoc(doc(f, 'groups', 'pub'), { name: 'Foot', ownerId: 'alice', adminIds: ['alice'], modIds: ['bob'], memberIds: ['alice', 'bob', 'charlie'],
+      memberNames: { alice: 'Alice', bob: 'Bob', charlie: 'Charlie' }, unread: {}, isPublic: true, inviteCode: 'PUBC2345', onlyAdminsPost: false });
+    await setDoc(doc(f, 'groups', 'priv'), { name: 'Privé', ownerId: 'alice', adminIds: ['alice'], memberIds: ['alice'], memberNames: { alice: 'Alice' },
+      unread: {}, isPublic: false, inviteCode: 'PRIV2345', onlyAdminsPost: false });
+    await setDoc(doc(f, 'groups', 'pub', 'messages', 'm1'), { senderId: 'charlie', senderName: 'Charlie', text: 'spam', system: false, deleted: false });
+  });
+  await ok('dave voit les groupes publics', getDocs(query(collection(D, 'groups'), where('isPublic', '==', true))));
+  await ok('dave ouvre l\'aperçu d\'un groupe public', getDoc(doc(D, 'groups', 'pub')));
+  await ko('dave ne voit pas un groupe privé', getDoc(doc(D, 'groups', 'priv')));
+  await ko('dave rejoint un groupe privé sans code', updateDoc(doc(D, 'groups', 'priv'), { memberIds: arrayUnion('dave'), 'memberNames.dave': 'Dave' }));
+  await ko('dave ajoute charlie2 en rejoignant', updateDoc(doc(D, 'groups', 'pub'), { memberIds: ['alice', 'bob', 'charlie', 'dave', 'eve'] }));
+  await ok('dave rejoint le groupe public', updateDoc(doc(D, 'groups', 'pub'), { memberIds: arrayUnion('dave'), 'memberNames.dave': 'Dave', 'unread.dave': 0 }));
+  await ok('le modérateur supprime le message de charlie', updateDoc(doc(B, 'groups', 'pub', 'messages', 'm1'), { deleted: true, text: '' }));
+  await ok('le modérateur épingle', updateDoc(doc(B, 'groups', 'pub'), { pinned: { id: 'm1', name: 'C', text: '' } }));
+  await ko('le modérateur ne retire pas l\'admin', updateDoc(doc(B, 'groups', 'pub'), { memberIds: arrayRemove('alice') }));
+  await ko('le modérateur ne change pas le nom', updateDoc(doc(B, 'groups', 'pub'), { name: 'Piraté' }));
+  await ko('le modérateur ne nomme pas de modérateur', updateDoc(doc(B, 'groups', 'pub'), { modIds: ['bob', 'charlie'] }));
+  await ok('le modérateur retire dave', updateDoc(doc(B, 'groups', 'pub'), { memberIds: arrayRemove('dave'), 'memberNames.dave': deleteField() }));
+  await ko('charlie (membre) ne retire personne', updateDoc(doc(C, 'groups', 'pub'), { memberIds: arrayRemove('bob') }));
+  await ok('l\'admin nomme charlie modérateur', updateDoc(doc(A, 'groups', 'pub'), { modIds: arrayUnion('charlie') }));
+  await ok('l\'admin rend le groupe privé', updateDoc(doc(A, 'groups', 'pub'), { isPublic: false }));
+}
+
 await env.cleanup();
 console.log(fails ? `\n${fails} ÉCHEC(S)` : '\nTOUS LES TESTS PASSENT');
 process.exit(fails ? 1 : 0);

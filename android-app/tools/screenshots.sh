@@ -33,6 +33,8 @@ home; start .ui.feed.SearchActivity; $UI type foot; shot recherche 5
 home; $UI tap btnNavProfile; shot profil 5
 home; $UI tap btnNavGroups; shot discussions 5
 $UI tap "Football Guinée"; shot groupe 5
+$UI tap "Football Guinée"; shot infos-groupe 4
+home; $UI tap btnNavGroups; $UI tap "Découvrir"; shot decouvrir 4
 home; $UI tap btnNavNotifications; shot notifications 5
 home; $UI tap btnNavLogout; shot reglages 4
 adb shell "cmd uimode night yes"; sleep 3

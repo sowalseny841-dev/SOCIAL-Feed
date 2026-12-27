@@ -253,8 +253,12 @@ service cloud.firestore {
       function next() { return request.resource.data; }
       function sizeOk() { return next().memberIds.size() <= 256; }
 
-      allow get: if isMember();
-      allow list: if signedIn() && uid() in resource.data.memberIds;
+      function isMod() { return signedIn() && uid() in resource.data.get('modIds', []); }
+      function isPublic() { return resource.data.get('isPublic', false) == true; }
+
+      // Groupes publics : visibles par tous (aperçu et liste « Découvrir »)
+      allow get: if isMember() || (signedIn() && isPublic());
+      allow list: if signedIn() && (uid() in resource.data.memberIds || resource.data.get('isPublic', false) == true);
 
       function isDirect() { return resource.data.get('direct', false) == true; }
 
@@ -314,7 +318,21 @@ service cloud.firestore {
           && changedKeys().hasOnly(['memberIds', 'memberNames', 'unread', 'joinCode', 'lastMessage', 'updatedAt'])
           && next().joinCode == resource.data.inviteCode
           && next().memberIds.toSet() == resource.data.memberIds.toSet().union([uid()].toSet())
-          && sizeOk());
+          && sizeOk())
+        // 4b. Groupe public : on s'ajoute soi-même, sans code
+        || (signedIn() && !(uid() in resource.data.memberIds) && !isDirect() && isPublic()
+          && changedKeys().hasOnly(['memberIds', 'memberNames', 'unread', 'lastMessage', 'updatedAt'])
+          && next().memberIds.toSet() == resource.data.memberIds.toSet().union([uid()].toSet())
+          && sizeOk())
+        // 5. Modérateurs : retirer un simple membre (jamais un admin, un modérateur ou le créateur)
+        || (isMod() && !isDirect()
+          && changedKeys().hasOnly(['memberIds', 'memberNames', 'unread', 'mutedBy', 'lastMessage', 'updatedAt'])
+          && resource.data.memberIds.toSet().difference(next().memberIds.toSet()).size() == 1
+          && next().memberIds.toSet().difference(resource.data.memberIds.toSet()).size() == 0
+          && !resource.data.memberIds.toSet().difference(next().memberIds.toSet())
+              .hasAny(resource.data.adminIds.concat(resource.data.get('modIds', [])).concat([resource.data.ownerId])))
+        // 5b. Modérateurs : épingler / désépingler un message
+        || (isMod() && !isDirect() && changedKeys().hasOnly(['pinned']));
 
       allow delete: if signedIn()
         && (resource.data.ownerId == uid() || resource.data.memberIds == [uid()]);
@@ -376,7 +394,7 @@ service cloud.firestore {
               && uid() in after().memberIds
               // Conversation privée : impossible d'écrire à quelqu'un qui vous a bloqué
               && (after().get('direct', false) == false || !blockedBy(otherOf(after().memberIds)))
-              && (after().onlyAdminsPost != true || uid() in after().adminIds))
+              && (after().onlyAdminsPost != true || uid() in after().adminIds || uid() in after().get('modIds', [])))
           );
 
         // « Supprimer pour tout le monde » : l'auteur ou un admin, contenu effacé
@@ -387,7 +405,7 @@ service cloud.firestore {
           && request.resource.data.text == ''
           && request.resource.data.get('mediaUrl', '') == ''
           && request.resource.data.get('mediaPath', '') == ''
-          && (resource.data.senderId == uid() || uid() in before().adminIds);
+          && (resource.data.senderId == uid() || uid() in before().adminIds || uid() in before().get('modIds', []));
 
         // Réactions : chaque membre pose, change ou retire la sienne (une seule par message)
         allow update: if signedIn()

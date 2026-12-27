@@ -125,6 +125,53 @@ class GroupsActivity : AppCompatActivity() {
         }
     }
 
+    // « Découvrir » : groupes publics, rejoints sans code
+    override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
+        menu.add("Découvrir").apply {
+            setIcon(getDrawable(com.socialfeed.app.R.drawable.ic_l_users)?.mutate()?.apply { setTint(getColor(com.socialfeed.app.R.color.white)) })
+            setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+            contentDescription = "Découvrir les groupes publics"
+            setOnMenuItemClickListener { discover(); true }
+        }
+        return true
+    }
+
+    private fun discover() {
+        lifecycleScope.launch {
+            val list = runCatching { GroupRepository.publicGroups() }.getOrElse {
+                GroupUi.toast(this@GroupsActivity, "Impossible de charger les groupes publics"); return@launch
+            }
+            if (list.isEmpty()) {
+                AlertDialog.Builder(this@GroupsActivity).setTitle("Groupes publics")
+                    .setMessage("Aucun groupe public pour l'instant.\n\nAdministrateur d'un groupe ? Ouvrez ses infos et touchez « privé » pour le rendre public.")
+                    .setPositiveButton("OK", null).show()
+                return@launch
+            }
+            val me = GroupRepository.uid
+            AlertDialog.Builder(this@GroupsActivity)
+                .setTitle("🌍 Groupes publics")
+                .setItems(list.map { g ->
+                    "${g.emoji}  ${g.name}\n      ${g.memberIds.size} membres" + if (me in g.memberIds) " · déjà membre" else ""
+                }.toTypedArray()) { _, i -> openOrJoin(list[i]) }
+                .setNegativeButton("Fermer", null).show()
+        }
+    }
+
+    private fun openOrJoin(g: Group) {
+        if (GroupRepository.uid in g.memberIds) { openChat(g.id); return }
+        AlertDialog.Builder(this)
+            .setTitle("${g.emoji}  ${g.name}")
+            .setMessage((if (g.description.isNotEmpty()) g.description + "\n\n" else "") + "${g.memberIds.size} membres · groupe public")
+            .setPositiveButton("Rejoindre") { _, _ ->
+                lifecycleScope.launch {
+                    runCatching { GroupRepository.joinPublic(g) }
+                        .onSuccess { openChat(it) }
+                        .onFailure { GroupUi.toast(this@GroupsActivity, GroupUi.errorText(it)) }
+                }
+            }
+            .setNegativeButton("Annuler", null).show()
+    }
+
     private fun openChat(id: String, justCreated: Boolean = false) {
         startActivity(Intent(this, GroupChatActivity::class.java)
             .putExtra(GroupChatActivity.EXTRA_GROUP_ID, id)

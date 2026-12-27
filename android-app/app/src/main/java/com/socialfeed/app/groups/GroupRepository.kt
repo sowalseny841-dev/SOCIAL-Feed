@@ -362,6 +362,7 @@ object GroupRepository {
         batch.update(groupRef(group.id), mapOf(
             "memberIds" to FieldValue.arrayRemove(memberId),
             "adminIds" to FieldValue.arrayRemove(memberId),
+            "modIds" to FieldValue.arrayRemove(memberId),
             "memberNames.$memberId" to FieldValue.delete(),
             "unread.$memberId" to FieldValue.delete(),
             "mutedBy" to FieldValue.arrayRemove(memberId),
@@ -370,6 +371,43 @@ object GroupRepository {
         ))
         addSystemMessage(batch, group.id, me, sys)
         batch.commit().await()
+    }
+
+    /** Groupe public (visible dans « Découvrir ») ou privé (sur code uniquement). Admins. */
+    suspend fun setPublic(group: Group, public: Boolean) {
+        groupRef(group.id).update("isPublic", public).await()
+    }
+
+    /** Nommer / retirer un modérateur. Admins. */
+    suspend fun toggleMod(group: Group, memberId: String) {
+        val op = if (group.isMod(memberId)) FieldValue.arrayRemove(memberId) else FieldValue.arrayUnion(memberId)
+        groupRef(group.id).update("modIds", op).await()
+    }
+
+    /** Groupes publics, les plus actifs d'abord. */
+    suspend fun publicGroups(): List<Group> =
+        db.collection("groups").whereEqualTo("isPublic", true).limit(60).get().await().documents
+            .mapNotNull { Group.from(it) }
+            .sortedByDescending { it.updatedAt?.seconds ?: 0 }
+
+    /** Rejoindre un groupe public, sans code. */
+    suspend fun joinPublic(group: Group): String {
+        val me = me()
+        if (me.uid in group.memberIds) return group.id
+        val sys = "${me.displayName} a rejoint le groupe"
+        val batch = db.batch()
+        batch.update(groupRef(group.id), mapOf(
+            "memberIds" to FieldValue.arrayUnion(me.uid),
+            "memberNames.${me.uid}" to me.displayName,
+            "unread.${me.uid}" to 0,
+            "lastMessage" to lastMessage(sys, me, system = true),
+            "updatedAt" to FieldValue.serverTimestamp()
+        ))
+        addSystemMessage(batch, group.id, me, sys)
+        try { batch.commit().await() } catch (e: FirebaseFirestoreException) {
+            throw GroupException("Impossible de rejoindre ce groupe (il est peut-être devenu privé ou complet).")
+        }
+        return group.id
     }
 
     suspend fun toggleAdmin(group: Group, memberId: String) {

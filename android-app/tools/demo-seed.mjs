@@ -69,7 +69,7 @@ const members = ['aminata', 'mamadou', 'fatou', 'ibrahima'];
 const last = { text: 'Rendez-vous samedi au stade ⚽', senderId: 'ibrahima', senderName: nameOf.ibrahima, system: false, at: ago(5) };
 await db.doc('groups/g1').set({ name: 'Football Guinée', emoji: '⚽', description: 'Les matchs du quartier', inviteCode: 'FOOT2345',
   ownerId: 'ibrahima', adminIds: ['ibrahima'], memberIds: members, memberNames: Object.fromEntries(members.map((u) => [u, nameOf[u]])),
-  onlyAdminsPost: false, unread: { aminata: 2, mamadou: 0, fatou: 0, ibrahima: 0 }, lastMessage: last, createdAt: ago(9000), updatedAt: ago(5) });
+  onlyAdminsPost: false, isPublic: true, modIds: ['mamadou'], unread: { aminata: 2, mamadou: 0, fatou: 0, ibrahima: 0 }, lastMessage: last, createdAt: ago(9000), updatedAt: ago(5) });
 await db.doc('invites/FOOT2345').set({ groupId: 'g1', name: 'Football Guinée', emoji: '⚽', createdBy: 'ibrahima' });
 const msgs = [['ibrahima', 'Salut tout le monde 👋', 60], ['mamadou', 'Salut Ibrahima ! Le match est confirmé ?', 50],
   ['aminata', 'Je viendrai avec ma sœur 😊', 40], ['fatou', 'Super, on sera nombreux', 20], ['ibrahima', 'Rendez-vous samedi au stade ⚽', 5]];
@@ -80,4 +80,11 @@ await db.doc('groups/g2').set({ name: 'Association des femmes', emoji: '🌍', d
   adminIds: ['fatou'], memberIds: g2, memberNames: Object.fromEntries(g2.map((u) => [u, nameOf[u]])), onlyAdminsPost: false,
   unread: { aminata: 0, fatou: 0, kadiatou: 0 }, lastMessage: { text: 'Merci pour la réunion d\'hier', senderId: 'kadiatou',
   senderName: nameOf.kadiatou, system: false, at: ago(200) }, createdAt: ago(9000), updatedAt: ago(200) });
+// Groupes publics que l'on peut découvrir
+const pub = async (id, name, emoji, desc, mem, min) => db.doc(`groups/${id}`).set({ name, emoji, description: desc, inviteCode: id.toUpperCase() + '2345',
+  ownerId: mem[0], adminIds: [mem[0]], modIds: [], memberIds: mem, memberNames: Object.fromEntries(mem.map((u) => [u, nameOf[u]])),
+  onlyAdminsPost: false, isPublic: true, unread: Object.fromEntries(mem.map((u) => [u, 0])),
+  lastMessage: { text: 'Bienvenue à tous !', senderId: mem[0], senderName: nameOf[mem[0]], system: false, at: ago(min) }, createdAt: ago(9000), updatedAt: ago(min) });
+await pub('etud', 'Étudiants de Conakry', '🎓', 'Entraide, cours et bons plans pour les étudiants', ['kadiatou', 'ibrahima', 'mamadou'], 15);
+await pub('cuis', 'Cuisine guinéenne', '🍲', 'Recettes de chez nous : riz gras, fouti, sauce feuille…', ['fatou', 'kadiatou'], 90);
 console.log('Données de démonstration prêtes');

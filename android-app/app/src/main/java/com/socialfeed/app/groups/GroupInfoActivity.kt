@@ -71,7 +71,13 @@ class GroupInfoActivity : AppCompatActivity() {
         binding.tvDescription.text = g.description
         binding.tvDescription.visibility = if (g.description.isEmpty()) View.GONE else View.VISIBLE
         val n = g.memberIds.size
-        binding.tvCount.text = "$n membre${if (n > 1) "s" else ""}" + if (g.onlyAdminsPost) " · mode annonces" else ""
+        binding.tvCount.text = "$n membre${if (n > 1) "s" else ""}" + (if (g.isPublic) " · 🌍 public" else " · 🔒 privé") +
+            if (g.onlyAdminsPost) " · mode annonces" else ""
+        // Admins : rendre le groupe public (visible dans « Découvrir ») ou privé
+        if (admin && !g.direct) {
+            binding.tvCount.text = binding.tvCount.text.toString() + "\n" + if (g.isPublic) "Touchez pour rendre le groupe privé" else "Touchez pour rendre le groupe public"
+            binding.tvCount.setOnClickListener { askPublic(g) }
+        } else binding.tvCount.setOnClickListener(null)
         binding.tvCode.text = InviteCodes.pretty(g.inviteCode)
         binding.tvCode.contentDescription = "Code d'invitation : " + g.inviteCode.toCharArray().joinToString(" ")
         binding.btnNewCode.visibility = if (admin) View.VISIBLE else View.GONE
@@ -84,7 +90,7 @@ class GroupInfoActivity : AppCompatActivity() {
         binding.tvMembersTitle.text = "Membres ($n)"
 
         // Admins d'abord, puis ordre alphabétique
-        val members = g.memberIds.sortedWith(compareBy<String>({ !g.isAdmin(it) }, { g.nameOf(it).lowercase() }))
+        val members = g.memberIds.sortedWith(compareBy<String>({ if (g.isAdmin(it)) 0 else if (g.isMod(it)) 1 else 2 }, { g.nameOf(it).lowercase() }))
         binding.membersContainer.removeAllViews()
         members.forEach { uid ->
             val row = ItemMemberBinding.inflate(layoutInflater, binding.membersContainer, false)
@@ -92,8 +98,8 @@ class GroupInfoActivity : AppCompatActivity() {
             row.tvInitials.text = GroupUi.initials(name)
             row.tvInitials.background = GroupUi.circle(GroupUi.colorFor(uid))
             row.tvMemberName.text = if (uid == me) "$name (vous)" else name
-            row.tvRole.visibility = if (g.isAdmin(uid)) View.VISIBLE else View.GONE
-            row.tvRole.text = if (uid == g.ownerId) "Créateur" else "Admin"
+            row.tvRole.visibility = if (g.canModerate(uid)) View.VISIBLE else View.GONE
+            row.tvRole.text = if (uid == g.ownerId) "Créateur" else if (g.isAdmin(uid)) "Admin" else "Modérateur"
             row.root.setOnClickListener { memberOptions(g, uid) }
             binding.membersContainer.addView(row.root)
         }
@@ -105,6 +111,7 @@ class GroupInfoActivity : AppCompatActivity() {
         val role = when {
             uid == g.ownerId -> "Créateur du groupe"
             g.isAdmin(uid) -> "Administrateur"
+            g.isMod(uid) -> "Modérateur"
             else -> "Membre"
         }
         if (uid == me) {
@@ -117,6 +124,13 @@ class GroupInfoActivity : AppCompatActivity() {
             actions += act(if (g.isAdmin(uid)) "Retirer les droits d'administrateur" else "Nommer administrateur") {
                 lifecycleScope.launch { runCatching { GroupRepository.toggleAdmin(g, uid) }.onFailure(::fail) }
             }
+            if (!g.isAdmin(uid)) actions += act(if (g.isMod(uid)) "Retirer le rôle de modérateur" else "Nommer modérateur") {
+                lifecycleScope.launch {
+                    runCatching { GroupRepository.toggleMod(g, uid) }
+                        .onSuccess { GroupUi.toast(this@GroupInfoActivity, if (g.isMod(uid)) "$name n'est plus modérateur" else "$name est modérateur : il peut supprimer des messages, épingler et retirer des membres") }
+                        .onFailure(::fail)
+                }
+            }
             actions += act("Retirer du groupe") {
                 AlertDialog.Builder(this)
                     .setMessage("Retirer $name du groupe ?")
@@ -126,11 +140,36 @@ class GroupInfoActivity : AppCompatActivity() {
                     .setNegativeButton("Annuler", null).show()
             }
         }
+        // Modérateur : retirer un simple membre
+        if (!g.isAdmin(me) && g.isMod(me) && !g.canModerate(uid) && uid != g.ownerId) actions += act("Retirer du groupe") {
+            AlertDialog.Builder(this)
+                .setMessage("Retirer $name du groupe ?")
+                .setPositiveButton("Retirer") { _, _ ->
+                    lifecycleScope.launch { runCatching { GroupRepository.removeMember(g, uid) }.onFailure(::fail) }
+                }
+                .setNegativeButton("Annuler", null).show()
+        }
         actions += act("Signaler $name") { SafetyUi.report(this, lifecycleScope, "user", uid, uid, name, groupId = g.id) }
         actions += act("Bloquer $name") { SafetyUi.confirmBlock(this, lifecycleScope, uid, name) }
         AlertDialog.Builder(this).setTitle("$name · $role")
             .setItems(actions.map { it.first }.toTypedArray()) { _, i -> actions[i].second() }
             .show()
+    }
+
+    private fun askPublic(g: Group) {
+        val toPublic = !g.isPublic
+        AlertDialog.Builder(this)
+            .setTitle(if (toPublic) "Rendre le groupe public ?" else "Rendre le groupe privé ?")
+            .setMessage(if (toPublic) "Tout le monde pourra le trouver dans « Découvrir » et le rejoindre sans code. Les messages restent visibles uniquement par les membres."
+                        else "Le groupe disparaîtra de « Découvrir ». Pour le rejoindre, il faudra le code d'invitation.")
+            .setPositiveButton(if (toPublic) "Rendre public" else "Rendre privé") { _, _ ->
+                lifecycleScope.launch {
+                    runCatching { GroupRepository.setPublic(g, toPublic) }
+                        .onSuccess { GroupUi.toast(this@GroupInfoActivity, if (toPublic) "Le groupe est public" else "Le groupe est privé") }
+                        .onFailure(::fail)
+                }
+            }
+            .setNegativeButton("Annuler", null).show()
     }
 
     private fun toggleMute() {

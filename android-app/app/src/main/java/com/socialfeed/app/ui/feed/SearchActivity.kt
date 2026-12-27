@@ -238,10 +238,14 @@ class SearchActivity : AppCompatActivity() {
                     .sortedByDescending { it.getTimestamp("createdAt")?.seconds ?: 0 }
                     .take(if (filter == 2) 40 else 10)
             }.getOrDefault(emptyList()) else emptyList()
-            val groups = if (filter == 0 || filter == 3) runCatching {
-                GroupRepository.myGroups().first().filter { g ->
-                    val n = SearchKeys.normalize(g.name + " " + g.description); words.all { n.contains(it) }
-                }
+            val match = { g: com.socialfeed.app.groups.Group ->
+                val n = SearchKeys.normalize(g.name + " " + g.description); words.all { n.contains(it) }
+            }
+            val groups = if (filter == 0 || filter == 3) runCatching { GroupRepository.myGroups().first().filter(match) }
+                .getOrDefault(emptyList()) else emptyList()
+            // Groupes publics dont je ne suis pas membre
+            val publicGroups = if (filter == 0 || filter == 3) runCatching {
+                GroupRepository.publicGroups().filter { me !in it.memberIds && match(it) }.take(10)
             }.getOrDefault(emptyList()) else emptyList()
 
             results.removeAllViews()
@@ -279,6 +283,25 @@ class SearchActivity : AppCompatActivity() {
                     }
                 }
                 found += groups.size
+            }
+            if (publicGroups.isNotEmpty()) {
+                section("GROUPES PUBLICS")
+                publicGroups.forEach { g ->
+                    row(g.emoji.ifBlank { GroupUi.initials(g.name) }, g.id, g.name, "🌍 ${g.memberIds.size} membres · touchez pour rejoindre") {
+                        androidx.appcompat.app.AlertDialog.Builder(this@SearchActivity)
+                            .setTitle("${g.emoji}  ${g.name}")
+                            .setMessage((if (g.description.isNotEmpty()) g.description + "\n\n" else "") + "Groupe public · ${g.memberIds.size} membres")
+                            .setPositiveButton("Rejoindre") { _, _ ->
+                                lifecycleScope.launch {
+                                    runCatching { GroupRepository.joinPublic(g) }
+                                        .onSuccess { startActivity(Intent(this@SearchActivity, GroupChatActivity::class.java).putExtra(GroupChatActivity.EXTRA_GROUP_ID, it)) }
+                                        .onFailure { GroupUi.toast(this@SearchActivity, GroupUi.errorText(it)) }
+                                }
+                            }
+                            .setNegativeButton("Annuler", null).show()
+                    }
+                }
+                found += publicGroups.size
             }
             if (found == 0) hint("Aucun résultat pour « $raw ».\nEssayez un autre mot ou un @identifiant.")
         }

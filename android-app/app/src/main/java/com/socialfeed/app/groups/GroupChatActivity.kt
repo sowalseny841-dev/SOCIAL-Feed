@@ -412,7 +412,7 @@ class GroupChatActivity : AppCompatActivity() {
         if (pin != null) {
             binding.tvPinned.text = if (pin.name.isNotEmpty()) "${pin.name} : ${pin.text}" else pin.text
             binding.pinnedBar.setOnClickListener { jumpTo(pin.id) }
-            binding.btnUnpin.visibility = if (g.isAdmin(me)) View.VISIBLE else View.GONE
+            binding.btnUnpin.visibility = if (g.canModerate(me)) View.VISIBLE else View.GONE
         }
     }
 
@@ -725,10 +725,10 @@ class GroupChatActivity : AppCompatActivity() {
         if (m.text.isNotBlank()) actions += act("Copier le texte") { GroupUi.copy(this, "Message", m.text) }
         if (m.isImage) actions += act("Voir la photo") { showFullImage(m.mediaUrl) }
         if (m.senderId == me && !g.direct && !m.pending) actions += act("Lu par…") { showReaders(g, m) }
-        if (g.isAdmin(me)) actions += act("Épingler en haut") {
+        if (g.canModerate(me)) actions += act("Épingler en haut") {
             lifecycleScope.launch { runCatching { GroupRepository.pin(groupId, m) }.onFailure { GroupUi.toast(this@GroupChatActivity, GroupUi.errorText(it)) } }
         }
-        if (m.senderId == me || g.isAdmin(me)) actions += act("Supprimer pour tout le monde") {
+        if (m.senderId == me || g.canModerate(me)) actions += act("Supprimer pour tout le monde") {
             AlertDialog.Builder(this)
                 .setMessage("Supprimer ce message pour tout le monde ?")
                 .setPositiveButton("Supprimer") { _, _ ->

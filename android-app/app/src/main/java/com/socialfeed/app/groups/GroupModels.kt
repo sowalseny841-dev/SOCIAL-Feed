@@ -53,7 +53,11 @@ data class Group(
     /** Conversation privée à deux (id « dm_{uidA}_{uidB} », sans admin ni code d'invitation) */
     val direct: Boolean = false,
     /** Dernière lecture de chaque membre (heure du serveur) : sert aux accusés de lecture */
-    val readAt: Map<String, Timestamp> = emptyMap()
+    val readAt: Map<String, Timestamp> = emptyMap(),
+    /** Groupe public : visible dans « Découvrir », rejoint sans code */
+    val isPublic: Boolean = false,
+    /** Modérateurs : suppriment des messages, retirent de simples membres, épinglent */
+    val modIds: List<String> = emptyList()
 ) {
     /** Membres (autres que l'auteur) qui ont lu un message envoyé à [at] */
     fun readersOf(senderId: String, at: Timestamp?): List<String> {
@@ -70,7 +74,9 @@ data class Group(
     fun titleFor(uid: String) = if (direct) nameOf(otherOf(uid)) else name
     fun isMuted(uid: String) = uid in mutedBy
     fun isAdmin(uid: String) = uid in adminIds
-    fun canPost(uid: String) = !onlyAdminsPost || isAdmin(uid)
+    fun isMod(uid: String) = uid in modIds
+    fun canModerate(uid: String) = isAdmin(uid) || isMod(uid)
+    fun canPost(uid: String) = !onlyAdminsPost || canModerate(uid)
     fun unreadFor(uid: String) = (unread[uid] ?: 0L).toInt()
     fun nameOf(uid: String) = memberNames[uid] ?: "Membre"
 
@@ -90,6 +96,8 @@ data class Group(
                 memberIds = (doc.get("memberIds") as? List<String>) ?: emptyList(),
                 memberNames = (doc.get("memberNames") as? Map<String, String>) ?: emptyMap(),
                 onlyAdminsPost = doc.getBoolean("onlyAdminsPost") ?: false,
+                isPublic = doc.getBoolean("isPublic") ?: false,
+                modIds = (doc.get("modIds") as? List<String>) ?: emptyList(),
                 pinned = pin?.let { PinnedRef(it["id"] as? String ?: "", it["name"] as? String ?: "", it["text"] as? String ?: "") },
                 lastMessage = lm?.let {
                     LastMessage(
