@@ -51,7 +51,7 @@ object CrashReport {
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching {
                 val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
-                val where = (e.stackTrace + generateSequence(e.cause) { it.cause }.flatMap { it.stackTrace.asSequence() })
+                val where = generateSequence(e) { it.cause }.flatMap { it.stackTrace.asSequence() }
                     .firstOrNull { it.className.startsWith("com.socialfeed") }?.let { "${it.fileName}:${it.lineNumber}" } ?: "?"
                 prefs.edit().putString("trace", "SocialFeed $version · Android ${android.os.Build.VERSION.RELEASE}\n" +
                     "Lieu : $where\n\n" + e.stackTraceToString().take(6000)).commit()
