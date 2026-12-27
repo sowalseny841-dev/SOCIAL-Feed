@@ -27,10 +27,8 @@
 ▶ 13. Match en direct : coup d'envoi, but à domicile, fin du match
   ✓ à l'écran : EN DIRECT
   ✓ à l'écran : 1  –  0
-  ✗ absent de l'écran : Match terminé
-introuvable : Onglet Poules
-  ✗ absent de l'écran : 3 pts
-introuvable : Onglet Buteurs
+  ✓ à l'écran : Match terminé
+  ✓ à l'écran : 3 pts
   ✗ absent de l'écran : 1 ⚽
 Plantages : 0
   ✓ publication enregistrée
@@ -50,6 +48,6 @@ Plantages : 0
   ✓ tirage : les 3 équipes validées sont dans les poules, pas Dixinn
   ✓ calendrier : 3 matchs, chacun contre chacun une fois
   ✓ calendrier : premier match à 9 h, puis toutes les 25 min
-  ✗ match : un match terminé sur 1 – 0
-  ✗ match : le but est attribué à un joueur de l'équipe à domicile
-ÉCHEC : 2 vérification(s)
+  ✓ match : un match terminé sur 1 – 0
+  ✓ match : le but est attribué à un joueur de l'équipe à domicile
+PARCOURS COMPLET VÉRIFIÉ
