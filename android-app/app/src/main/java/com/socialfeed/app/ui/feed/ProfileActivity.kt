@@ -63,6 +63,9 @@ class ProfileActivity : AppCompatActivity() {
         supportActionBar?.title = "Profil"
 
         vm = ViewModelProvider(this)[FeedViewModel::class.java]
+        // Le gestionnaire de mise en page doit exister avant de préparer l'en-tête avec la liste pour parent
+        // (sinon : « RecyclerView has no LayoutManager » et l'écran se ferme)
+        binding.rvList.layoutManager = LinearLayoutManager(this)
         header = ViewProfileHeaderBinding.inflate(layoutInflater, binding.rvList, false)
         posts = PostAdapter(
             posts = emptyList(),
@@ -72,7 +75,6 @@ class ProfileActivity : AppCompatActivity() {
             onMore = { post, anchor -> PostUi.menu(this, vm, post, anchor) },
             onProfile = { /* déjà sur ce profil */ }
         )
-        binding.rvList.layoutManager = LinearLayoutManager(this)
         binding.rvList.adapter = ConcatAdapter(HeaderAdapter(header.root), posts)
         binding.swipeRefresh.setOnRefreshListener { load(); vm.loadPosts() }
 
