@@ -12,7 +12,8 @@ def find(key):
         rid = re.search(r'resource-id="([^"]*)"', node).group(1)
         txt = re.search(r' text="([^"]*)"', node).group(1)
         desc = re.search(r'content-desc="([^"]*)"', node).group(1)
-        if rid.endswith(":id/" + key) or txt == key or desc == key or (len(key) > 3 and key in (txt + " " + desc)):
+        k, t, d = key.casefold(), txt.casefold(), desc.casefold()  # boutons de dialogue en MAJUSCULES
+        if rid.endswith(":id/" + key) or t == k or d == k or (len(key) > 3 and k in (t + " " + d)):
             b = list(map(int, re.findall(r"\d+", re.search(r'bounds="([^"]*)"', node).group(1))))
             return (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
     return None

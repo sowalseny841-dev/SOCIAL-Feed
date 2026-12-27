@@ -10,8 +10,10 @@ const posts = await db.collection('posts').where('content', '==', 'Test E2E bonj
 ok('publication enregistrée', posts.size === 1 && posts.docs[0].data().userId === me);
 const top = posts.docs[0];
 ok('mention J\'aime enregistrée', top && (await top.ref.collection('likes').doc(me).get()).exists);
-const com = top ? await top.ref.collection('comments').where('content', '==', 'Commentaire E2E').get() : { size: 0 };
+// Le commentaire va sur la publication du haut du fil (celle que l'on vient de publier)
+const com = await db.collectionGroup('comments').where('content', '==', 'Commentaire E2E').get();
 ok('commentaire enregistré', com.size === 1);
+ok('commentaire sur la nouvelle publication', top && com.size === 1 && com.docs[0].ref.parent.parent.id === top.id);
 ok('compteur de commentaires à 1', top && (await top.ref.get()).data().commentsCount === 1);
 const poll = (await db.collection('posts').where('kind', '==', 'poll').get()).docs[0];
 const vote = poll && await poll.ref.collection('votes').doc(me).get();

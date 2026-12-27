@@ -5,8 +5,9 @@ set -u
 OUT=captures; mkdir -p $OUT
 UI="python3 android-app/tools/ui.py"
 LOG=$OUT/e2e.txt; : > $LOG
-step() { echo "▶ $1" | tee -a $LOG; }
-check() { if $UI has "$1"; then echo "  ✓ à l'écran : $1" | tee -a $LOG; else echo "  ✗ absent de l'écran : $1" | tee -a $LOG; fi; }
+exec > >(tee -a $LOG) 2>&1   # tout est noté, y compris « introuvable : … »
+step() { echo "▶ $1"; }
+check() { if $UI has "$1"; then echo "  ✓ à l'écran : $1"; else echo "  ✗ absent de l'écran : $1"; fi; }
 shot() { sleep "${2:-2}"; adb exec-out screencap -p > "$OUT/e2e-$1.png"; }
 home() { adb shell am start -W -f 0x10008000 -n com.socialfeed.app/.ui.feed.MainActivity >/dev/null; $UI wait btnNavFeed 15; sleep 3; }
 read W H < <(adb shell wm size | tail -1 | sed 's/.*: //; s/x/ /' | tr -d '\r')
@@ -50,4 +51,4 @@ home; adb shell am start -W -n com.socialfeed.app/.ui.feed.SearchActivity >/dev/
 check "Cuisine guinéenne"; shot recherche
 
 adb logcat -d -b crash > $OUT/e2e-plantages.txt || true
-echo "Plantages : $(grep -c FATAL $OUT/e2e-plantages.txt)" | tee -a $LOG
+echo "Plantages : $(grep -c FATAL $OUT/e2e-plantages.txt)"
