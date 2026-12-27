@@ -503,7 +503,8 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch { runCatching { SearchKeys.backfill(this@MainActivity) } }
         refreshStories()
         // Recherche (loupe dans la barre du haut)
-        binding.toolbar.menu.add("Rechercher").apply {
+        // Une seule loupe (onStart est appelé à chaque retour dans l'appli)
+        if (binding.toolbar.menu.size() == 0) binding.toolbar.menu.add("Rechercher").apply {
             setIcon(getDrawable(com.socialfeed.app.R.drawable.ic_l_search)?.mutate()?.apply { setTint(getColor(com.socialfeed.app.R.color.white)) })
             setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
             setOnMenuItemClickListener { SearchActivity.open(this@MainActivity); true }
