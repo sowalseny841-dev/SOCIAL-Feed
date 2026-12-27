@@ -41,4 +41,5 @@ Plantages : 0
   ✓ tirage : inscriptions closes, tournoi en cours
   ✓ tirage : les 3 équipes validées sont dans les poules, pas Dixinn
   ✓ calendrier : 3 matchs, chacun contre chacun une fois
+  ✓ calendrier : premier match à 9 h, puis toutes les 25 min
 PARCOURS COMPLET VÉRIFIÉ
