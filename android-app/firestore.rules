@@ -120,8 +120,14 @@ service cloud.firestore {
       match /comments/{commentId} {
         allow read: if signedIn();
         allow create: if signedIn() && request.resource.data.userId == uid()
-          && request.resource.data.content is string && request.resource.data.content.size() <= 2000;
-        allow delete: if signedIn() && resource.data.userId == uid();
+          && request.resource.data.content is string && request.resource.data.content.size() <= 2000
+          // Réponse : rattachée à un commentaire de la même publication
+          && (!('parentId' in request.resource.data)
+              || (request.resource.data.parentId is string && request.resource.data.parentId.size() <= 128
+                  && request.resource.data.get('replyToName', '') is string && request.resource.data.get('replyToName', '').size() <= 80));
+        // Supprimé par son auteur ou par l'auteur de la publication (modération de ses commentaires)
+        allow delete: if signedIn() && (resource.data.userId == uid()
+          || get(/databases/$(database)/documents/posts/$(postId)).data.userId == uid());
       }
 
       // Qui a aimé la publication (un document par personne) : notifications et statistiques de l'auteur

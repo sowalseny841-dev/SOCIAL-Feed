@@ -49,30 +49,8 @@ object PostUi {
         menu.show()
     }
 
-    fun commentDialog(activity: AppCompatActivity, vm: FeedViewModel, post: Post) {
-        val input = android.widget.EditText(activity).apply {
-            hint = "Écrire un commentaire…"
-            setPadding(48, 32, 48, 32)
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
-                    android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-        }
-        AlertDialog.Builder(activity)
-            .setTitle("Commenter")
-            .setView(input)
-            .setPositiveButton("Envoyer") { _, _ ->
-                val content = input.text.toString().trim()
-                if (content.isNotEmpty()) {
-                    vm.addComment(post, content) { success ->
-                        activity.runOnUiThread {
-                            if (success) Track.event(activity, "comment_post")
-                            Toast.makeText(activity, if (success) "Commentaire ajouté" else "Erreur réseau", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-            }
-            .setNegativeButton("Annuler", null)
-            .show()
-    }
+    /** Commentaires et réponses (feuille du bas, en direct). */
+    fun commentDialog(activity: AppCompatActivity, vm: FeedViewModel, post: Post) = Comments.open(activity, vm, post)
 
     /** Personnes à suivre (membres de mes groupes, auteurs récents), avec bouton S'abonner. */
     fun suggestions(activity: AppCompatActivity) {

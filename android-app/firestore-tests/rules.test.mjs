@@ -233,6 +233,16 @@ await ko('alice ne supprime pas le profil de bob', deleteDoc(doc(A, 'users', 'bo
 await ok('bob supprime son appareil', deleteDoc(doc(B, 'users', 'bob', 'devices', 'tok1')));
 await ok('bob supprime son profil', deleteDoc(doc(B, 'users', 'bob')));
 
+// ── Réponses aux commentaires et modération ──
+const cRef = (d, id) => doc(d, 'posts', 'p1', 'comments', id);
+await ok('bob commente (c1)', setDoc(cRef(B, 'c1'), { userId: 'bob', content: 'Super', postOwnerId: 'alice', createdAt: Timestamp.now() }));
+await ok('charlie répond à bob', setDoc(cRef(C, 'r1'), { userId: 'charlie', content: 'Oui !', postOwnerId: 'alice', parentId: 'c1', replyToName: 'Bob', createdAt: Timestamp.now() }));
+await ko('réponse avec parentId invalide', setDoc(cRef(C, 'r2'), { userId: 'charlie', content: 'x', parentId: 123, createdAt: Timestamp.now() }));
+await ko('réponse avec nom trop long', setDoc(cRef(C, 'r3'), { userId: 'charlie', content: 'x', parentId: 'c1', replyToName: 'x'.repeat(81), createdAt: Timestamp.now() }));
+await ko('bob ne supprime pas la réponse de charlie', deleteDoc(cRef(B, 'r1')));
+await ok('alice (auteure de la publication) supprime la réponse', deleteDoc(cRef(A, 'r1')));
+await ok('bob supprime son commentaire', deleteDoc(cRef(B, 'c1')));
+
 await env.cleanup();
 console.log(fails ? `\n${fails} ÉCHEC(S)` : '\nTOUS LES TESTS PASSENT');
 process.exit(fails ? 1 : 0);

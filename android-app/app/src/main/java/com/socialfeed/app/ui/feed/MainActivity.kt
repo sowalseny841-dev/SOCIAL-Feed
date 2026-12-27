@@ -310,7 +310,15 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    fun addComment(post: Post, content: String, onDone: (Boolean) -> Unit) {
+    /** Compteur local de commentaires (après une suppression dans l'écran des commentaires). */
+    fun adjustComments(postId: String, delta: Int) {
+        _posts.value = _posts.value.map { if (it.id == postId) it.copy(commentsCount = (it.commentsCount + delta).coerceAtLeast(0)) else it }
+    }
+
+    fun addComment(post: Post, content: String, onDone: (Boolean) -> Unit) = addComment(post, content, "", "", onDone)
+
+    /** parentId : commentaire auquel la réponse est rattachée (vide = nouveau commentaire). */
+    fun addComment(post: Post, content: String, parentId: String, replyToName: String, onDone: (Boolean) -> Unit) {
         val postId = post.id
         viewModelScope.launch {
             val uid = currentUserId
@@ -327,7 +335,7 @@ class FeedViewModel : ViewModel() {
                             "content" to content,
                             "postOwnerId" to post.userId,
                             "createdAt" to com.google.firebase.Timestamp.now()
-                        )
+                        ) + (if (parentId.isNotEmpty()) mapOf("parentId" to parentId, "replyToName" to replyToName.take(80)) else emptyMap())
                     ).await()
                 db.collection("posts").document(postId)
                     .update("commentsCount", com.google.firebase.firestore.FieldValue.increment(1))
