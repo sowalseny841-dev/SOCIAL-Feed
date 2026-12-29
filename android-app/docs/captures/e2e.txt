@@ -50,6 +50,16 @@
 ▶ 19. Mode sombre : contraste du tournoi
 Night mode: yes
 Night mode: no
+▶ 20. Profil et réglages
+  ✓ à l'écran : Modifier le profil
+  ✓ à l'écran : Voir les abonnés
+  ✓ à l'écran : Préférences
+  ✓ à l'écran : Apparence
+  ✓ à l'écran : Comme le téléphone
+  ✓ à l'écran : Sombre
+  ✓ à l'écran : Inviter des amis
+  ✓ à l'écran : Supprimer mon compte
+  ✓ à l'écran : À propos de SocialFeed
 Plantages : 0
   ✓ publication enregistrée
   ✓ mention J'aime enregistrée
