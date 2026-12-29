@@ -86,6 +86,11 @@ object Stories {
             val groups = runCatching { load() }.getOrDefault(emptyList())
             bar.removeAllViews()
             val mine = groups.firstOrNull { it[0].userId == me }
+            if (groups.isEmpty()) {
+                // Aucune story en cours : une simple pastille au lieu d'une grosse bulle seule
+                bar.addView(addChip(activity) { create(activity, bar, pickPhoto) })
+                return@launch
+            }
             bar.addView(bubble(activity, if (mine != null) "Ma story" else "Ajouter", "+", R.color.primary, ring = false) {
                 if (mine != null) choiceForMine(activity, bar, pickPhoto, mine) else create(activity, bar, pickPhoto)
             })
@@ -104,6 +109,26 @@ object Stories {
             .setItems(arrayOf("Voir ma story (${mine.size})", "Ajouter une story")) { _, i ->
                 if (i == 0) play(activity, listOf(mine), mine, bar, pickPhoto) else create(activity, bar, pickPhoto)
             }.show()
+    }
+
+    private fun addChip(ctx: Context, onClick: () -> Unit): View {
+        val d = { v: Int -> GroupUi.dp(ctx, v) }
+        return TextView(ctx).apply {
+            text = "＋  Ajouter une story"
+            textSize = 14f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(ctx.getColor(R.color.primary_text))
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = d(40)
+            setPadding(d(14), 0, d(16), 0)
+            background = ctx.getDrawable(R.drawable.bg_compose_pill)
+            contentDescription = "Ajouter une story"
+            isClickable = true
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, d(40)).apply {
+                setMargins(d(6), d(2), d(6), d(2))
+            }
+        }
     }
 
     private fun bubble(ctx: Context, label: String, initials: String, colorRes: Int, ring: Boolean,
@@ -130,7 +155,7 @@ object Stories {
             }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        box.addView(circle, LinearLayout.LayoutParams(d(60), d(60)))
+        box.addView(circle, LinearLayout.LayoutParams(d(56), d(56)))
         box.addView(TextView(ctx).apply {
             text = label
             textSize = 12f

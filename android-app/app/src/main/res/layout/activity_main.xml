@@ -36,8 +36,11 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:background="@color/surface"
-            android:padding="12dp"
-            android:elevation="2dp">
+            android:gravity="center_vertical"
+            android:paddingStart="12dp"
+            android:paddingEnd="4dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp">
 
             <ImageView
                 android:id="@+id/ivCurrentUserAvatar"
@@ -54,7 +57,7 @@
                 android:layout_weight="1"
                 android:text="Quoi de neuf ?"
                 android:textColor="@color/text_secondary"
-                android:background="@color/background"
+                android:background="@drawable/bg_compose_pill"
                 android:paddingStart="14dp"
                 android:paddingEnd="14dp"
                 android:gravity="center_vertical"
@@ -62,17 +65,21 @@
 
             <ImageButton
                 android:id="@+id/btnCreatePost"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:padding="12dp"
+                android:scaleType="fitCenter"
                 android:src="@drawable/ic_l_plus"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:tint="@color/primary"
-                android:layout_marginStart="8dp" />
+                android:contentDescription="Créer une publication"
+                android:layout_marginStart="4dp" />
 
         </LinearLayout>
 
         <!-- Stories (24 h) -->
         <HorizontalScrollView
+            android:id="@+id/storyScroll"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@color/surface"
@@ -83,17 +90,20 @@
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:paddingStart="6dp"
-                android:paddingTop="6dp"
+                android:paddingTop="2dp"
                 android:paddingEnd="6dp"
-                android:paddingBottom="4dp" />
+                android:paddingBottom="6dp" />
         </HorizontalScrollView>
 
         <!-- Onglets du fil -->
         <com.google.android.material.tabs.TabLayout
             android:id="@+id/tabsFeed"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="1dp"
             android:background="@color/surface"
+            app:tabIndicatorHeight="2dp"
+            app:tabIndicatorFullWidth="false"
             app:tabIndicatorColor="@color/primary"
             app:tabSelectedTextColor="@color/primary"
             app:tabTextColor="@color/text_secondary"
@@ -144,8 +154,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp" />
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp" />
 
         </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 

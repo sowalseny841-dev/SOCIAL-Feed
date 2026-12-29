@@ -434,6 +434,8 @@ class PostAdapter(
             ).toString()
         } ?: "À l'instant"
         if (post.edited) b.tvTime.text = "${b.tvTime.text} · modifiée"
+        // Le @pseudo rejoint la ligne de l'heure : une ligne de moins sous chaque publication
+        if (post.username.isNotEmpty()) b.tvTime.text = "@${post.username} · ${b.tvTime.text}"
 
         if (post.userAvatarUrl.isNotEmpty()) {
             Glide.with(b.root)
