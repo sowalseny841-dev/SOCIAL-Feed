@@ -58,12 +58,14 @@ object Media {
         "data:$contentType;base64," + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
 
     /** Photo de profil : recadrée au centre en carré de 512 px, JPEG. */
+    /** Sans Storage : 192 px (≈ 10 Ko) pour tenir dans un document Firestore et économiser les données. */
     suspend fun compressAvatar(ctx: Context, uri: Uri): ByteArray = withContext(Dispatchers.IO) {
+        val size = if (com.socialfeed.app.services.Features.STORAGE) 512 else 192
         val bmp: Bitmap = Glide.with(ctx.applicationContext).asBitmap().load(uri)
             .diskCacheStrategy(DiskCacheStrategy.NONE).skipMemoryCache(true)
-            .centerCrop().submit(512, 512).get()
+            .centerCrop().submit(size, size).get()
         val out = ByteArrayOutputStream()
-        bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
+        bmp.compress(Bitmap.CompressFormat.JPEG, if (size < 512) 75 else 85, out)
         out.toByteArray()
     }
 

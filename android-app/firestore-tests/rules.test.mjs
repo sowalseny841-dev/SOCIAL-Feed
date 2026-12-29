@@ -1,7 +1,7 @@
 // Tests des règles Firestore : rejoue les écritures exactes de GroupRepository.kt
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
 import {
-  doc, collection, collectionGroup, getDoc, deleteDoc, getDocs, setDoc, updateDoc, writeBatch, query, where, limit, orderBy,
+  Bytes, doc, collection, collectionGroup, getDoc, deleteDoc, getDocs, setDoc, updateDoc, writeBatch, query, where, limit, orderBy,
   arrayUnion, arrayRemove, increment, serverTimestamp, deleteField, Timestamp
 } from 'firebase/firestore';
 import { readFileSync } from 'node:fs';
@@ -96,6 +96,17 @@ let aliceMsg;
 await ok('alice envoie un message', sendBatch(A, 'alice', 'Match à 10h', ['alice', 'bob']).then(id => { aliceMsg = id; }));
 await ko('bob ne peut pas usurper l\'expéditeur', setDoc(doc(collection(B, 'groups', GID, 'messages')), { senderId: 'alice', senderName: 'Alice', text: 'faux', system: false, deleted: false }));
 await ko('message trop long refusé', setDoc(doc(collection(B, 'groups', GID, 'messages')), { senderId: 'bob', senderName: 'Bob', text: 'x'.repeat(2001), system: false, deleted: false }));
+
+// Photo de profil sans Storage : users/{uid}/media/avatar
+const jpeg = (n) => Bytes.fromUint8Array(new Uint8Array(n));
+await ok('alice enregistre sa photo de profil', setDoc(doc(A, 'users', 'alice', 'media', 'avatar'), { data: jpeg(9000) }));
+await ok('bob voit la photo d\'alice', getDoc(doc(B, 'users', 'alice', 'media', 'avatar')));
+await ko('sans compte : photo illisible', getDoc(doc(anon, 'users', 'alice', 'media', 'avatar')));
+await ko('bob ne peut pas changer la photo d\'alice', setDoc(doc(B, 'users', 'alice', 'media', 'avatar'), { data: jpeg(100) }));
+await ko('photo trop lourde refusée', setDoc(doc(A, 'users', 'alice', 'media', 'avatar'), { data: jpeg(70000) }));
+await ko('autre document que avatar refusé', setDoc(doc(A, 'users', 'alice', 'media', 'video'), { data: jpeg(100) }));
+await ko('champ en trop refusé', setDoc(doc(A, 'users', 'alice', 'media', 'avatar'), { data: jpeg(100), x: 1 }));
+await ok('alice retire sa photo', deleteDoc(doc(A, 'users', 'alice', 'media', 'avatar')));
 
 // ── Droits des membres ──
 await ko('bob (membre) ne renomme pas le groupe', updateDoc(doc(B, 'groups', GID), { name: 'Piraté' }));

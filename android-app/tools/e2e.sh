@@ -119,5 +119,13 @@ adb shell cmd uimode night yes; sleep 5; shot tournoi-sombre
 $UI tap "Onglet Matchs"; sleep 2; $UI tap "Terminé"; sleep 2; shot feuille-sombre; $UI back; sleep 1
 adb shell cmd uimode night no; sleep 3
 
+step "20. Profil et réglages"
+home; $UI tap "Mon profil"; sleep 4; check "Modifier le profil"; check "Voir les abonnés"; shot profil
+$UI back; sleep 2; $UI tap btnNavLogout; sleep 3; check "Préférences"; check "Apparence"; check "Comme le téléphone"; shot reglages
+$UI tap "Apparence"; sleep 1; $UI tap "Sombre"; sleep 4; check "Sombre"; shot reglages-sombre
+$UI tap "Apparence"; sleep 1; $UI tap "Comme le téléphone"; sleep 4
+scroll; scroll; check "Inviter des amis"; check "Supprimer mon compte"; shot reglages-bas
+$UI tap "À propos et mises à jour"; sleep 8; check "À propos de SocialFeed"; shot a-propos; $UI back; sleep 1
+
 adb logcat -d -b crash > $OUT/e2e-plantages.txt || true
 echo "Plantages : $(grep -c FATAL $OUT/e2e-plantages.txt)"

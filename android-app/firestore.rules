@@ -42,6 +42,16 @@ service cloud.firestore {
           && request.resource.data.token == token;
       }
 
+      // Photo de profil sans Storage (plan Spark) : une petite image JPEG, lisible par les membres
+      match /media/{docId} {
+        allow get: if signedIn();
+        allow create, update: if signedIn() && uid() == userId && docId == 'avatar'
+          && request.resource.data.keys().hasOnly(['data'])
+          && request.resource.data.data is bytes
+          && request.resource.data.data.size() < 60000;
+        allow delete: if signedIn() && uid() == userId;
+      }
+
       // Utilisateurs bloqués (liste privée)
       match /blocked/{otherId} {
         allow read, delete: if signedIn() && uid() == userId;

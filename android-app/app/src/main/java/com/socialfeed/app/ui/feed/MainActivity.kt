@@ -438,16 +438,12 @@ class PostAdapter(
         if (post.username.isNotEmpty()) b.tvTime.text = "@${post.username} · ${b.tvTime.text}"
 
         if (post.userAvatarUrl.isNotEmpty()) {
-            Glide.with(b.root)
-                .load(post.userAvatarUrl)
-                .diskCacheStrategy(DiskCacheStrategy.ALL)
-                .circleCrop()
-                .placeholder(com.socialfeed.app.R.drawable.ic_default_avatar)
-                .error(com.socialfeed.app.R.drawable.ic_default_avatar)
-                .into(b.ivAvatar)
+            com.socialfeed.app.social.Avatars.load(b.ivAvatar, post.userId, post.userAvatarUrl,
+                com.socialfeed.app.R.drawable.ic_default_avatar)
         } else {
             // Sans photo : initiales sur la couleur du membre (comme le profil et les groupes)
             Glide.with(b.root).clear(b.ivAvatar)
+            b.ivAvatar.tag = null
             b.ivAvatar.setImageDrawable(com.socialfeed.app.groups.GroupUi.initialsDrawable(
                 b.root.context, post.displayName.ifEmpty { post.username }, post.userId))
         }
@@ -491,6 +487,10 @@ class PostAdapter(
 // ── MainActivity (sans Hilt) ──────────────────────────────────────────────────
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        const val EXTRA_COMPOSE = "compose"
+    }
+
     private lateinit var binding: ActivityMainBinding
     private lateinit var viewModel: FeedViewModel
     private lateinit var adapter: PostAdapter
@@ -510,6 +510,13 @@ class MainActivity : AppCompatActivity() {
         observeData()
         setupNotifications()
         viewModel.show(viewModel.mode) // 1er affichage ; rien à recharger après une recréation
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_COMPOSE, false)) showCreatePostDialog()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // « Publier quelque chose » depuis son profil vide
+        if (intent.getBooleanExtra(EXTRA_COMPOSE, false)) showCreatePostDialog()
     }
 
     override fun onStart() {
@@ -540,8 +547,8 @@ class MainActivity : AppCompatActivity() {
         binding.ivCurrentUserAvatar.contentDescription = "Mon profil"
         lifecycleScope.launch {
             val url = runCatching { Social.profile(viewModel.currentUserId)?.avatarUrl }.getOrNull().orEmpty()
-            if (url.isNotEmpty()) Glide.with(this@MainActivity).load(url).circleCrop()
-                .placeholder(com.socialfeed.app.R.drawable.ic_default_avatar).into(binding.ivCurrentUserAvatar)
+            if (url.isNotEmpty()) com.socialfeed.app.social.Avatars.load(binding.ivCurrentUserAvatar,
+                viewModel.currentUserId, url, com.socialfeed.app.R.drawable.ic_default_avatar)
             else binding.ivCurrentUserAvatar.setImageResource(com.socialfeed.app.R.drawable.ic_default_avatar)
         }
     }

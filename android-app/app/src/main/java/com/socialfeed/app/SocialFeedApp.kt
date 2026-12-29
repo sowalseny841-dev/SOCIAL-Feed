@@ -11,6 +11,7 @@ class SocialFeedApp : Application() {
     override fun onCreate() {
         super.onCreate()
         com.socialfeed.app.services.CrashReport.install(this)
+        com.socialfeed.app.ui.account.AppSettings.applyTheme(this)
         FirebaseApp.initializeApp(this)
         // Mode démo (captures d'écran) : émulateurs Firebase de l'ordinateur hôte, pas la vraie base
         if (resources.getBoolean(R.bool.demo_emulator)) {

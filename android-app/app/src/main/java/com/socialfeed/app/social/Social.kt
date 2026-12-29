@@ -62,11 +62,21 @@ object Social {
         user(id).get().await().takeIf { it.exists() }?.let { Person.from(it) }
 
     /** Compteurs par agrégation côté serveur : pas besoin de télécharger les listes. */
-    suspend fun counts(id: String): Counts = coroutineScope {
-        val posts = async { runCatching { db.collection("posts").whereEqualTo("userId", id).count().get(AggregateSource.SERVER).await().count }.getOrDefault(0L) }
-        val followers = async { runCatching { user(id).collection("followers").count().get(AggregateSource.SERVER).await().count }.getOrDefault(0L) }
-        val following = async { runCatching { user(id).collection("following").count().get(AggregateSource.SERVER).await().count }.getOrDefault(0L) }
+    /** Hors ligne : la dernière valeur connue (gardée sur le téléphone), sinon -1 = inconnu. */
+    suspend fun counts(ctx: Context, id: String): Counts = coroutineScope {
+        val prefs = ctx.getSharedPreferences("profile_counts", Context.MODE_PRIVATE)
+        fun one(k: String, q: suspend () -> Long) = async {
+            runCatching { q() }.onSuccess { prefs.edit().putLong("$id/$k", it).apply() }
+                .getOrElse { prefs.getLong("$id/$k", -1L) }
+        }
+        val posts = one("posts") { db.collection("posts").whereEqualTo("userId", id).count().get(AggregateSource.SERVER).await().count }
+        val followers = one("followers") { user(id).collection("followers").count().get(AggregateSource.SERVER).await().count }
+        val following = one("following") { user(id).collection("following").count().get(AggregateSource.SERVER).await().count }
         Counts(posts.await(), followers.await(), following.await())
+    }
+
+    suspend fun setBio(text: String) {
+        user(uid).update("bio", text.trim().take(160)).await()
     }
 
     // ── Photo de profil : avatars/{uid}/{horodatage}.jpg (même emplacement que le site) ──
@@ -74,6 +84,12 @@ object Social {
     suspend fun setAvatar(jpeg: ByteArray): String {
         val me = uid
         require(me.isNotEmpty())
+        if (!com.socialfeed.app.services.Features.STORAGE) {
+            // Plan Spark : petite photo dans Firestore, repère léger dans le profil
+            val marker = Avatars.save(me, jpeg)
+            user(me).update(mapOf("avatarUrl" to marker, "avatarPath" to "")).await()
+            return marker
+        }
         val path = "avatars/$me/${System.currentTimeMillis()}.jpg"
         val url = com.socialfeed.app.groups.Media.upload(path, jpeg, "image/jpeg")
         try {
@@ -87,6 +103,7 @@ object Social {
 
     suspend fun removeAvatar() {
         user(uid).update(mapOf("avatarUrl" to "", "avatarPath" to "")).await()
+        Avatars.delete(uid)
     }
 
     // ── Abonnements ──────────────────────────────────────────────────────────

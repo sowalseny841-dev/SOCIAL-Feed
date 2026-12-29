@@ -79,13 +79,34 @@ class ProfileActivity : AppCompatActivity() {
         binding.swipeRefresh.setOnRefreshListener { load(); vm.loadPosts() }
 
         val own = userId == Social.uid
-        if (own && com.socialfeed.app.services.Features.STORAGE) {
+        // En attendant le réseau : initiales et compteurs provisoires plutôt qu'un en-tête vide
+        val early = if (own) com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.displayName.orEmpty() else ""
+        header.tvName.text = early
+        header.tvInitials.text = if (early.isNotBlank()) GroupUi.initials(early) else "…"
+        header.tvInitials.background = GroupUi.circle(GroupUi.colorFor(userId))
+        header.tvPosts.text = count(-1, "publication")
+        header.tvFollowers.text = count(-1, "abonné")
+        header.tvFollowing.text = count(-1, "abonnement")
+        header.tvFollowers.contentDescription = "Voir les abonnés"
+        header.tvFollowing.contentDescription = "Voir les abonnements"
+        header.btnRetry.setOnClickListener { header.errorBox.visibility = View.GONE; load(); vm.loadPosts() }
+        if (own) {
+            header.btnFirstPost.setOnClickListener {
+                startActivity(Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(MainActivity.EXTRA_COMPOSE, true))
+            }
+            header.tvBio.setOnClickListener { editBio() }
+        }
+        if (own) {
             header.tvEditPhoto.visibility = View.VISIBLE
             header.avatarBox.contentDescription = "Changer ma photo de profil"
             header.avatarBox.setOnClickListener { photoMenu() }
         }
         header.btnAccount.visibility = if (own) View.VISIBLE else View.GONE
-        header.btnAccount.setOnClickListener { startActivity(Intent(this, AccountActivity::class.java)) }
+        header.btnAccount.setOnClickListener {
+            startActivity(Intent(this, AccountActivity::class.java).putExtra(AccountActivity.EXTRA_EDIT, true))
+        }
         header.btnFollow.setOnClickListener { toggleFollow() }
         header.btnMessage.setOnClickListener { openDirect(call = null) }
         header.btnCallProfile.setOnClickListener { openDirect(call = false) }
@@ -101,7 +122,9 @@ class ProfileActivity : AppCompatActivity() {
                 }.collect { list ->
                     posts.updatePosts(list)
                     binding.swipeRefresh.isRefreshing = false
-                    header.tvNoPosts.visibility = if (list.isEmpty() && !vm.loading.value) View.VISIBLE else View.GONE
+                    val empty = list.isEmpty() && !vm.loading.value
+                    header.tvNoPosts.visibility = if (empty) View.VISIBLE else View.GONE
+                    header.btnFirstPost.visibility = if (empty && userId == Social.uid) View.VISIBLE else View.GONE
                 }
             }
         }
@@ -110,30 +133,44 @@ class ProfileActivity : AppCompatActivity() {
 
     override fun onSupportNavigateUp(): Boolean { finish(); return true }
 
+    /** Retour des Réglages (nom, bio modifiés) : en-tête actualisé. */
+    override fun onRestart() { super.onRestart(); load() }
+
     private fun load() {
         lifecycleScope.launch {
-            val p = runCatching { Social.profile(userId) }.getOrNull()
-            if (p == null) {
-                GroupUi.toast(this@ProfileActivity, "Profil introuvable")
-                binding.swipeRefresh.isRefreshing = false
+            val result = runCatching { Social.profile(userId) }
+            binding.swipeRefresh.isRefreshing = false
+            if (result.isFailure) {
+                // Hors ligne et jamais ouvert : ce n'est pas un profil inexistant
+                if (person == null) {
+                    header.tvLoadError.text = if (!com.socialfeed.app.services.Net.isOnline)
+                        "Pas de réseau : ce profil n'a pas encore pu être chargé."
+                    else "Le profil n'a pas pu être chargé."
+                    header.errorBox.visibility = View.VISIBLE
+                } else GroupUi.toast(this@ProfileActivity, "Pas de réseau : profil non actualisé")
                 return@launch
             }
+            val p = result.getOrNull()
+            if (p == null) {
+                header.tvLoadError.text = "Ce profil n'existe plus."
+                header.btnRetry.visibility = View.GONE
+                header.errorBox.visibility = View.VISIBLE
+                return@launch
+            }
+            header.errorBox.visibility = View.GONE
             person = p
-            supportActionBar?.title = p.shownName
             header.tvName.text = p.shownName
             header.tvUsername.text = if (p.username.isNotEmpty()) "@${p.username}" else ""
-            header.tvBio.text = p.bio
-            header.tvBio.visibility = if (p.bio.isBlank()) View.GONE else View.VISIBLE
+            showBio(p.bio)
             header.tvInitials.text = GroupUi.initials(p.shownName)
             header.tvInitials.background = GroupUi.circle(GroupUi.colorFor(p.uid))
             showAvatar(p.avatarUrl)
 
-            val counts = Social.counts(userId)
+            val counts = Social.counts(this@ProfileActivity, userId)
             followers = counts.followers
             header.tvPosts.text = count(counts.posts, "publication")
             header.tvFollowing.text = count(counts.following, "abonnement")
             header.tvFollowers.text = count(followers, "abonné")
-            header.tvPostsTitle.text = "Publications (${counts.posts})"
             if (userId != Social.uid) {
                 following = runCatching { Social.isFollowing(userId) }.getOrDefault(false)
                 renderFollow()
@@ -171,7 +208,9 @@ class ProfileActivity : AppCompatActivity() {
             return
         }
         header.ivAvatar.visibility = View.VISIBLE
-        Glide.with(this).load(url).circleCrop().into(header.ivAvatar)
+        com.socialfeed.app.social.Avatars.load(header.ivAvatar, userId, url, android.R.color.transparent) {
+            header.ivAvatar.visibility = View.GONE
+        }
     }
 
     // ── Photo de profil (son propre profil) ──────────────────────────────────
@@ -220,8 +259,43 @@ class ProfileActivity : AppCompatActivity() {
         }
     }
 
+    private fun showBio(bio: String) {
+        val own = userId == Social.uid
+        header.tvBio.text = if (bio.isBlank() && own) "＋ Ajouter une bio" else bio
+        header.tvBio.setTextColor(getColor(if (bio.isBlank()) R.color.primary_text else R.color.text_primary))
+        header.tvBio.visibility = if (bio.isBlank() && !own) View.GONE else View.VISIBLE
+        header.tvBio.contentDescription = if (bio.isBlank() && own) "Ajouter une bio" else null
+    }
+
+    /** Bio courte (160 caractères), modifiable en touchant le texte sur son propre profil. */
+    private fun editBio() {
+        val pad = GroupUi.dp(this, 20)
+        val input = android.widget.EditText(this).apply {
+            setText(person?.bio.orEmpty())
+            hint = "Ex. : Supporter du Horoya, organisateur de tournois à Kaloum"
+            filters = arrayOf(android.text.InputFilter.LengthFilter(160))
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
+        val box = android.widget.FrameLayout(this).apply { setPadding(pad, pad / 2, pad, 0); addView(input) }
+        AlertDialog.Builder(this)
+            .setTitle("Ma bio")
+            .setView(box)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val text = input.text.toString().trim()
+                lifecycleScope.launch {
+                    runCatching { Social.setBio(text) }
+                        .onSuccess { person = person?.copy(bio = text); showBio(text) }
+                        .onFailure { GroupUi.toast(this@ProfileActivity, GroupUi.errorText(it)) }
+                }
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
+    /** -1 : valeur inconnue (hors ligne, jamais chargée) → « — ». */
     private fun count(n: Long, word: String): CharSequence {
-        val num = n.toString()
+        val num = if (n < 0) "—" else n.toString()
         return SpannableStringBuilder("$num\n$word${if (n > 1) "s" else ""}").apply {
             setSpan(StyleSpan(android.graphics.Typeface.BOLD), 0, num.length, 0)
             setSpan(RelativeSizeSpan(1.3f), 0, num.length, 0)
@@ -229,9 +303,17 @@ class ProfileActivity : AppCompatActivity() {
     }
 
     private fun renderFollow() {
-        header.btnFollow.text = if (following) "Abonné" else "S'abonner"
-        header.btnFollow.setBackgroundColor(getColor(if (following) R.color.background else R.color.primary))
-        header.btnFollow.setTextColor(getColor(if (following) R.color.text_primary else R.color.white))
+        // Abonné : bouton à contour avec une coche (on voit qu'on peut toucher pour se désabonner)
+        val b = header.btnFollow
+        b.text = if (following) "Abonné" else "S'abonner"
+        b.contentDescription = if (following) "Abonné. Toucher pour se désabonner" else "S'abonner"
+        b.backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(if (following) R.color.surface else R.color.primary_fill))
+        b.setTextColor(getColor(if (following) R.color.text_primary else R.color.white))
+        b.strokeWidth = if (following) GroupUi.dp(this, 1) else 0
+        b.strokeColor = android.content.res.ColorStateList.valueOf(getColor(R.color.line))
+        if (following) { b.setIconResource(R.drawable.ic_l_check); b.iconTint = android.content.res.ColorStateList.valueOf(getColor(R.color.primary_text)) }
+        else b.icon = null
+        b.iconGravity = com.google.android.material.button.MaterialButton.ICON_GRAVITY_TEXT_START
         header.tvFollowers.text = count(followers, "abonné")
     }
 

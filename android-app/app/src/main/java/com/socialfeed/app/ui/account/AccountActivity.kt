@@ -35,9 +35,15 @@ import kotlinx.coroutines.tasks.await
 /** Profil et compte : notifications, personnes bloquées, déconnexion, suppression du compte. */
 class AccountActivity : AppCompatActivity() {
 
+    companion object {
+        /** Ouvrir directement la fenêtre « Modifier mon profil » (bouton du profil). */
+        const val EXTRA_EDIT = "edit"
+    }
+
     private lateinit var binding: ActivityAccountBinding
     private val auth get() = FirebaseAuth.getInstance()
     private val db get() = FirebaseFirestore.getInstance()
+    private var bio = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,14 +52,24 @@ class AccountActivity : AppCompatActivity() {
         setContentView(binding.root)
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        supportActionBar?.title = "Mon compte"
+        supportActionBar?.title = "Réglages"
 
         binding.tvEmail.text = user.email.orEmpty()
         showProfile(user.displayName ?: "", "")
         lifecycleScope.launch {
             runCatching { GroupRepository.me() }.onSuccess { showProfile(it.displayName, it.username) }
+            runCatching { Social.profile(user.uid)?.bio }.getOrNull()?.let { bio = it }
         }
         binding.btnEditProfile.setOnClickListener { editProfile() }
+        binding.rowProfile.setOnClickListener {
+            com.socialfeed.app.ui.feed.ProfileActivity.open(this, user.uid)
+        }
+        binding.tvThemeValue.text = AppSettings.themeLabel(this)
+        binding.rowTheme.setOnClickListener { AppSettings.chooseTheme(this) { binding.tvThemeValue.text = AppSettings.themeLabel(this) } }
+        binding.rowHelp.setOnClickListener { AppSettings.help(this) }
+        binding.rowShare.setOnClickListener { AppSettings.invite(this) }
+        binding.rowUpdate.setOnClickListener { checkUpdate() }
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_EDIT, false)) editProfile()
         binding.swDataSaver.isChecked = com.socialfeed.app.ui.feed.DataSaver.isOn(this)
         binding.swDataSaver.setOnCheckedChangeListener { _, on -> com.socialfeed.app.ui.feed.DataSaver.set(this, on) }
 
@@ -72,9 +88,7 @@ class AccountActivity : AppCompatActivity() {
         }
         binding.btnLogout.setOnClickListener { logout() }
         binding.btnDeleteAccount.setOnClickListener { confirmDelete() }
-        binding.tvVersion.text = runCatching {
-            "SocialFeed " + packageManager.getPackageInfo(packageName, 0).versionName
-        }.getOrDefault("SocialFeed")
+        binding.tvVersion.text = "Version ${currentVersion()} · toucher pour rechercher une mise à jour"
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -94,6 +108,29 @@ class AccountActivity : AppCompatActivity() {
 
     override fun onSupportNavigateUp(): Boolean { finish(); return true }
 
+    private fun currentVersion() = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+
+    /** À propos + recherche de mise à jour (l'appli est installée hors Play Store). */
+    private fun checkUpdate() {
+        val current = currentVersion()
+        binding.tvVersion.text = "Version $current · recherche en cours…"
+        lifecycleScope.launch {
+            val latest = AppSettings.latest()
+            binding.tvVersion.text = "Version $current · toucher pour rechercher une mise à jour"
+            val about = "SocialFeed $current\nRéseau social léger : fil, groupes, appels et tournois, pensé pour les connexions faibles."
+            val b = AlertDialog.Builder(this@AccountActivity).setTitle("À propos de SocialFeed")
+            when {
+                latest == null -> b.setMessage("$about\n\nImpossible de vérifier les mises à jour : pas de réseau.")
+                    .setPositiveButton("Fermer", null)
+                AppSettings.isNewer(latest.first, current) -> b.setMessage("$about\n\nNouvelle version disponible : ${latest.first}.")
+                    .setPositiveButton("Télécharger") { _, _ -> AppSettings.open(this@AccountActivity, latest.second) }
+                    .setNegativeButton("Plus tard", null)
+                else -> b.setMessage("$about\n\nVous avez la dernière version.").setPositiveButton("Fermer", null)
+            }
+            b.show()
+        }
+    }
+
     /** Changer le nom affiché et l'identifiant (@pseudo unique), puis mettre à jour ses publications. */
     private fun editProfile() {
         val uid = auth.currentUser?.uid ?: return
@@ -108,6 +145,12 @@ class AccountActivity : AppCompatActivity() {
             setText(binding.tvUsername.text.toString().removePrefix("@"))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
         }
+        val bioIn = EditText(this).apply {
+            hint = "Bio (facultatif, 160 caractères)"
+            setText(bio)
+            filters = arrayOf(android.text.InputFilter.LengthFilter(160))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        }
         val help = TextView(this).apply {
             text = "3 à 20 caractères : lettres, chiffres, point ou tiret bas."
             setTextColor(getColor(com.socialfeed.app.R.color.text_secondary))
@@ -116,7 +159,7 @@ class AccountActivity : AppCompatActivity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
-            addView(nameIn); addView(userIn); addView(help)
+            addView(nameIn); addView(userIn); addView(help); addView(bioIn)
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle("Modifier mon profil")
@@ -129,6 +172,7 @@ class AccountActivity : AppCompatActivity() {
             save.setOnClickListener {
                 val name = nameIn.text.toString().trim()
                 val user = userIn.text.toString().trim().removePrefix("@").lowercase()
+                val newBio = bioIn.text.toString().trim()
                 when {
                     name.length !in 2..60 -> { nameIn.error = "2 à 60 caractères"; return@setOnClickListener }
                     !Regex("^[a-z0-9._]{3,20}$").matches(user) -> { userIn.error = "3 à 20 : lettres, chiffres, . ou _"; return@setOnClickListener }
@@ -139,7 +183,7 @@ class AccountActivity : AppCompatActivity() {
                         val taken = db.collection("users").whereEqualTo("username", user).limit(2).get().await()
                             .documents.any { it.id != uid }
                         if (taken) return@runCatching false
-                        db.collection("users").document(uid).update(mapOf("displayName" to name, "username" to user,
+                        db.collection("users").document(uid).update(mapOf("displayName" to name, "username" to user, "bio" to newBio,
                             "nameKeys" to com.socialfeed.app.ui.feed.SearchKeys.forUser(name, user))).await()
                         runCatching {
                             auth.currentUser?.updateProfile(com.google.firebase.auth.UserProfileChangeRequest.Builder()
@@ -156,7 +200,7 @@ class AccountActivity : AppCompatActivity() {
                     }
                     save.isEnabled = true
                     when (result.getOrNull()) {
-                        true -> { showProfile(name, user); dialog.dismiss(); GroupUi.toast(this@AccountActivity, "Profil mis à jour") }
+                        true -> { bio = newBio; showProfile(name, user); dialog.dismiss(); GroupUi.toast(this@AccountActivity, "Profil mis à jour") }
                         false -> userIn.error = "Cet identifiant est déjà pris"
                         null -> GroupUi.toast(this@AccountActivity, "Enregistrement impossible, vérifiez la connexion")
                     }
@@ -295,7 +339,7 @@ class AccountActivity : AppCompatActivity() {
         }
         Social.deleteMyData()
         val userRef = db.collection("users").document(uid)
-        for (sub in listOf("devices", "blocked")) {
+        for (sub in listOf("devices", "blocked", "media")) {
             runCatching { userRef.collection(sub).get().await().documents.forEach { it.reference.delete().await() } }
         }
         runCatching {

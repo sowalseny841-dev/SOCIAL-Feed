@@ -77,6 +77,7 @@
         android:gravity="center"
         android:textColor="@color/text_primary"
         android:textSize="15sp"
+        android:minHeight="32dp"
         android:visibility="gone" />
 
     <LinearLayout
@@ -92,11 +93,13 @@
         <TextView
             android:id="@+id/tvFollowers"
             style="@style/ProfileCount"
+            android:textColor="@color/primary_text"
             android:background="?attr/selectableItemBackground" />
 
         <TextView
             android:id="@+id/tvFollowing"
             style="@style/ProfileCount"
+            android:textColor="@color/primary_text"
             android:background="?attr/selectableItemBackground" />
     </LinearLayout>
 
@@ -107,6 +110,7 @@
         android:layout_marginTop="14dp"
         android:textSize="16sp"
         android:textAllCaps="false"
+        android:letterSpacing="0"
         android:visibility="gone"
         android:insetTop="0dp"
         android:insetBottom="0dp" />
@@ -128,6 +132,7 @@
             android:layout_weight="1"
             android:text="Message"
             android:textAllCaps="false"
+        android:letterSpacing="0"
             android:textSize="16sp"
             app:icon="@drawable/ic_l_chat" app:iconSize="18dp" app:iconPadding="8dp" app:iconGravity="textStart" />
 
@@ -160,10 +165,41 @@
         android:layout_width="match_parent"
         android:layout_height="52dp"
         android:layout_marginTop="14dp"
-        android:text="Mon compte et paramètres"
+        android:text="Modifier le profil"
         android:textAllCaps="false"
+        android:letterSpacing="0"
         android:visibility="gone"
-            app:icon="@drawable/ic_l_settings" app:iconSize="18dp" app:iconPadding="8dp" app:iconGravity="textStart" />
+            app:icon="@drawable/ic_l_edit" app:iconSize="18dp" app:iconPadding="8dp" app:iconGravity="textStart" />
+
+    <!-- Pas de réseau et profil jamais ouvert : message clair et nouvel essai -->
+    <LinearLayout
+        android:id="@+id/errorBox"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvLoadError"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="Pas de réseau : ce profil n'a pas encore pu être chargé."
+            android:textColor="@color/text_secondary"
+            android:textSize="15sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnRetry"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="wrap_content"
+            android:layout_height="52dp"
+            android:layout_marginTop="8dp"
+            android:text="Réessayer"
+            android:textAllCaps="false"
+            android:letterSpacing="0" />
+    </LinearLayout>
 
     <TextView
         android:id="@+id/tvPostsTitle"
@@ -183,4 +219,16 @@
         android:text="Aucune publication pour l'instant."
         android:textColor="@color/text_secondary"
         android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnFirstPost"
+        android:layout_width="wrap_content"
+        android:layout_height="52dp"
+        android:layout_gravity="start"
+        android:layout_marginTop="8dp"
+        android:text="Publier quelque chose"
+        android:textAllCaps="false"
+        android:letterSpacing="0"
+        android:visibility="gone"
+        app:icon="@drawable/ic_l_plus" app:iconSize="18dp" app:iconPadding="8dp" />
 </LinearLayout>
