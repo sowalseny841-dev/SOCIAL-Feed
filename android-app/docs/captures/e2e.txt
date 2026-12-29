@@ -32,7 +32,7 @@
   ✓ à l'écran : 3 pts
   ✓ à l'écran : en position de qualification
   ✓ à l'écran : MEILLEURS BUTEURS
-  ✗ absent de l'écran : —  1
+  ✓ à l'écran : , 1 but
 ▶ 14. Fin des poules : les 2 autres matchs (0 – 0)
 ▶ 15. Phase finale (1 poule → finale entre les 2 premiers), finale jouée 1 – 0
   ✓ à l'écran : Finale
