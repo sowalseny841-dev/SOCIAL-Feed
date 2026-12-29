@@ -23,17 +23,22 @@
 ▶ 12. Tirage au sort (3 équipes validées → 1 poule, Dixinn Stars non validée exclue)
   ✓ à l'écran : Qui peut créer des tournois
   ✓ à l'écran : POULE A
+  ✓ à l'écran : Aucun match joué
   ✓ à l'écran : journée 1
 ▶ 13. Match en direct : coup d'envoi, but à domicile, fin du match
   ✓ à l'écran : EN DIRECT
   ✓ à l'écran : Score 1 à 0
   ✓ à l'écran : Match terminé
   ✓ à l'écran : 3 pts
+  ✓ à l'écran : en position de qualification
   ✓ à l'écran : MEILLEURS BUTEURS
-  ✓ à l'écran : —  1
+  ✗ absent de l'écran : —  1
 ▶ 14. Fin des poules : les 2 autres matchs (0 – 0)
 ▶ 15. Phase finale (1 poule → finale entre les 2 premiers), finale jouée 1 – 0
   ✓ à l'écran : Finale
+  ✓ à l'écran : EN DIRECT
+  ✓ à l'écran : En attente de réseau
+  ✓ but envoyé au retour du réseau
 ▶ 16. Clôture : champion annoncé et publié dans le fil
   ✓ à l'écran : Champion :
 ▶ 17. Affiche du tournoi à partager
