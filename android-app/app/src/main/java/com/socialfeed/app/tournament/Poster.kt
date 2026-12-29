@@ -78,9 +78,11 @@ object Poster {
         val band = RectF(70f, y + 60f, w - 70f, y + 230f)
         c.drawRoundRect(band, 40f, 40f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(249, 168, 37) })
         txt(status, 46f, y + 100f, bold = true, color = Color.rgb(33, 33, 33))
-        txt("${teams.size} équipe${if (teams.size > 1) "s" else ""} · 5 à 10 joueurs · poules puis élimination directe", 38f, y + 280f)
-        txt("Inscris ton équipe et suis tout en direct sur", 40f, h - 260f)
-        txt("SocialFeed", 76f, h - 205f, bold = true, color = Color.rgb(249, 168, 37))
+        val infoEnd = txt("${teams.size} équipe${if (teams.size > 1) "s" else ""} · poules puis élimination directe", 38f, y + 280f)
+        // Le bas de l'affiche ne chevauche jamais le texte au-dessus
+        val bottom = maxOf(h - 270f, infoEnd + 50f)
+        val next = txt("Inscris ton équipe et suis tout en direct sur", 40f, bottom)
+        txt("SocialFeed", 76f, next + 6f, bold = true, color = Color.rgb(249, 168, 37))
         return bmp
     }
 }
