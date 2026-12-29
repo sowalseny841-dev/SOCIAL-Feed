@@ -73,7 +73,7 @@ $UI tap "But pour"; sleep 2; $UI pick 0; sleep 4; check "Score 1 à 0"; shot feu
 $UI tap "Fin du match"; sleep 2; $UI tap "Terminer"; sleep 4; check "Match terminé"
 $UI back; sleep 1
 $UI tap "Onglet Poules"; sleep 2; check "3 pts"; check "en position de qualification"; shot classement
-$UI tap "Onglet Buteurs"; sleep 2; check "MEILLEURS BUTEURS"; check "—  1"; shot buteurs
+$UI tap "Onglet Buteurs"; sleep 2; check "MEILLEURS BUTEURS"; check ", 1 but"; shot buteurs
 
 step "14. Fin des poules : les 2 autres matchs (0 – 0)"
 $UI tap "Onglet Matchs"; sleep 2
