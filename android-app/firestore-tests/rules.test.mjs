@@ -431,6 +431,13 @@ await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where
   await ko('l\'arbitre ne change pas l\'horaire', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { field: 'Terrain 9' }));
   await ko('score négatif refusé', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { awayScore: -1 }));
   await ko('l\'arbitre ne nomme pas d\'arbitre', updateDoc(doc(D, 'tournaments', 'T'), { refereeIds: ['dave', 'bob'] }));
+  // Page publique : lecture sans compte du tournoi et des matchs, rien d'autre
+  await ok('visiteur sans compte : lit le tournoi', getDoc(doc(anon, 'tournaments', 'T')));
+  await ok('visiteur sans compte : lit les matchs', getDocs(collection(anon, 'tournaments', 'T', 'matches')));
+  await ko('visiteur sans compte : ne lit pas les équipes', getDocs(collection(anon, 'tournaments', 'T', 'teams')));
+  await ko('visiteur sans compte : ne lit pas les places', getDocs(collection(anon, 'tournaments', 'T', 'entries')));
+  await ko('visiteur sans compte : ne modifie pas un score', updateDoc(doc(anon, 'tournaments', 'T', 'matches', 'm1'), { homeScore: 5 }));
+  await ko('visiteur sans compte : ne modifie pas le tournoi', updateDoc(doc(anon, 'tournaments', 'T'), { name: 'Piraté' }));
   await ko('vainqueur qui n\'a pas joué le match', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { winnerId: 'autre' }));
   await ok('l\'arbitre siffle la fin (vainqueur aux tirs au but)', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { status: 'termine', endedAt: serverTimestamp(), winnerId: 'dixinn', penalties: true }));
   await ko('bob (coach) ne corrige pas le score', updateDoc(doc(B, 'tournaments', 'T', 'matches', 'm1'), { homeScore: 5 }));

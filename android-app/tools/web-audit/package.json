@@ -1,0 +1,15 @@
+{
+  "name": "socialfeed-web-audit",
+  "private": true,
+  "type": "module",
+  "description": "Analyse de la page publique : captures (Playwright), polices et icônes, accessibilité (axe-core), performance (Lighthouse).",
+  "scripts": {
+    "audit": "node audit.mjs"
+  },
+  "devDependencies": {
+    "axe-core": "4.10.2",
+    "lighthouse": "12.3.0",
+    "playwright": "1.49.1",
+    "firebase-admin": "12.7.0"
+  }
+}

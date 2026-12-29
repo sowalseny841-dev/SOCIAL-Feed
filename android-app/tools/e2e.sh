@@ -102,6 +102,7 @@ $UI tap "Clôturer et annoncer le champion"; sleep 2; $UI tap "Clôturer et publ
 check "Champion :"; shot palmares
 
 step "17. Affiche du tournoi à partager"
+$UI tap "Plus d'actions"; sleep 1; $UI tap "Partager le suivi en direct"; sleep 4; shot partage-lien; $UI back; sleep 2
 $UI tap "Plus d'actions"; sleep 1; $UI tap "Partager l'affiche du tournoi"; sleep 4; shot partage-affiche; $UI back; sleep 2
 adb exec-out run-as com.socialfeed.app cat cache/affiche-tournoi.png > $OUT/e2e-affiche.png || true
 

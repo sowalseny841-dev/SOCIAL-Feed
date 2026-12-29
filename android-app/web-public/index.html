@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tournoi en direct · SocialFeed</title>
+<meta name="description" content="Scores en direct, calendrier, classements et buteurs du tournoi de football 5×5. Suivez tout sur SocialFeed.">
+<meta property="og:title" content="⚽ Tournoi en direct · SocialFeed">
+<meta property="og:description" content="Scores en direct, classements et buteurs. Ouvrez le lien pour suivre le tournoi.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0B6E55">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  /* Polices du téléphone : rien à télécharger (connexions lentes) */
+  :root {
+    --bg: #F5F4F0; --surface: #FFFFFF; --text: #1C1C1A; --muted: #5F5E58; --line: #E4E2DC;
+    --brand: #0B6E55; --brand-text: #0B6E55; --brand-soft: #E3F0EA; --on-brand: #FFFFFF;
+    --live: #B42318; --gold: #F9A825; --radius: 14px;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121413; --surface: #1C1F1D; --text: #ECEBE6; --muted: #A9A8A1; --line: #2F3431;
+      --brand: #137A5D; --brand-text: #3DBF96; --brand-soft: #173A2F; --live: #F07A6B;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  }
+  header {
+    background: var(--brand); color: var(--on-brand);
+    padding: calc(14px + env(safe-area-inset-top)) 16px 16px;
+  }
+  /* Barre de marque : logo et lien vers l'appli */
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; }
+  .logo { display: inline-flex; align-items: center; gap: 8px; color: var(--on-brand); text-decoration: none; font-weight: 800; font-size: 17px; min-height: 48px; }
+  .logo svg { width: 28px; height: 28px; }
+  .get { color: var(--on-brand); font-weight: 700; font-size: 14px; text-decoration: none; border: 1px solid rgba(255,255,255,.7);
+    border-radius: 20px; padding: 0 14px; min-height: 48px; display: inline-flex; align-items: center; }
+  h1 { font-size: 22px; line-height: 1.2; margin: 0; }
+  .meta { margin: 6px 0 0; font-size: 15px; }
+  main { max-width: 640px; margin: 0 auto; padding: 12px 12px 40px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  h2, h3 {
+    font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+    margin: 20px 4px 8px;
+  }
+  .card { background: var(--surface); border-radius: var(--radius); padding: 12px 14px; margin: 0 0 10px; }
+  .champion { background: var(--brand); color: var(--on-brand); }
+  .champion strong { font-size: 19px; }
+  .champion p { margin: 4px 0 0; }
+  .when { font-size: 13px; color: var(--muted); margin: 0 0 2px; }
+  .teams { font-size: 17px; font-weight: 700; margin: 0; display: flex; gap: 8px; align-items: baseline; }
+  .teams .score { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .state { font-size: 13px; margin: 2px 0 0; color: var(--muted); }
+  .state.live { color: var(--live); font-weight: 700; }
+  .events { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .events li { padding: 2px 0; }
+  /* Tableau d'affichage du match en direct */
+  .board { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; text-align: center; gap: 8px; }
+  .board .n { font-size: 44px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .board .name { font-weight: 700; font-size: 15px; margin-top: 4px; }
+  .board .dash { font-size: 28px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th { font-weight: 600; color: var(--muted); text-align: center; padding: 6px 2px; }
+  th:first-child, td:first-child { text-align: left; }
+  td { text-align: center; padding: 8px 2px; font-weight: 600; border-top: 1px solid var(--line); }
+  td:last-child { font-weight: 800; }
+  tr.q td { background: var(--brand-soft); }
+  .note { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+  .scorer { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+  .scorer:first-child { border-top: 0; }
+  .scorer small { display: block; color: var(--muted); font-size: 13px; }
+  .scorer b { font-size: 17px; white-space: nowrap; }
+  .cta {
+    display: block; text-align: center; text-decoration: none; font-weight: 700; font-size: 16px;
+    background: var(--brand); color: var(--on-brand); border-radius: 24px; padding: 14px 16px; min-height: 48px; margin: 20px 0 8px;
+  }
+  .cta:focus-visible, a:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+  .status { font-size: 13px; color: var(--muted); text-align: center; margin: 8px 0 0; }
+  .empty { color: var(--muted); margin: 0; }
+  @media (prefers-reduced-motion: no-preference) { .pulse { animation: pulse 1.6s ease-in-out infinite; } }
+  @keyframes pulse { 50% { opacity: .45; } }
+</style>
+</head>
+<body>
+<header>
+  <nav class="bar" aria-label="SocialFeed">
+    <a class="logo" href="https://github.com/sowalseny841-dev/SOCIAL-Feed/releases/latest"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#fff"/><path d="M16 14h32a8 8 0 0 1 8 8v16a8 8 0 0 1-8 8H30l-10 8v-8h-4a8 8 0 0 1-8-8V22a8 8 0 0 1 8-8z" fill="#0B6E55"/><text x="32" y="38" font-family="system-ui,sans-serif" font-size="22" font-weight="800" text-anchor="middle" fill="#fff">S</text></svg>SocialFeed</a>
+    <a class="get" href="https://github.com/sowalseny841-dev/SOCIAL-Feed/releases/latest">Installer l'appli</a>
+  </nav>
+  <h1 id="title">Tournoi</h1>
+  <p class="meta" id="meta">Chargement…</p>
+</header>
+<main id="main" aria-live="polite">
+  <p class="card empty">Chargement du tournoi…</p>
+</main>
+<script>
+"use strict";
+// Lecture publique des données (règles Firestore : tournoi et matchs lisibles sans compte).
+// API REST : pas de bibliothèque à télécharger. ?emu=hôte:port&project=… pour les tests sur émulateur.
+const qs = new URLSearchParams(location.search);
+const PROJECT = qs.get("project") || "social-feed-60bab";
+const BASE = (qs.get("emu") ? "http://" + qs.get("emu") : "https://firestore.googleapis.com") +
+  "/v1/projects/" + PROJECT + "/databases/(default)/documents/";
+const APP = "https://github.com/sowalseny841-dev/SOCIAL-Feed/releases/latest";
+const tid = (location.pathname.match(/\/t\/([A-Za-z0-9_-]{1,64})/) || [])[1] || qs.get("t") || "";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Valeurs Firestore REST → JS
+function val(v) {
+  if (!v) return null;
+  if ("stringValue" in v) return v.stringValue;
+  if ("integerValue" in v) return Number(v.integerValue);
+  if ("doubleValue" in v) return v.doubleValue;
+  if ("booleanValue" in v) return v.booleanValue;
+  if ("timestampValue" in v) return new Date(v.timestampValue);
+  if ("nullValue" in v) return null;
+  if ("arrayValue" in v) return (v.arrayValue.values || []).map(val);
+  if ("mapValue" in v) return obj(v.mapValue.fields || {});
+  return null;
+}
+const obj = (f) => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, val(v)]));
+const docOf = (d) => Object.assign({ id: d.name.split("/").pop() }, obj(d.fields || {}));
+
+async function get(path) {
+  const r = await fetch(BASE + path, { cache: "no-store" });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return r.json();
+}
+
+const day = (d) => d ? d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }) : "Date à fixer";
+const hour = (d) => d ? d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "--:--";
+const minute = (m) => m.startedAt ? Math.min(99, Math.max(1, Math.floor((Date.now() - m.startedAt) / 60000) + 1)) : 1;
+const PHASES = { finale: "🏆 Finale", demi: "Demi-finale", quart: "Quart de finale", huitieme: "8e de finale" };
+const label = (m) => m.phase === "poule" ? `Poule ${m.pool} · journée ${m.round}` : (PHASES[m.phase] || m.phase);
+const icon = (t) => ({ but: "⚽", jaune: "🟨", rouge: "🟥" }[t] || "•");
+const nameOf = (m, id) => id === m.homeId ? m.homeName : id === m.awayId ? m.awayName : "";
+
+// Classement : mêmes règles que l'appli (3/1/0, différence, buts marqués, nom)
+function standings(ids, names, ms) {
+  const t = Object.fromEntries(ids.map((id) => [id, { id, name: names[id] || "Équipe", j: 0, g: 0, n: 0, p: 0, bp: 0, bc: 0 }]));
+  ms.filter((m) => m.status === "termine" && m.homeScore != null && m.awayScore != null).forEach((m) => {
+    const h = t[m.homeId], a = t[m.awayId]; if (!h || !a) return;
+    h.j++; a.j++; h.bp += m.homeScore; h.bc += m.awayScore; a.bp += m.awayScore; a.bc += m.homeScore;
+    if (m.homeScore > m.awayScore) { h.g++; a.p++; } else if (m.homeScore < m.awayScore) { a.g++; h.p++; } else { h.n++; a.n++; }
+  });
+  const pts = (s) => s.g * 3 + s.n;
+  return Object.values(t).sort((x, y) => pts(y) - pts(x) || (y.bp - y.bc) - (x.bp - x.bc) || y.bp - x.bp ||
+    x.name.toLowerCase().localeCompare(y.name.toLowerCase())).map((s) => Object.assign(s, { pts: pts(s), diff: s.bp - s.bc }));
+}
+
+function matchCard(m, withEvents) {
+  const scored = m.homeScore != null && m.awayScore != null;
+  const state = m.status === "en_direct" ? `<p class="state live"><span class="pulse" aria-hidden="true">🔴</span> EN DIRECT · ${minute(m)}'</p>`
+    : m.status === "termine" ? `<p class="state">Terminé${m.penalties ? " · " + esc(nameOf(m, m.winnerId)) + " qualifié aux tirs au but" : ""}</p>`
+    : `<p class="state">À jouer</p>`;
+  const evs = (m.events || []).slice().sort((a, b) => a.minute - b.minute);
+  return `<article class="card">
+    <p class="when">${hour(m.at)} · ${esc(label(m))}${m.field ? " · " + esc(m.field) : ""}</p>
+    <p class="teams"><span>${esc(m.homeName)}</span><span class="score">${scored ? m.homeScore + " – " + m.awayScore : "–"}</span><span>${esc(m.awayName)}</span></p>
+    ${state}
+    ${withEvents && evs.length ? `<ul class="events">${evs.map((e) => `<li>${e.minute}' ${icon(e.type)} ${esc(e.playerName)} (${esc(nameOf(m, e.teamId))})</li>`).join("")}</ul>` : ""}
+  </article>`;
+}
+
+function board(m) {
+  const evs = (m.events || []).slice().sort((a, b) => a.minute - b.minute);
+  return `<article class="card" aria-label="Score : ${esc(m.homeName)} ${m.homeScore ?? 0}, ${esc(m.awayName)} ${m.awayScore ?? 0}">
+    <p class="when">${esc(label(m))}${m.field ? " · " + esc(m.field) : ""}</p>
+    <div class="board">
+      <div><div class="n">${m.homeScore ?? 0}</div><div class="name">${esc(m.homeName)}</div></div>
+      <div class="dash" aria-hidden="true">–</div>
+      <div><div class="n">${m.awayScore ?? 0}</div><div class="name">${esc(m.awayName)}</div></div>
+    </div>
+    <p class="state live" style="text-align:center"><span class="pulse" aria-hidden="true">🔴</span> EN DIRECT · ${minute(m)}'</p>
+    ${evs.length ? `<ul class="events">${evs.map((e) => `<li>${e.minute}' ${icon(e.type)} ${esc(e.playerName)} (${esc(nameOf(m, e.teamId))})</li>`).join("")}</ul>` : ""}
+  </article>`;
+}
+
+function render(t, ms) {
+  document.title = `${t.name} · en direct · SocialFeed`;
+  $("title").textContent = t.name;
+  const status = t.status === "termine" ? "Terminé" : t.status === "en_cours" ? "En cours"
+    : (t.regDeadline && t.regDeadline > new Date() ? "Inscriptions ouvertes" : "Inscriptions closes");
+  $("meta").textContent = `📍 ${t.place || "Lieu à préciser"} · ${t.startAt ? t.startAt.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "long" }) : ""} · ${status}`;
+  ms.sort((a, b) => (a.at || 0) - (b.at || 0) || String(a.pool).localeCompare(String(b.pool)));
+  const names = {};
+  ms.forEach((m) => { names[m.homeId] = m.homeName; names[m.awayId] = m.awayName; });
+  let h = "";
+
+  if (t.status === "termine" && t.championName) {
+    h += `<section class="card champion" aria-label="Palmarès"><strong>🏆 Champion : ${esc(t.championName)}</strong>
+      ${t.finalistName ? `<p>🥈 Finaliste : ${esc(t.finalistName)}</p>` : ""}
+      ${t.topScorer ? `<p>⚽ Meilleur buteur : ${esc(t.topScorer)}</p>` : ""}</section>`;
+  }
+  if (!ms.length) {
+    h += `<section class="card"><p class="empty">${t.status === "inscriptions"
+      ? `Inscriptions jusqu'au ${t.regDeadline ? day(t.regDeadline) : "—"}. Le calendrier sera publié après le tirage au sort.`
+      : "Le calendrier n'est pas encore publié."}</p></section>`;
+  }
+  const live = ms.filter((m) => m.status === "en_direct");
+  if (live.length) h += `<h2>🔴 En direct</h2>` + live.map(board).join("");
+  else {
+    const next = t.status === "en_cours" && ms.find((m) => m.status === "prevu");
+    if (next) h += `<h2>Prochain match</h2>` + matchCard(next, false);
+  }
+
+  // Classements des poules
+  const pools = t.pools || {};
+  Object.keys(pools).sort().forEach((p) => {
+    const pm = ms.filter((m) => m.phase === "poule" && m.pool === p);
+    const played = pm.filter((m) => m.status === "termine").length;
+    const rows = standings(pools[p] || [], names, pm);
+    h += `<h2>Poule ${esc(p)}</h2><section class="card"><table>
+      <caption class="sr">Classement de la poule ${esc(p)}</caption>
+      <thead><tr><th scope="col">Équipe</th><th scope="col" title="Joués">J</th><th scope="col" title="Gagnés">G</th><th scope="col" title="Nuls">N</th><th scope="col" title="Perdus">P</th><th scope="col" title="Différence de buts">Diff</th><th scope="col">Pts</th></tr></thead>
+      <tbody>${rows.map((s, i) => `<tr class="${i < 2 && played > 0 ? "q" : ""}"><td>${i + 1}. ${esc(s.name)}</td><td>${s.j}</td><td>${s.g}</td><td>${s.n}</td><td>${s.p}</td><td>${s.diff > 0 ? "+" : ""}${s.diff}</td><td>${s.pts}</td></tr>`).join("")}</tbody>
+    </table><p class="note">${played === 0 ? "Aucun match joué · les 2 premières se qualifient"
+      : played < pm.length ? `${played}/${pm.length} matchs joués · en vert : en position de qualification` : "Poule terminée · en vert : qualifiées"}</p></section>`;
+  });
+
+  // Buteurs (même règle que l'appli : buteur identifié)
+  const goals = {};
+  ms.forEach((m) => (m.events || []).filter((e) => e.type === "but" && e.playerId).forEach((e) => {
+    goals[e.playerId] = goals[e.playerId] || { name: e.playerName, team: nameOf(m, e.teamId), n: 0 }; goals[e.playerId].n++;
+  }));
+  const top = Object.values(goals).sort((a, b) => b.n - a.n || a.name.toLowerCase().localeCompare(b.name.toLowerCase())).slice(0, 10);
+  if (top.length) h += `<h2>Meilleurs buteurs</h2><section class="card">${top.map((s, i) =>
+    `<div class="scorer"><span>${i + 1}. ${esc(s.name)}<small>${esc(s.team)}</small></span><b>${s.n} ⚽</b></div>`).join("")}</section>`;
+
+  // Calendrier complet, par jour
+  let last = "";
+    ms.forEach((m) => {
+    const d = day(m.at);
+    if (d !== last) { h += `<h2>Calendrier · ${esc(d)}</h2>`; last = d; }
+    h += matchCard(m, m.status !== "prevu");
+  });
+
+  h += `<a class="cta" href="${APP}">Télécharger SocialFeed pour inscrire ton équipe</a>
+    <p class="status" id="status"></p>`;
+  $("main").innerHTML = h;
+}
+
+let lastOk = 0, timer = 0, lastData = null;
+function stamp(text) { const s = $("status"); if (s) s.textContent = text; }
+
+async function load() {
+  clearTimeout(timer);
+  if (!tid) {
+    $("title").textContent = "Suivi des tournois";
+    $("meta").textContent = "Lien incomplet";
+    $("main").innerHTML = `<p class="card empty">Ce lien ne contient pas de tournoi. Demandez le lien à l'organisateur, ou suivez tout dans l'appli.</p><a class="cta" href="${APP}">Télécharger SocialFeed</a>`;
+    return;
+  }
+  let live = false;
+  try {
+    const [td, md] = await Promise.all([get("tournaments/" + tid), get("tournaments/" + tid + "/matches?pageSize=300")]);
+    if (!td) {
+      $("title").textContent = "Tournoi introuvable";
+      $("meta").textContent = "Le lien est peut-être incorrect ou le tournoi a été supprimé.";
+      $("main").innerHTML = `<a class="cta" href="${APP}">Télécharger SocialFeed</a>`;
+      return;
+    }
+    const t = docOf(td), ms = (md && md.documents || []).map(docOf);
+    lastData = [t, ms]; lastOk = Date.now();
+    render(t, ms);
+    live = ms.some((m) => m.status === "en_direct");
+    stamp(live ? "Mise à jour automatique toutes les 20 secondes" : "Mis à jour à " + hour(new Date()));
+  } catch (e) {
+    if (lastData) { render(...lastData); stamp(`Hors connexion · dernière mise à jour à ${hour(new Date(lastOk))}`); }
+    else $("main").innerHTML = `<p class="card empty">Impossible de charger le tournoi. Vérifiez la connexion, la page réessaie toute seule.</p>`;
+  }
+  // Économie de données : 20 s pendant un direct, 2 min sinon, rien si la page est cachée
+  timer = setTimeout(() => { if (!document.hidden) load(); }, live ? 20000 : 120000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastOk > 20000) load(); });
+window.addEventListener("online", load);
+load();
+</script>
+</body>
+</html>

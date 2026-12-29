@@ -1,4 +1,4 @@
-# Publie les règles Firestore / Storage, les index et (au choix) les fonctions serveur.
+# Publie les règles Firestore / Storage, les index, la page publique des tournois et (au choix) les fonctions serveur.
 # Lancement manuel uniquement : onglet Actions → « Déployer Firebase » → Run workflow.
 # Secret nécessaire : FIREBASE_SERVICE_ACCOUNT (clé JSON d'un compte de service du projet).
 name: Déployer Firebase
@@ -14,6 +14,7 @@ on:
           - firestore         # règles et index Firestore seulement
           - regles            # Firestore + Storage + index
           - regles-et-fonctions  # + fonctions serveur (nécessite le plan Blaze)
+          - page-publique     # page de suivi des tournois (Firebase Hosting, gratuit) + règles Firestore
 
 concurrency: deploy-firebase
 
@@ -78,6 +79,7 @@ jobs:
           ONLY="firestore,storage"
           if [ "${{ inputs.cible }}" = "firestore" ]; then ONLY="firestore"; fi
           if [ "${{ inputs.cible }}" = "regles-et-fonctions" ]; then ONLY="firestore,storage,functions"; fi
+          if [ "${{ inputs.cible }}" = "page-publique" ]; then ONLY="firestore,hosting"; fi
           npx -y firebase-tools@13 deploy --only "$ONLY" --project "$PROJECT" --non-interactive --force
 
       - name: Effacer la clé

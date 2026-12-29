@@ -445,7 +445,9 @@ service cloud.firestore {
       function regOpen() { return t().status == 'inscriptions' && request.time < t().regDeadline; }
       function tNext() { return request.resource.data; }
 
-      allow read: if signedIn();
+      // Lecture publique : la page de suivi en direct s'ouvre sans compte (lien WhatsApp).
+      // Les équipes (effectifs, invitations) et les places restent réservées aux comptes connectés.
+      allow read: if true;
       allow create: if signedIn()
         && (isAdmin() || exists(/databases/$(database)/documents/tournamentCreators/$(uid())))
         && tNext().ownerId == uid() && tNext().organizerIds == [uid()] && tNext().refereeIds == []
@@ -540,7 +542,7 @@ service cloud.firestore {
       // Calendrier : créé par le tirage au sort, modifié (horaire, terrain, score) par les organisateurs
       match /matches/{mid} {
         function m() { return request.resource.data; }
-        allow read: if signedIn();
+        allow read: if true; // public : scores, buteurs et cartons de la page de suivi
         function isRef() { return signedIn() && uid() in t().get('refereeIds', []); }
         function scoreOk() {
           return m().get('homeScore', 0) is int && m().get('homeScore', 0) >= 0 && m().get('homeScore', 0) <= 99

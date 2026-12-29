@@ -22,6 +22,16 @@ import java.util.Locale
 object Poster {
     private const val LINK = "https://github.com/sowalseny841-dev/SOCIAL-Feed/releases/latest"
 
+    /** Page publique de suivi (Firebase Hosting) : s'ouvre sans compte ni appli */
+    fun liveLink(tid: String) = "https://social-feed-60bab.web.app/t/$tid"
+
+    fun shareLive(activity: Activity, t: Tournament) {
+        val text = "⚽ ${t.name} : scores en direct, classements et buteurs\n${liveLink(t.id)}"
+        activity.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text)
+        }, "Partager le suivi en direct"))
+    }
+
     fun share(activity: Activity, t: Tournament, teams: List<Team>, matches: List<Match>) {
         val file = File(activity.cacheDir, "affiche-tournoi.png")
         file.outputStream().use { draw(t, teams, matches).compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -46,6 +56,7 @@ object Poster {
             else -> append("\n🔴 Suis les matchs, les scores et le classement en direct.\n")
         }
         append("${teams.size} équipe${if (teams.size > 1) "s" else ""} inscrite${if (teams.size > 1) "s" else ""}.\n\n")
+        append("Suivre en direct : ${liveLink(t.id)}\n")
         append("Télécharge SocialFeed : $LINK")
     }
 

@@ -462,6 +462,7 @@ class TournamentActivity : TournamentBase() {
             items += "Arbitres (${t.refereeIds.size})" to { manageReferees(t) }
             if (t.drawn && matches.none { it.status != "prevu" }) items += "Refaire le tirage au sort" to { askDraw() }
         }
+        items += "Partager le suivi en direct" to { Poster.shareLive(this, t) }
         items += "Partager l'affiche du tournoi" to { Poster.share(this, t, teams, matches) }
         android.widget.PopupMenu(this, anchor).apply {
             items.forEachIndexed { i, (label, _) -> menu.add(0, i, i, label) }
@@ -671,7 +672,7 @@ class TournamentActivity : TournamentBase() {
         return "⚽ ${t.name} · ${m.label().removePrefix("🏆 ")}\n\n${teamName(m.homeId)} ${m.homeScore ?: 0} – ${m.awayScore ?: 0} ${teamName(m.awayId)}" +
             (if (m.penalties) "\n(${teamName(m.winnerId)} qualifié aux tirs au but)" else "") +
             (if (goals.isNotEmpty()) "\n\nButeurs : " + goals.joinToString(", ") { "${it.playerName} ${it.minute}'" } else "") +
-            "\n\nSuivez le tournoi en direct dans SocialFeed 🏆"
+            "\n\nSuivez le tournoi en direct : ${Poster.liveLink(t.id)}"
     }
 
     /** Publie dans le fil (avec les mots-clés de recherche). */
@@ -695,7 +696,8 @@ class TournamentActivity : TournamentBase() {
                     TournamentRepository.close(t, champion, finalist, scorer)
                     publish("🏆 $champion remporte le ${t.name} !\n\n🥈 Finaliste : $finalist" +
                         (if (scorer.isNotEmpty()) "\n⚽ Meilleur buteur : $scorer" else "") +
-                        "\n\nBravo à toutes les équipes et merci aux supporters. Rendez-vous au prochain tournoi sur SocialFeed !")
+                        "\n\nBravo à toutes les équipes et merci aux supporters. Rendez-vous au prochain tournoi sur SocialFeed !" +
+                        "\nRésultats complets : ${Poster.liveLink(t.id)}")
                 }
             }.setNegativeButton("Annuler", null).show()
     }

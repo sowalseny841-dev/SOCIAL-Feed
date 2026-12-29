@@ -1,0 +1,2 @@
+Source : https://github.com/pbakaus/impeccable (commit, date) — Apache 2.0
+814eac1833422d0d17069e36d81cffcf32acd73e 2026-12-29
