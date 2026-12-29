@@ -84,7 +84,8 @@ done
 
 step "15. Phase finale (1 poule → finale entre les 2 premiers), finale jouée 1 – 0"
 $UI back; sleep 2; $UI tap "Tournoi 5×5 des quartiers"; sleep 3
-$UI tap "Lancer la phase finale"; sleep 4; check "Finale"; shot phase-finale
+$UI tap "Lancer la phase finale"; sleep 4
+for i in 1 2 3 4; do $UI has "Finale" && break; scroll; done; check "Finale"; shot phase-finale
 for i in 1 2 3 4; do $UI has "à jouer" && break; scroll; done
 $UI tap "à jouer"; sleep 2; $UI tap "Coup d'envoi"; sleep 3
 $UI tap "But pour"; sleep 2; $UI pick 0; sleep 3; $UI tap "Fin du match"; sleep 2; $UI tap "Terminer"; sleep 3; $UI back; sleep 1
@@ -96,6 +97,7 @@ check "Champion :"; shot palmares
 
 step "17. Affiche du tournoi à partager"
 $UI tap "Partager l'affiche du tournoi"; sleep 4; shot partage-affiche; $UI back; sleep 2
+adb exec-out run-as com.socialfeed.app cat cache/affiche-tournoi.png > $OUT/e2e-affiche.png || true
 
 adb logcat -d -b crash > $OUT/e2e-plantages.txt || true
 echo "Plantages : $(grep -c FATAL $OUT/e2e-plantages.txt)"

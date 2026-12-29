@@ -32,7 +32,7 @@ ok('tournoi : sa place est réservée (une seule équipe)', ent.exists && ent.da
 ok('tournoi : Kaloum FC validée par l\'organisatrice', (await db.doc('tournaments/t5x5/teams/kaloum').get()).data().status === 'validated');
 const tt = (await db.doc('tournaments/t5x5').get()).data();
 const drawn = Object.values(tt.pools || {}).flat();
-ok('tirage : inscriptions closes, tournoi en cours', tt.status === 'en_cours');
+ok('tirage : inscriptions closes, tournoi lancé', ['en_cours', 'termine'].includes(tt.status));
 ok('tirage : les 3 équipes validées sont dans les poules, pas Dixinn', drawn.length === 3 && !drawn.includes('dixinn') && drawn.includes('kaloum'));
 const ms = (await db.collection('tournaments/t5x5/matches').get()).docs.map((d) => d.data()).filter((m) => m.phase === 'poule');
 const pairs = new Set(ms.map((m) => [m.homeId, m.awayId].sort().join('-')));
