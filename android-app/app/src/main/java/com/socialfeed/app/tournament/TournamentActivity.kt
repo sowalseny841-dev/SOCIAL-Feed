@@ -331,11 +331,11 @@ class TournamentActivity : TournamentBase() {
             when {
                 t.status == "termine" -> {}
                 poolDone && ko.isEmpty() -> button(info, "🏆 Lancer la phase finale") {
-                    go("Phase finale programmée !") { TournamentRepository.startKnockout(t, teams, matches); tab = 2 }
+                    go("Phase finale programmée !") { TournamentRepository.startKnockout(t, teams, matches); tab = 2; render() }
                 }
                 roundDone && current != "finale" -> {
                     val next = Knockout.ORDER[Knockout.ORDER.indexOf(current) + 1]
-                    button(info, "▶ Programmer : ${Knockout.phaseLabel(next)}") { go("${Knockout.phaseLabel(next)} programmée") { TournamentRepository.nextRound(t, teams, matches); tab = 2 } }
+                    button(info, "▶ Programmer : ${Knockout.phaseLabel(next)}") { go("${Knockout.phaseLabel(next)} programmée") { TournamentRepository.nextRound(t, teams, matches); tab = 2; render() } }
                 }
                 roundDone && current == "finale" -> button(info, "🏅 Clôturer et annoncer le champion") { closeTournament(t) }
             }

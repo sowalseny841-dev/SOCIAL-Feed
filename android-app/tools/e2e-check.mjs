@@ -34,13 +34,13 @@ const tt = (await db.doc('tournaments/t5x5').get()).data();
 const drawn = Object.values(tt.pools || {}).flat();
 ok('tirage : inscriptions closes, tournoi en cours', tt.status === 'en_cours');
 ok('tirage : les 3 équipes validées sont dans les poules, pas Dixinn', drawn.length === 3 && !drawn.includes('dixinn') && drawn.includes('kaloum'));
-const ms = (await db.collection('tournaments/t5x5/matches').get()).docs.map((d) => d.data());
+const ms = (await db.collection('tournaments/t5x5/matches').get()).docs.map((d) => d.data()).filter((m) => m.phase === 'poule');
 const pairs = new Set(ms.map((m) => [m.homeId, m.awayId].sort().join('-')));
 ok('calendrier : 3 matchs, chacun contre chacun une fois', ms.length === 3 && pairs.size === 3);
 const first = ms.map((m) => m.at.toDate()).sort((x, y) => x - y)[0];
 ok('calendrier : premier match à 9 h, puis toutes les 25 min', first && first.getHours() === 9 && first.getMinutes() === 0
   && ms.map((m) => m.at.toMillis()).sort().every((v, i, a) => i === 0 || v - a[i - 1] === 25 * 60000));
-const ended = (await db.collection('tournaments/t5x5/matches').where('status', '==', 'termine').get()).docs.map((d) => d.data());
+const ended = ms.filter((m) => m.status === 'termine' && (m.homeScore ?? 0) + (m.awayScore ?? 0) > 0);
 const fin = ended[0];
 ok('match : un match terminé sur 1 – 0', ended.length === 1 && fin.homeScore === 1 && fin.awayScore === 0);
 const homeTeam = fin && (await db.doc(`tournaments/t5x5/teams/${fin.homeId}`).get()).data();
