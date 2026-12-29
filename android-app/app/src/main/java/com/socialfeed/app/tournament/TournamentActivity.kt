@@ -64,6 +64,8 @@ abstract class TournamentBase : AppCompatActivity() {
         root.addView(sticky)
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
+        // Ces écrans n'ont pas de champ : au retour d'une fenêtre de recherche, le clavier se ferme
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         window.statusBarColor = getColor(R.color.primary_dark)
     }
 
@@ -122,13 +124,15 @@ abstract class TournamentBase : AppCompatActivity() {
         lifecycleScope.launch { runCatching { f() }.onSuccess { done?.let { GroupUi.toast(this@TournamentBase, it) } }.onFailure(::fail) }
     }
 
-    /** Ferme le clavier resté ouvert après une recherche dans une fenêtre */
+    /** Ferme le clavier tant que la fenêtre de recherche est encore ouverte (après, Android l'ignore) */
+    protected fun hideKeyboard(field: View) {
+        (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(field.windowToken, 0)
+        field.clearFocus()
+    }
+
     protected fun hideKeyboardAfter(dialog: AlertDialog, field: View) {
-        dialog.setOnDismissListener {
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-            imm.hideSoftInputFromWindow(field.windowToken ?: window.decorView.windowToken, 0)
-            window.decorView.post { imm.hideSoftInputFromWindow(window.decorView.windowToken, 0) }
-        }
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener { hideKeyboard(field); dialog.dismiss() }
+        dialog.setOnCancelListener { hideKeyboard(field) }
     }
 
     protected fun day(ts: Timestamp?) = ts?.let { SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRENCH).format(it.toDate()) } ?: "—"
@@ -232,7 +236,7 @@ class TournamentsActivity : TournamentBase() {
                     users.forEach { u ->
                         text(results, "${u.displayName}  @${u.username}", 16f).apply {
                             setPadding(0, dp(9), 0, dp(9))
-                            setOnClickListener { go("${u.displayName} peut maintenant créer des tournois") { TournamentRepository.addCreator(u); dialog.dismiss() } }
+                            setOnClickListener { hideKeyboard(q); go("${u.displayName} peut maintenant créer des tournois") { TournamentRepository.addCreator(u); dialog.dismiss() } }
                         }
                     }
                 }
@@ -723,7 +727,7 @@ class TournamentActivity : TournamentBase() {
                     users.forEach { u ->
                         text(results, "${u.displayName}  @${u.username}", 16f).apply {
                             setPadding(0, dp(9), 0, dp(9))
-                            setOnClickListener { go("${u.displayName} est arbitre du tournoi") { TournamentRepository.addReferee(t, u); dialog.dismiss() } }
+                            setOnClickListener { hideKeyboard(q); go("${u.displayName} est arbitre du tournoi") { TournamentRepository.addReferee(t, u); dialog.dismiss() } }
                         }
                     }
                 }
@@ -907,6 +911,7 @@ class TournamentActivity : TournamentBase() {
                         text(results, "${u.displayName}  @${u.username}$state", 16f).apply {
                             setPadding(0, dp(9), 0, dp(9))
                             if (state.isEmpty()) setOnClickListener {
+                                hideKeyboard(q)
                                 go("Invitation envoyée à ${u.displayName}") { TournamentRepository.invite(t, team, u); dialog.dismiss() }
                             } else alpha = 0.5f
                         }
