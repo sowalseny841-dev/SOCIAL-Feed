@@ -69,7 +69,7 @@ $UI tap "Onglet Matchs"; sleep 2; check "journée 1"; shot matchs
 
 step "13. Match en direct : coup d'envoi, but à domicile, fin du match"
 $UI tap "contre"; sleep 2; $UI tap "Coup d'envoi"; sleep 4; check "EN DIRECT"
-$UI tap "But pour"; sleep 2; $UI pick 0; sleep 4; check "1  –  0"; shot feuille-de-match
+$UI tap "But pour"; sleep 2; $UI pick 0; sleep 4; check "Score 1 à 0"; shot feuille-de-match
 $UI tap "Fin du match"; sleep 2; $UI tap "Terminer"; sleep 4; check "Match terminé"
 $UI back; sleep 1
 $UI tap "Onglet Poules"; sleep 2; check "3 pts"; shot classement
@@ -96,8 +96,20 @@ $UI tap "Clôturer et annoncer le champion"; sleep 2; $UI tap "Clôturer et publ
 check "Champion :"; shot palmares
 
 step "17. Affiche du tournoi à partager"
-$UI tap "Partager l'affiche du tournoi"; sleep 4; shot partage-affiche; $UI back; sleep 2
+$UI tap "Plus d'actions"; sleep 1; $UI tap "Partager l'affiche du tournoi"; sleep 4; shot partage-affiche; $UI back; sleep 2
 adb exec-out run-as com.socialfeed.app cat cache/affiche-tournoi.png > $OUT/e2e-affiche.png || true
+
+step "18. Arbitres : nommer Ibrahima, puis le retirer (avec confirmation)"
+$UI tap "Plus d'actions"; sleep 1; $UI tap "Arbitres (0)"; sleep 2; $UI tap "Nommer un arbitre"; sleep 2
+$UI field 0; $UI type "ibra"; sleep 4; $UI tap "Ibrahima Sow"; sleep 3
+$UI tap "Plus d'actions"; sleep 1; check "Arbitres (1)"; $UI tap "Arbitres (1)"; sleep 3; check "Ibrahima Sow"; shot arbitres
+$UI tap "Retirer Ibrahima Sow des arbitres"; sleep 1; check "Il ne pourra plus saisir"; $UI tap "Retirer"; sleep 3
+$UI tap "Plus d'actions"; sleep 1; check "Arbitres (0)"; $UI back; sleep 1
+
+step "19. Mode sombre : contraste du tournoi"
+adb shell cmd uimode night yes; sleep 5; shot tournoi-sombre
+$UI tap "Onglet Matchs"; sleep 2; $UI tap "Terminé"; sleep 2; shot feuille-sombre; $UI back; sleep 1
+adb shell cmd uimode night no; sleep 3
 
 adb logcat -d -b crash > $OUT/e2e-plantages.txt || true
 echo "Plantages : $(grep -c FATAL $OUT/e2e-plantages.txt)"

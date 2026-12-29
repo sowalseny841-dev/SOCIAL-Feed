@@ -23,4 +23,8 @@
     <color name="colorPrimary">#0B6E55</color>
     <color name="colorPrimaryDark">#085A45</color>
     <color name="colorAccent">#0B6E55</color>
+    <!-- Fonds pleins sous texte blanc et texte vert : contraste ≥ 4,5:1 -->
+    <color name="primary_fill">#0B6E55</color>
+    <color name="primary_text">#0B6E55</color>
+    <color name="live">#B42318</color>
 </resources>

@@ -144,7 +144,8 @@ data class Match(
     val live get() = status == "en_direct"
     val done get() = status == "termine"
     /** Minute de jeu (depuis le coup d'envoi) */
-    fun minuteNow() = startedAt?.let { ((System.currentTimeMillis() - it.toDate().time) / 60_000).toInt().coerceIn(0, 99) } ?: 0
+    /** Minute de jeu, comptée à partir de 1' comme au stade */
+    fun minuteNow() = startedAt?.let { ((System.currentTimeMillis() - it.toDate().time) / 60_000).toInt() + 1 }?.coerceIn(1, 99) ?: 1
 
     companion object {
         fun from(d: DocumentSnapshot) = Match(

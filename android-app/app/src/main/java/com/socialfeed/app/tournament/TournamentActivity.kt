@@ -39,11 +39,14 @@ import java.util.Locale
 abstract class TournamentBase : AppCompatActivity() {
     protected lateinit var body: LinearLayout
     protected lateinit var titleView: TextView
+    protected lateinit var top: LinearLayout
+    /** Zone fixe sous la barre du haut (onglets) : ne défile pas */
+    protected lateinit var sticky: LinearLayout
     protected fun dp(v: Int) = GroupUi.dp(this, v)
 
     protected fun page(title: String) {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(getColor(R.color.background)) }
-        val top = LinearLayout(this).apply {
+        top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(getColor(R.color.primary)); setPadding(dp(4), dp(6), dp(12), dp(6))
         }
@@ -52,11 +55,13 @@ abstract class TournamentBase : AppCompatActivity() {
             contentDescription = "Retour"; setOnClickListener { finish() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         titleView = TextView(this).apply {
-            text = title; textSize = 19f; setTextColor(getColor(R.color.white)); typeface = Typeface.DEFAULT_BOLD; maxLines = 1
+            text = title; textSize = 18f; setTextColor(getColor(R.color.white)); typeface = Typeface.DEFAULT_BOLD; maxLines = 2
         }
         top.addView(titleView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(32)) }
         root.addView(top)
+        sticky = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), 0) }
+        root.addView(sticky)
         root.addView(ScrollView(this).apply { addView(body) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         window.statusBarColor = getColor(R.color.primary_dark)
@@ -83,15 +88,21 @@ abstract class TournamentBase : AppCompatActivity() {
         body.addView(this)
     }
 
-    protected fun button(parent: LinearLayout, label: String, outlined: Boolean = false, f: () -> Unit): TextView =
+    protected fun button(parent: LinearLayout, label: String, outlined: Boolean = false, icon: Int = 0, f: () -> Unit): TextView =
         TextView(this).apply {
             text = label; textSize = 15f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-            minHeight = dp(46); setPadding(dp(16), 0, dp(16), 0)
+            minHeight = dp(48); setPadding(dp(16), 0, dp(16), 0)
             background = GradientDrawable().apply {
-                cornerRadius = dp(23).toFloat()
-                if (outlined) { setColor(Color.TRANSPARENT); setStroke(dp(1), getColor(R.color.primary)) } else setColor(getColor(R.color.primary))
+                cornerRadius = dp(24).toFloat()
+                if (outlined) { setColor(Color.TRANSPARENT); setStroke(dp(1), getColor(R.color.primary_text)) } else setColor(getColor(R.color.primary_fill))
             }
-            setTextColor(if (outlined) getColor(R.color.primary) else getColor(R.color.white))
+            val fg = if (outlined) getColor(R.color.primary_text) else getColor(R.color.white)
+            setTextColor(fg)
+            if (icon != 0) {
+                // Icône Material (pas d'émoji) à gauche du libellé, centrée avec lui
+                val d = getDrawable(icon)?.mutate()?.apply { setTint(fg); setBounds(0, 0, dp(20), dp(20)) }
+                setCompoundDrawablesRelative(d, null, null, null); compoundDrawablePadding = dp(8)
+            }
             setOnClickListener { f() }
             parent.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         }
@@ -148,7 +159,7 @@ class TournamentsActivity : TournamentBase() {
             val c = card()
             text(c, t.name, 17f, bold = true)
             text(c, "📍 ${t.place.ifBlank { "Lieu à préciser" }}  ·  📅 ${day(t.startAt)}", 13.5f, secondary = true)
-            text(c, t.statusLabel + if (t.regOpen) " jusqu'au ${day(t.regDeadline)}" else "", 13.5f).setTextColor(getColor(R.color.primary))
+            text(c, t.statusLabel + if (t.regOpen) " jusqu'au ${day(t.regDeadline)}" else "", 13.5f).setTextColor(getColor(R.color.primary_text))
             c.setOnClickListener { TournamentActivity.open(this@TournamentsActivity, t.id) }
             c.contentDescription = "Ouvrir le tournoi ${t.name}"
         }
@@ -279,6 +290,10 @@ class TournamentActivity : TournamentBase() {
         super.onCreate(savedInstanceState)
         tid = intent.getStringExtra(EXTRA) ?: return finish()
         page("Tournoi")
+        top.addView(ImageButton(this).apply {
+            setImageResource(R.drawable.ic_l_more); setColorFilter(getColor(R.color.white)); background = null
+            contentDescription = "Plus d'actions"; setOnClickListener { v -> actionsMenu(v) }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
         subs += TournamentRepository.ref(tid).addSnapshotListener { s, _ -> if (s != null && s.exists()) { t = Tournament.from(s); render() } }
         subs += TournamentRepository.teams(tid).addSnapshotListener { s, _ ->
             if (s != null) { teams = s.documents.map { Team.from(it) }.sortedBy { it.name.lowercase() }; render() }
@@ -302,59 +317,62 @@ class TournamentActivity : TournamentBase() {
         // Palmarès
         if (t.status == "termine" && t.championName.isNotEmpty()) {
             val p = card()
-            p.background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(getColor(R.color.primary)) }
+            p.background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(getColor(R.color.primary_fill)) }
             text(p, "🏆 Champion : ${t.championName}", 19f, bold = true).setTextColor(Color.WHITE)
             if (t.finalistName.isNotEmpty()) text(p, "🥈 Finaliste : ${t.finalistName}", 15f).setTextColor(Color.WHITE)
             if (t.topScorer.isNotEmpty()) text(p, "⚽ Meilleur buteur : ${t.topScorer}", 15f).setTextColor(Color.WHITE)
         }
 
+        val role = when { t.isOrg(me) -> "organisateur"; t.isRef(me) -> "arbitre"; else -> "" }
         val info = card()
-        text(info, t.name, 19f, bold = true)
-        text(info, "📍 ${t.place.ifBlank { "Lieu à préciser" }}", 14f, secondary = true)
-        text(info, "📅 Début : ${day(t.startAt)}", 14f, secondary = true)
-        text(info, "⏳ Inscriptions jusqu'au ${day(t.regDeadline)}", 14f, secondary = true)
-        text(info, "⚽ Football 5×5 · ${t.minPlayers} à ${t.maxPlayers} joueurs par équipe · poules puis élimination directe", 13.5f, secondary = true)
-        text(info, t.statusLabel, 14f, bold = true).setTextColor(getColor(R.color.primary))
-        if (t.isRef(me) && !t.isOrg(me)) text(info, "Vous êtes arbitre : touchez un match pour saisir le score.", 13f, secondary = true)
+        if (!t.drawn) {
+            // Inscriptions : la fiche complète, utile pour décider de s'inscrire
+            text(info, "📍 ${t.place.ifBlank { "Lieu à préciser" }}", 14f, secondary = true)
+            text(info, "📅 Début : ${day(t.startAt)}", 14f, secondary = true)
+            text(info, "⏳ Inscriptions jusqu'au ${day(t.regDeadline)}", 14f, secondary = true)
+            text(info, "⚽ Football 5×5 · ${t.minPlayers} à ${t.maxPlayers} joueurs par équipe · poules puis élimination directe", 13.5f, secondary = true)
+            text(info, t.statusLabel, 14f, bold = true).setTextColor(getColor(R.color.primary_text))
+            if (t.isOrg(me)) text(info, "Vous êtes organisateur : touchez une équipe pour la valider ou la refuser.", 13f, secondary = true)
+        } else {
+            // Tournoi lancé : une seule ligne, les matchs passent devant
+            text(info, "📍 ${t.place.ifBlank { "Lieu à préciser" }} · ${shortDay(t.startAt)}", 14f, secondary = true).maxLines = 2
+            text(info, t.statusLabel + if (role.isNotEmpty()) " · vous êtes $role" else "", 14f, bold = true).setTextColor(getColor(R.color.primary_text))
+        }
         if (t.isOrg(me)) {
-            text(info, if (t.status == "inscriptions") "Vous êtes organisateur : touchez une équipe pour la valider ou la refuser."
-                       else "Vous êtes organisateur : touchez un match pour saisir le score, ou changer son horaire et son terrain.", 13f, secondary = true)
-            val started = matches.any { it.status != "prevu" }
-            button(info, "🧑‍⚖️ Arbitres (${t.refereeIds.size})", outlined = true) { manageReferees(t) }
-            if (t.status == "inscriptions") button(info, "🎲 Clore les inscriptions et tirer au sort") { askDraw() }
-            else if (t.drawn && !started) button(info, "🔁 Refaire le tirage au sort", outlined = true) { askDraw() }
-            // Phase finale
+            if (t.status == "inscriptions") button(info, "Clore les inscriptions et tirer au sort", icon = R.drawable.ic_l_check) { askDraw() }
+            // Phase finale : l'action du moment reste visible
             val ko = matches.filter { it.knockout }
             val poolDone = matches.any { !it.knockout } && matches.filter { !it.knockout }.all { it.done }
             val current = Knockout.ORDER.lastOrNull { ph -> ko.any { it.phase == ph } }
             val roundDone = current != null && ko.filter { it.phase == current }.all { it.done && it.winnerId.isNotEmpty() }
             when {
                 t.status == "termine" -> {}
-                poolDone && ko.isEmpty() -> button(info, "🏆 Lancer la phase finale") {
+                poolDone && ko.isEmpty() -> button(info, "Lancer la phase finale", icon = R.drawable.ic_l_trophy) {
                     go("Phase finale programmée !") { TournamentRepository.startKnockout(t, teams, matches); tab = 2; render() }
                 }
                 roundDone && current != "finale" -> {
                     val next = Knockout.ORDER[Knockout.ORDER.indexOf(current) + 1]
-                    button(info, "▶ Programmer : ${Knockout.phaseLabel(next)}") { go("${Knockout.phaseLabel(next)} programmée") { TournamentRepository.nextRound(t, teams, matches); tab = 2; render() } }
+                    button(info, "Programmer : ${Knockout.phaseLabel(next).removePrefix("🏆 ")}", icon = R.drawable.ic_l_play) { go("${Knockout.phaseLabel(next)} programmée") { TournamentRepository.nextRound(t, teams, matches); tab = 2; render() } }
                 }
-                roundDone && current == "finale" -> button(info, "🏅 Clôturer et annoncer le champion") { closeTournament(t) }
+                roundDone && current == "finale" -> button(info, "Clôturer et annoncer le champion", icon = R.drawable.ic_l_trophy) { closeTournament(t) }
             }
         }
-        button(info, "📤 Partager l'affiche du tournoi", outlined = true) { Poster.share(this, t, teams, matches) }
 
+        sticky.removeAllViews()
         if (t.drawn) {
-            val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(2), 0, dp(4)) }
+            val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(2)) }
             listOf("Équipes", "Poules", "Matchs", "Buteurs").forEachIndexed { i, label ->
                 tabs.addView(TextView(this).apply {
-                    text = label; textSize = 13.5f; gravity = Gravity.CENTER; minHeight = dp(38); setPadding(dp(4), 0, dp(4), 0); maxLines = 1
+                    text = label; textSize = 13.5f; gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(4), 0, dp(4), 0); maxLines = 1
                     typeface = if (i == tab) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
                     setTextColor(if (i == tab) Color.WHITE else getColor(R.color.text_primary))
-                    background = GradientDrawable().apply { cornerRadius = dp(19).toFloat(); setColor(if (i == tab) getColor(R.color.primary) else getColor(R.color.surface)) }
+                    background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(if (i == tab) getColor(R.color.primary_fill) else getColor(R.color.surface)) }
                     contentDescription = "Onglet $label"
+                    isSelected = i == tab // TalkBack annonce l'onglet ouvert
                     setOnClickListener { tab = i; render() }
-                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i < 3) marginEnd = dp(6) })
             }
-            body.addView(tabs)
+            sticky.addView(tabs)
             if (tab == 1) { renderPools(t); return }
             if (tab == 2) { renderMatches(t); return }
             if (tab == 3) { renderScorers(); return }
@@ -401,6 +419,31 @@ class TournamentActivity : TournamentBase() {
     }
 
     private fun teamName(id: String) = teams.firstOrNull { it.id == id }?.name ?: "Équipe"
+    private fun teamColor(id: String) = runCatching { Color.parseColor(teams.firstOrNull { it.id == id }?.color) }.getOrDefault(getColor(R.color.primary_fill))
+    private fun shortDay(ts: Timestamp?) = ts?.let { SimpleDateFormat("EEE d MMM", Locale.FRENCH).format(it.toDate()) } ?: "date à venir"
+
+    /** Texte lisible sur un fond de couleur d'équipe : blanc ou presque noir selon le contraste. */
+    private fun onColor(bg: Int): Int {
+        fun lum(c: Int) = listOf(Color.red(c), Color.green(c), Color.blue(c)).map { v -> val x = v / 255.0; if (x <= 0.03928) x / 12.92 else Math.pow((x + 0.055) / 1.055, 2.4) }
+            .let { 0.2126 * it[0] + 0.7152 * it[1] + 0.0722 * it[2] }
+        return if ((1.05) / (lum(bg) + 0.05) >= 4.5) Color.WHITE else Color.rgb(33, 33, 33)
+    }
+
+    /** Actions secondaires, dans le menu de la barre du haut. */
+    private fun actionsMenu(anchor: View) {
+        val t = t ?: return
+        val me = TournamentRepository.uid
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        if (t.isOrg(me)) {
+            items += "Arbitres (${t.refereeIds.size})" to { manageReferees(t) }
+            if (t.drawn && matches.none { it.status != "prevu" }) items += "Refaire le tirage au sort" to { askDraw() }
+        }
+        items += "Partager l'affiche du tournoi" to { Poster.share(this, t, teams, matches) }
+        android.widget.PopupMenu(this, anchor).apply {
+            items.forEachIndexed { i, (label, _) -> menu.add(0, i, i, label) }
+            setOnMenuItemClickListener { items[it.itemId].second(); true }
+        }.show()
+    }
 
     private fun renderPools(t: Tournament) {
         t.pools.forEach { (pool, ids) ->
@@ -410,7 +453,7 @@ class TournamentActivity : TournamentBase() {
             val poolMatches = matches.filter { it.pool == pool && it.phase == "poule" }
             fun row(cells: List<String>, bold: Boolean, highlight: Boolean = false) {
                 val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(6)) }
-                if (highlight) r.setBackgroundColor(Color.argb(28, 11, 110, 79))
+                if (highlight) r.setBackgroundColor(getColor(R.color.primary_soft))
                 cells.forEachIndexed { i, v ->
                     r.addView(TextView(this).apply {
                         text = v; textSize = 13.5f; maxLines = 1
@@ -447,8 +490,9 @@ class TournamentActivity : TournamentBase() {
                 (if (m.field.isNotBlank()) " · ${m.field}" else "") + (if (mine) " · ⭐ votre équipe" else ""), 13f, secondary = true)
             val score = if (m.homeScore != null && m.awayScore != null) "  ${m.homeScore} – ${m.awayScore}  " else "  –  "
             text(c, teamName(m.homeId) + score + teamName(m.awayId), 16.5f, bold = true)
-            if (m.live) text(c, "🔴 EN DIRECT · ${m.minuteNow()}'", 13f, bold = true).setTextColor(Color.rgb(198, 40, 40))
+            if (m.live) text(c, "🔴 EN DIRECT · ${m.minuteNow()}'", 13f, bold = true).setTextColor(getColor(R.color.live))
             else if (m.done) text(c, "Terminé", 13f, secondary = true)
+            else text(c, "À jouer", 13f, secondary = true)
             if (m.done && m.penalties) text(c, "Qualifié aux tirs au but : ${teamName(m.winnerId)}", 13f, secondary = true)
             c.contentDescription = "${teamName(m.homeId)} contre ${teamName(m.awayId)}, " + when { m.done -> "terminé"; m.live -> "en direct"; else -> "à jouer" }
             c.setOnClickListener { showMatch(t, m) }
@@ -473,48 +517,90 @@ class TournamentActivity : TournamentBase() {
         }
     }
 
-    /** Feuille de match : score en direct, buts et cartons ; saisie par les organisateurs et arbitres. */
+    /** Feuille de match : tableau d'affichage, déroulement ; saisie par les organisateurs et arbitres. */
     private fun showMatch(t: Tournament, m: Match) {
         val me = TournamentRepository.uid
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), dp(8)) }
         val home = teamName(m.homeId); val away = teamName(m.awayId)
-        text(box, "${m.homeScore ?: 0}  –  ${m.awayScore ?: 0}", 34f, bold = true).apply { gravity = Gravity.CENTER }
-        text(box, when { m.live -> "🔴 EN DIRECT · ${m.minuteNow()}'"; m.done -> "Match terminé"; else -> "Pas encore commencé" }, 14f, bold = true).apply {
-            gravity = Gravity.CENTER; if (m.live) setTextColor(Color.rgb(198, 40, 40))
+        val hs = m.homeScore ?: 0; val aws = m.awayScore ?: 0
+        // Tableau d'affichage : chaque score au-dessus du nom de son équipe
+        val board = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES; isFocusable = true
+            contentDescription = "Score $hs à $aws : $home $hs, $away $aws"
         }
+        fun side(score: Int, name: String, teamId: String) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            addView(TextView(this@TournamentActivity).apply { text = "$score"; textSize = 40f; typeface = Typeface.DEFAULT_BOLD; setTextColor(getColor(R.color.text_primary)); gravity = Gravity.CENTER })
+            addView(View(this@TournamentActivity).apply { background = GradientDrawable().apply { cornerRadius = dp(2).toFloat(); setColor(teamColor(teamId)) } },
+                LinearLayout.LayoutParams(dp(28), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(4) })
+            addView(TextView(this@TournamentActivity).apply { text = name; textSize = 14.5f; typeface = Typeface.DEFAULT_BOLD; setTextColor(getColor(R.color.text_primary)); gravity = Gravity.CENTER; maxLines = 2 })
+        }
+        board.addView(side(hs, home, m.homeId), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        board.addView(TextView(this).apply { text = "–"; textSize = 32f; setTextColor(getColor(R.color.text_secondary)); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+        board.addView(side(aws, away, m.awayId), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        box.addView(board)
+        text(box, when { m.live -> "🔴 EN DIRECT · ${m.minuteNow()}'"; m.done -> "Match terminé"; else -> "À jouer · ${m.at?.toDate()?.let { SimpleDateFormat("HH:mm", Locale.FRENCH).format(it) } ?: "--:--"} · ${m.field}" }, 14f, bold = true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0); if (m.live) setTextColor(getColor(R.color.live))
+        }
+        if (m.done && m.penalties) text(box, "Qualifié aux tirs au but : ${teamName(m.winnerId)}", 13f, secondary = true).gravity = Gravity.CENTER
+
+        val canScore = t.canScore(me)
         if (m.events.isNotEmpty()) text(box, "DÉROULEMENT", 12.5f, bold = true).setPadding(0, dp(12), 0, dp(4))
+        val last = m.events.lastOrNull()
         m.events.sortedBy { it.minute }.forEach { e ->
-            text(box, "${e.minute}'  ${e.icon}  ${e.playerName} (${teamName(e.teamId)})", 15f).setPadding(0, dp(5), 0, dp(5))
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(TextView(this).apply { text = "${e.minute}'  ${e.icon}  ${e.playerName} (${teamName(e.teamId)})"; textSize = 15f; setTextColor(getColor(R.color.text_primary)); setPadding(0, dp(5), 0, dp(5)) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            // Annuler : à côté de l'événement concerné
+            if (canScore && m.live && e == last) row.addView(TextView(this).apply {
+                text = "Annuler"; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; setTextColor(getColor(R.color.primary_text))
+                gravity = Gravity.CENTER; minHeight = dp(48); minWidth = dp(48); setPadding(dp(10), 0, dp(4), 0)
+                contentDescription = "Annuler : ${e.icon} ${e.playerName}"
+                setOnClickListener { go("Annulé") { TournamentRepository.undoEvent(t, m, e) } }
+            })
+            box.addView(row)
         }
-        val actions = mutableListOf<Pair<String, () -> Unit>>()
-        if (t.canScore(me)) {
-            when {
-                m.status == "prevu" -> actions += "▶ Coup d'envoi" to { go("Match commencé") { TournamentRepository.kickoff(t, m) } }
-                m.live -> {
-                    actions += "⚽ But pour $home" to { pickPlayer(t, m, m.homeId, "but") }
-                    actions += "⚽ But pour $away" to { pickPlayer(t, m, m.awayId, "but") }
-                    actions += "🟨 Carton jaune" to { pickTeamThenPlayer(t, m, "jaune") }
-                    actions += "🟥 Carton rouge" to { pickTeamThenPlayer(t, m, "rouge") }
-                    m.events.lastOrNull()?.let { last ->
-                        actions += "↩ Annuler : ${last.icon} ${last.playerName}" to { go("Annulé") { TournamentRepository.undoEvent(t, m, last) } }
-                    }
-                    actions += "🏁 Fin du match" to {
-                        AlertDialog.Builder(this).setMessage("Terminer le match sur le score de ${m.homeScore ?: 0} – ${m.awayScore ?: 0} ?")
-                            .setPositiveButton("Terminer") { _, _ -> endMatch(t, m) }
-                            .setNegativeButton("Annuler", null).show()
-                    }
+
+        fun row(vararg views: TextView) = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            views.forEachIndexed { i, v ->
+                (v.parent as? ViewGroup)?.removeView(v)
+                addView(v, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { topMargin = dp(8); if (i < views.size - 1) marginEnd = dp(8) })
+            }
+            box.addView(this)
+        }
+        if (canScore) when {
+            m.status == "prevu" -> button(box, "Coup d'envoi", icon = R.drawable.ic_l_play) { go("Match commencé") { TournamentRepository.kickoff(t, m) } }
+            m.live -> {
+                // Les deux gestes du terrain, en grand, aux couleurs des équipes
+                fun goal(teamId: String, name: String) = button(box, "⚽ But pour\n$name") { pickPlayer(t, m, teamId, "but") }.apply {
+                    val bg = teamColor(teamId)
+                    background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(bg) }
+                    setTextColor(onColor(bg)); minHeight = dp(72); maxLines = 3
                 }
-                m.done -> {
-                    actions += "📣 Publier le résultat dans le fil" to { publish(resultText(t, m)) }
-                    actions += "✏️ Rouvrir pour corriger" to { go { TournamentRepository.reopen(t, m) } }
+                row(goal(m.homeId, home), goal(m.awayId, away))
+                row(button(box, "🟨 Carton jaune", outlined = true) { pickTeamThenPlayer(t, m, "jaune") },
+                    button(box, "🟥 Carton rouge", outlined = true) { pickTeamThenPlayer(t, m, "rouge") })
+                box.addView(View(this).apply { setBackgroundColor(getColor(R.color.line)) },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(20) })
+                button(box, "Fin du match", outlined = true, icon = R.drawable.ic_l_flag) {
+                    AlertDialog.Builder(this).setMessage("Terminer le match sur le score de $hs – $aws ?")
+                        .setPositiveButton("Terminer") { _, _ -> endMatch(t, m) }
+                        .setNegativeButton("Annuler", null).show()
                 }
             }
+            m.done -> {
+                button(box, "Publier le résultat dans le fil", outlined = true, icon = R.drawable.ic_l_send) { publish(resultText(t, m)) }
+                button(box, "Rouvrir pour corriger", outlined = true, icon = R.drawable.ic_l_edit) { go { TournamentRepository.reopen(t, m) } }
+            }
         }
-        if (t.isOrg(me)) actions += "🕘 Horaire et terrain" to { editMatch(t, m) }
-        actions.forEach { (label, f) -> button(box, label, outlined = !label.startsWith("⚽") && !label.startsWith("▶")) { f() } }
+        // L'horaire ne se change pas pendant le match
+        if (t.isOrg(me) && !m.live) button(box, "Horaire et terrain", outlined = true, icon = R.drawable.ic_l_settings) { editMatch(t, m) }
         openMatch?.dismiss()
         openMatchId = m.id
-        openMatch = AlertDialog.Builder(this).setTitle("$home – $away").setView(ScrollView(this).apply { addView(box) })
+        openMatch = AlertDialog.Builder(this).setTitle(m.label().removePrefix("🏆 ")).setView(ScrollView(this).apply { addView(box) })
             .setNegativeButton("Fermer", null).show()
     }
 
@@ -583,18 +669,27 @@ class TournamentActivity : TournamentBase() {
         val names = TournamentRepository.names(t.refereeIds)
         val box = LinearLayout(this@TournamentActivity).apply { orientation = LinearLayout.VERTICAL }
         if (names.isEmpty()) text(box, "Aucun arbitre. Les organisateurs peuvent aussi saisir les scores.", secondary = true)
-        val dialog = AlertDialog.Builder(this@TournamentActivity).setTitle("🧑‍⚖️ Arbitres")
+        val dialog = AlertDialog.Builder(this@TournamentActivity).setTitle("Arbitres")
             .setView(form(box, TextView(this@TournamentActivity).apply {
-                text = "Les arbitres saisissent le score, les buteurs et les cartons de tous les matchs. Touchez un nom pour le retirer."
+                text = "Les arbitres saisissent le score, les buteurs et les cartons de tous les matchs."
                 textSize = 13f; setTextColor(getColor(R.color.text_secondary)); setPadding(0, dp(10), 0, 0)
             }))
             .setPositiveButton("＋ Nommer un arbitre") { _, _ -> addReferee(t) }
             .setNegativeButton("Fermer", null).create()
         names.forEach { (uid, name) ->
-            text(box, "🧑‍⚖️ $name", 16f).apply {
-                setPadding(0, dp(9), 0, dp(9))
-                setOnClickListener { go("$name n'est plus arbitre") { TournamentRepository.removeReferee(t, uid); dialog.dismiss() } }
-            }
+            val row = LinearLayout(this@TournamentActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(TextView(this@TournamentActivity).apply { text = name; textSize = 16f; setTextColor(getColor(R.color.text_primary)) },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(TextView(this@TournamentActivity).apply {
+                text = "Retirer"; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; setTextColor(getColor(R.color.red))
+                gravity = Gravity.CENTER; minHeight = dp(48); setPadding(dp(12), 0, 0, 0); contentDescription = "Retirer $name des arbitres"
+                setOnClickListener {
+                    AlertDialog.Builder(this@TournamentActivity).setMessage("Retirer $name des arbitres ? Il ne pourra plus saisir les scores.")
+                        .setPositiveButton("Retirer") { _, _ -> go("$name n'est plus arbitre") { TournamentRepository.removeReferee(t, uid); dialog.dismiss() } }
+                        .setNegativeButton("Annuler", null).show()
+                }
+            })
+            box.addView(row)
         }
         dialog.show()
     }

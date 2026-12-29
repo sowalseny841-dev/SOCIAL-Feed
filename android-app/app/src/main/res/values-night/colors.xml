@@ -20,4 +20,8 @@
     <color name="bubble_out">#1E4A3C</color>
     <color name="quote_bg">#22FFFFFF</color>
     <color name="icon">#ECEBE6</color>
+    <!-- Fonds pleins sous texte blanc et texte vert : contraste ≥ 4,5:1 -->
+    <color name="primary_fill">#137A5D</color>
+    <color name="primary_text">#3DBF96</color>
+    <color name="live">#F07A6B</color>
 </resources>
