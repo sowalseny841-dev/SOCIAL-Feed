@@ -34,19 +34,9 @@
 ▶ 14. Fin des poules : les 2 autres matchs (0 – 0)
 ▶ 15. Phase finale (1 poule → finale entre les 2 premiers), finale jouée 1 – 0
   ✗ absent de l'écran : Finale
-introuvable : à jouer
-introuvable : Coup d'envoi
-introuvable : But pour
-choix introuvable : 0
-introuvable : Fin du match
-introuvable : Terminer
 ▶ 16. Clôture : champion annoncé et publié dans le fil
-introuvable : Tournoi 5×5 des quartiers
-introuvable : Clôturer et annoncer le champion
-introuvable : Clôturer et publier
-  ✗ absent de l'écran : Champion :
+  ✓ à l'écran : Champion :
 ▶ 17. Affiche du tournoi à partager
-introuvable : Partager l'affiche du tournoi
 Plantages : 0
   ✓ publication enregistrée
   ✓ mention J'aime enregistrée
@@ -61,12 +51,15 @@ Plantages : 0
   ✓ tournoi : Aminata est joueuse de Dixinn Stars
   ✓ tournoi : sa place est réservée (une seule équipe)
   ✓ tournoi : Kaloum FC validée par l'organisatrice
-  ✓ tirage : inscriptions closes, tournoi en cours
+  ✗ tirage : inscriptions closes, tournoi en cours
   ✓ tirage : les 3 équipes validées sont dans les poules, pas Dixinn
-  ✗ calendrier : 3 matchs, chacun contre chacun une fois
+  ✓ calendrier : 3 matchs, chacun contre chacun une fois
   ✓ calendrier : premier match à 9 h, puis toutes les 25 min
-  ✗ match : un match terminé sur 1 – 0
-  ✗ match : le but est attribué à un joueur de l'équipe à domicile
+  ✓ match : un match terminé sur 1 – 0
+  ✓ match : le but est attribué à un joueur de l'équipe à domicile
   ✓ poules : les 3 matchs terminés
   ✓ phase finale : une finale entre les 2 premiers de la poule
-  ✗ finale : terminée, vainqueur enregistré
+  ✓ finale : terminée, vainqueur enregistré
+  ✓ palmarès : tournoi terminé, champion = vainqueur de la finale
+  ✓ fil : le champion est annoncé dans une publication
+ÉCHEC : 1 vérification(s)
