@@ -64,7 +64,7 @@ step "12. Tirage au sort (3 équipes validées → 1 poule, Dixinn Stars non val
 $UI back; sleep 2; check "Qui peut créer des tournois"; shot tournois-admin
 $UI tap "Tournoi 5×5 des quartiers"; sleep 3
 $UI tap "tirer au sort"; sleep 2; $UI tap "Lancer le tirage"; sleep 5
-check "POULE A"; shot poules
+check "POULE A"; check "Aucun match joué"; shot poules
 $UI tap "Onglet Matchs"; sleep 2; check "journée 1"; shot matchs
 
 step "13. Match en direct : coup d'envoi, but à domicile, fin du match"
@@ -72,7 +72,7 @@ $UI tap "contre"; sleep 2; $UI tap "Coup d'envoi"; sleep 4; check "EN DIRECT"
 $UI tap "But pour"; sleep 2; $UI pick 0; sleep 4; check "Score 1 à 0"; shot feuille-de-match
 $UI tap "Fin du match"; sleep 2; $UI tap "Terminer"; sleep 4; check "Match terminé"
 $UI back; sleep 1
-$UI tap "Onglet Poules"; sleep 2; check "3 pts"; shot classement
+$UI tap "Onglet Poules"; sleep 2; check "3 pts"; check "en position de qualification"; shot classement
 $UI tap "Onglet Buteurs"; sleep 2; check "MEILLEURS BUTEURS"; check "—  1"; shot buteurs
 
 step "14. Fin des poules : les 2 autres matchs (0 – 0)"
@@ -88,7 +88,13 @@ $UI tap "Lancer la phase finale"; sleep 4
 for i in 1 2 3 4; do $UI has "Finale" && break; scroll; done; check "Finale"; shot phase-finale
 for i in 1 2 3 4; do $UI has "à jouer" && break; scroll; done
 $UI tap "à jouer"; sleep 2; $UI tap "Coup d'envoi"; sleep 3
-$UI tap "But pour"; sleep 2; $UI pick 0; sleep 3; $UI tap "Fin du match"; sleep 2; $UI tap "Terminer"; sleep 3; $UI back; sleep 1
+check "EN DIRECT"
+# But saisi sans réseau : l'arbitre voit qu'il partira au retour de la connexion
+adb shell "svc wifi disable; svc data disable"; sleep 6
+$UI tap "But pour"; sleep 2; $UI pick 0; sleep 3; check "En attente de réseau"; shot but-hors-connexion
+adb shell "svc wifi enable; svc data enable"; sleep 20
+if $UI has "En attente de réseau"; then echo "  ✗ toujours en attente après le retour du réseau"; else echo "  ✓ but envoyé au retour du réseau"; fi
+$UI tap "Fin du match"; sleep 2; $UI tap "Terminer"; sleep 3; $UI back; sleep 1
 
 step "16. Clôture : champion annoncé et publié dans le fil"
 $UI back; sleep 2; $UI tap "Tournoi 5×5 des quartiers"; sleep 3

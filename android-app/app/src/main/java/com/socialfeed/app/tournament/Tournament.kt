@@ -485,7 +485,10 @@ object TournamentRepository {
     suspend fun removeReferee(t: Tournament, who: String) { ref(t.id).update("refereeIds", FieldValue.arrayRemove(who)).await() }
 
     private suspend fun scoreUpdate(t: Tournament, m: Match, data: Map<String, Any>) {
-        try { matches(t.id).document(m.id).update(data + ("updatedAt" to FieldValue.serverTimestamp())).await() }
+        val task = matches(t.id).document(m.id).update(data + ("updatedAt" to FieldValue.serverTimestamp()))
+        // Sans réseau : Firestore garde la saisie et l'enverra au retour ; on n'attend pas (l'arbitre continue)
+        if (!com.socialfeed.app.services.Net.isOnline) { task.addOnFailureListener { }; return }
+        try { task.await() }
         catch (e: FirebaseFirestoreException) {
             throw TournamentException(if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) "Seuls les organisateurs et les arbitres peuvent saisir le score." else "Enregistrement impossible, réessayez.")
         }

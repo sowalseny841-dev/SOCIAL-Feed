@@ -177,7 +177,7 @@ class TournamentsActivity : TournamentBase() {
             c.contentDescription = "Ouvrir le tournoi ${t.name}"
         }
         val admin = TournamentRepository.isAppAdmin()
-        if (admin || TournamentRepository.canCreate()) button(body, "＋ Créer un tournoi", outlined = true) { create() }
+        if (admin || TournamentRepository.canCreate()) button(body, "Créer un tournoi", outlined = true, icon = R.drawable.ic_l_plus) { create() }
         else {
             val c = card()
             text(c, "Pour organiser un tournoi, demandez l'autorisation à l'administrateur de SocialFeed. Donnez-lui votre identifiant :", 13.5f, secondary = true)
@@ -189,7 +189,7 @@ class TournamentsActivity : TournamentBase() {
                 GroupUi.toast(this@TournamentsActivity, "Identifiant copié")
             }
         }
-        if (admin) button(body, "👑 Qui peut créer des tournois ?", outlined = true) { manageCreators() }
+        if (admin) button(body, "Qui peut créer des tournois ?", outlined = true, icon = R.drawable.ic_l_shield) { manageCreators() }
     }
 
     /** Administrateur : autoriser / retirer des créateurs de tournois. */
@@ -299,6 +299,9 @@ class TournamentActivity : TournamentBase() {
     private val subs = mutableListOf<ListenerRegistration>()
     private var openTeam: AlertDialog? = null
     private var openTeamId: String? = null
+    /** Matchs dont une saisie attend le réseau */
+    private var pendingIds: Set<String> = emptySet()
+    private var autoTab = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -312,8 +315,12 @@ class TournamentActivity : TournamentBase() {
         subs += TournamentRepository.teams(tid).addSnapshotListener { s, _ ->
             if (s != null) { teams = s.documents.map { Team.from(it) }.sortedBy { it.name.lowercase() }; render() }
         }
-        subs += TournamentRepository.matches(tid).addSnapshotListener { s, _ ->
-            if (s != null) { matches = s.documents.map { Match.from(it) }.sortedWith(compareBy({ it.at?.seconds ?: Long.MAX_VALUE }, { it.pool })); render() }
+        subs += TournamentRepository.matches(tid).addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { s, _ ->
+            if (s != null) {
+                matches = s.documents.map { Match.from(it) }.sortedWith(compareBy({ it.at?.seconds ?: Long.MAX_VALUE }, { it.pool }))
+                pendingIds = s.documents.filter { it.metadata.hasPendingWrites() }.map { it.id }.toSet()
+                render()
+            }
         }
     }
 
@@ -373,6 +380,7 @@ class TournamentActivity : TournamentBase() {
         }
 
         sticky.removeAllViews()
+        if (t.drawn && autoTab && matches.isNotEmpty()) { autoTab = false; if (matches.any { it.live }) tab = 2 }
         if (t.drawn) {
             val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 0, 0, dp(2)) }
             listOf("Équipes", "Poules", "Matchs", "Buteurs").forEachIndexed { i, label ->
@@ -432,6 +440,8 @@ class TournamentActivity : TournamentBase() {
         openTeamId?.let { id -> if (openTeam?.isShowing == true) teams.firstOrNull { it.id == id }?.let { showTeam(it) } ?: openTeam?.dismiss() }
     }
 
+    /** Message après une saisie : sans réseau, on dit qu'elle partira au retour de la connexion */
+    private fun sent(msg: String) = if (com.socialfeed.app.services.Net.isOnline) msg else "$msg · envoi au retour du réseau"
     private fun teamName(id: String) = teams.firstOrNull { it.id == id }?.name ?: "Équipe"
     private fun teamColor(id: String) = runCatching { Color.parseColor(teams.firstOrNull { it.id == id }?.color) }.getOrDefault(getColor(R.color.primary_fill))
     private fun shortDay(ts: Timestamp?) = ts?.let { SimpleDateFormat("EEE d MMM", Locale.FRENCH).format(it.toDate()) } ?: "date à venir"
@@ -477,13 +487,17 @@ class TournamentActivity : TournamentBase() {
                 }
                 c.addView(r)
             }
+            val played = poolMatches.count { it.done }
             row(listOf("Équipe", "J", "G", "N", "P", "Diff", "Pts"), bold = false)
             Rankings.pool(ids, names, poolMatches).forEachIndexed { i, st ->
                 row(listOf("${i + 1}. ${st.name}", "${st.played}", "${st.won}", "${st.drawn}", "${st.lost}",
-                    (if (st.diff > 0) "+" else "") + st.diff, "${st.points} pts"), bold = true, highlight = i < 2)
+                    (if (st.diff > 0) "+" else "") + st.diff, "${st.points} pts"), bold = true, highlight = i < 2 && played > 0)
             }
-            val done = poolMatches.count { it.done }
-            text(c, "$done/${poolMatches.size} matchs joués · les 2 premières (en vert) se qualifient", 12.5f, secondary = true).setPadding(0, dp(6), 0, 0)
+            text(c, when {
+                played == 0 -> "Aucun match joué · les 2 premières se qualifient"
+                played < poolMatches.size -> "$played/${poolMatches.size} matchs joués · en vert : en position de qualification"
+                else -> "Poule terminée · en vert : qualifiées"
+            }, 12.5f, secondary = true).setPadding(0, dp(6), 0, 0)
         }
     }
 
@@ -494,10 +508,23 @@ class TournamentActivity : TournamentBase() {
         text(body, if (t.canScore(me)) "Touchez un match pour saisir le score, les buteurs et les cartons." else "Touchez un match pour voir les buts et les cartons.", 13f, secondary = true).setPadding(dp(4), dp(4), 0, dp(4))
         val dayFmt = SimpleDateFormat("EEEE d MMMM", Locale.FRENCH)
         val hour = SimpleDateFormat("HH:mm", Locale.FRENCH)
+        // Le jour J : le direct (ou le prochain match) passe en tête
+        val live = matches.filter { it.live }
+        val featured = live.ifEmpty { listOfNotNull(matches.firstOrNull { it.status == "prevu" }.takeIf { t.status == "en_cours" }) }
+        if (featured.isNotEmpty()) {
+            section(if (live.isNotEmpty()) "🔴 EN DIRECT" else "PROCHAIN MATCH")
+            featured.forEach { matchCard(t, it, myTeam, hour) }
+            section("TOUT LE CALENDRIER")
+        }
         var lastDay = ""
         matches.forEach { m ->
             val d = m.at?.toDate()?.let { dayFmt.format(it) } ?: "Date à fixer"
             if (d != lastDay) { section(d.uppercase(Locale.FRENCH)); lastDay = d }
+            matchCard(t, m, myTeam, hour)
+        }
+    }
+
+    private fun matchCard(t: Tournament, m: Match, myTeam: String?, hour: SimpleDateFormat) {
             val c = card()
             val mine = myTeam != null && (m.homeId == myTeam || m.awayId == myTeam)
             text(c, "${m.at?.toDate()?.let { hour.format(it) } ?: "--:--"} · ${m.label()}" +
@@ -508,9 +535,9 @@ class TournamentActivity : TournamentBase() {
             else if (m.done) text(c, "Terminé", 13f, secondary = true)
             else text(c, "À jouer", 13f, secondary = true)
             if (m.done && m.penalties) text(c, "Qualifié aux tirs au but : ${teamName(m.winnerId)}", 13f, secondary = true)
+            if (m.id in pendingIds) text(c, "⏳ En attente de réseau", 13f, bold = true)
             c.contentDescription = "${teamName(m.homeId)} contre ${teamName(m.awayId)}, " + when { m.done -> "terminé"; m.live -> "en direct"; else -> "à jouer" }
             c.setOnClickListener { showMatch(t, m) }
-        }
     }
 
     private fun renderScorers() {
@@ -519,7 +546,14 @@ class TournamentActivity : TournamentBase() {
         val c = card()
         if (list.isEmpty()) text(c, "Aucun but pour l'instant.", secondary = true)
         list.take(30).forEachIndexed { i, sc ->
-            text(c, "${i + 1}. ${sc.name}  ·  ${teamName(sc.teamId)}  —  ${sc.goals} ⚽", 15f, bold = i < 3).setPadding(0, dp(6), 0, dp(6))
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, dp(6))
+                contentDescription = "${i + 1}. ${sc.name}, ${teamName(sc.teamId)}, ${sc.goals} but${if (sc.goals > 1) "s" else ""}" }
+            val who = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            text(who, "${i + 1}. ${sc.name}", 15f, bold = i < 3)
+            text(who, teamName(sc.teamId), 13f, secondary = true)
+            r.addView(who, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            r.addView(TextView(this).apply { text = "${sc.goals} ⚽"; textSize = 16f; typeface = Typeface.DEFAULT_BOLD; setTextColor(getColor(R.color.text_primary)) })
+            c.addView(r)
         }
         val cards = matches.flatMap { it.events }.filter { it.type != "but" }
         if (cards.isNotEmpty()) {
@@ -559,6 +593,9 @@ class TournamentActivity : TournamentBase() {
             gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0); if (m.live) setTextColor(getColor(R.color.live))
         }
         if (m.done && m.penalties) text(box, "Qualifié aux tirs au but : ${teamName(m.winnerId)}", 13f, secondary = true).gravity = Gravity.CENTER
+        if (m.id in pendingIds) text(box, "⏳ En attente de réseau : la saisie sera envoyée au retour de la connexion", 13f, bold = true).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0)
+        }
 
         val canScore = t.canScore(me)
         if (m.events.isNotEmpty()) text(box, "DÉROULEMENT", 12.5f, bold = true).setPadding(0, dp(12), 0, dp(4))
@@ -572,7 +609,7 @@ class TournamentActivity : TournamentBase() {
                 text = "Annuler"; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; setTextColor(getColor(R.color.primary_text))
                 gravity = Gravity.CENTER; minHeight = dp(48); minWidth = dp(48); setPadding(dp(10), 0, dp(4), 0)
                 contentDescription = "Annuler : ${e.icon} ${e.playerName}"
-                setOnClickListener { go("Annulé") { TournamentRepository.undoEvent(t, m, e) } }
+                setOnClickListener { go(sent("Annulé")) { TournamentRepository.undoEvent(t, m, e) } }
             })
             box.addView(row)
         }
@@ -586,7 +623,7 @@ class TournamentActivity : TournamentBase() {
             box.addView(this)
         }
         if (canScore) when {
-            m.status == "prevu" -> button(box, "Coup d'envoi", icon = R.drawable.ic_l_play) { go("Match commencé") { TournamentRepository.kickoff(t, m) } }
+            m.status == "prevu" -> button(box, "Coup d'envoi", icon = R.drawable.ic_l_play) { go(sent("Match commencé")) { TournamentRepository.kickoff(t, m) } }
             m.live -> {
                 // Les deux gestes du terrain, en grand, aux couleurs des équipes
                 fun goal(teamId: String, name: String) = button(box, "⚽ But pour\n$name") { pickPlayer(t, m, teamId, "but") }.apply {
@@ -621,11 +658,11 @@ class TournamentActivity : TournamentBase() {
     /** Fin du match ; en phase finale, un nul se décide aux tirs au but. */
     private fun endMatch(t: Tournament, m: Match) {
         val h = m.homeScore ?: 0; val a = m.awayScore ?: 0
-        if (!m.knockout) { go("Match terminé, classement mis à jour") { TournamentRepository.finish(t, m) }; return }
-        if (h != a) { go("Match terminé") { TournamentRepository.finish(t, m, if (h > a) m.homeId else m.awayId) }; return }
+        if (!m.knockout) { go(sent("Match terminé, classement mis à jour")) { TournamentRepository.finish(t, m) }; return }
+        if (h != a) { go(sent("Match terminé")) { TournamentRepository.finish(t, m, if (h > a) m.homeId else m.awayId) }; return }
         AlertDialog.Builder(this).setTitle("Égalité : qui gagne aux tirs au but ?")
             .setItems(arrayOf(teamName(m.homeId), teamName(m.awayId))) { _, i ->
-                go("Match terminé (tirs au but)") { TournamentRepository.finish(t, m, if (i == 0) m.homeId else m.awayId, penalties = true) }
+                go(sent("Match terminé (tirs au but)")) { TournamentRepository.finish(t, m, if (i == 0) m.homeId else m.awayId, penalties = true) }
             }.show()
     }
 
@@ -673,7 +710,7 @@ class TournamentActivity : TournamentBase() {
         val labels = roster.map { (if (it.number > 0) "${it.number}. " else "") + it.name } + "Joueur inconnu"
         AlertDialog.Builder(this).setTitle(if (type == "but") "Qui a marqué ? (${m.minuteNow()}')" else "Quel joueur ?")
             .setItems(labels.toTypedArray()) { _, i ->
-                go(if (type == "but") "But enregistré ⚽" else "Carton enregistré") {
+                go(sent(if (type == "but") "But enregistré ⚽" else "Carton enregistré")) {
                     TournamentRepository.addEvent(t, m, type, teamId, roster.getOrNull(i), m.minuteNow())
                 }
             }.show()
