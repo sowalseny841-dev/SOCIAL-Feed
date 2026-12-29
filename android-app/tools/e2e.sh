@@ -102,6 +102,7 @@ adb exec-out run-as com.socialfeed.app cat cache/affiche-tournoi.png > $OUT/e2e-
 step "18. Arbitres : nommer Ibrahima, puis le retirer (avec confirmation)"
 $UI tap "Plus d'actions"; sleep 1; $UI tap "Arbitres (0)"; sleep 2; $UI tap "Nommer un arbitre"; sleep 2
 $UI field 0; $UI type "ibra"; sleep 4; $UI tap "Ibrahima Sow"; sleep 3
+shot clavier-ferme
 $UI tap "Plus d'actions"; sleep 1; check "Arbitres (1)"; $UI tap "Arbitres (1)"; sleep 3; check "Ibrahima Sow"; shot arbitres
 $UI tap "Retirer Ibrahima Sow des arbitres"; sleep 1; check "Il ne pourra plus saisir"; $UI tap "Retirer"; sleep 3
 $UI tap "Plus d'actions"; sleep 1; check "Arbitres (0)"; $UI back; sleep 1

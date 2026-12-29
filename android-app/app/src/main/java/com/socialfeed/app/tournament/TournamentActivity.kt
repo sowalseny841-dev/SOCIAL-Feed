@@ -122,6 +122,15 @@ abstract class TournamentBase : AppCompatActivity() {
         lifecycleScope.launch { runCatching { f() }.onSuccess { done?.let { GroupUi.toast(this@TournamentBase, it) } }.onFailure(::fail) }
     }
 
+    /** Ferme le clavier resté ouvert après une recherche dans une fenêtre */
+    protected fun hideKeyboardAfter(dialog: AlertDialog, field: View) {
+        dialog.setOnDismissListener {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.hideSoftInputFromWindow(field.windowToken ?: window.decorView.windowToken, 0)
+            window.decorView.post { imm.hideSoftInputFromWindow(window.decorView.windowToken, 0) }
+        }
+    }
+
     protected fun day(ts: Timestamp?) = ts?.let { SimpleDateFormat("EEEE d MMMM yyyy", Locale.FRENCH).format(it.toDate()) } ?: "—"
 }
 
@@ -208,6 +217,7 @@ class TournamentsActivity : TournamentBase() {
         val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val dialog = AlertDialog.Builder(this).setTitle("Autoriser à créer des tournois").setView(form(q, results))
             .setNegativeButton("Fermer", null).show()
+        hideKeyboardAfter(dialog, q)
         var job: Job? = null
         q.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -698,6 +708,7 @@ class TournamentActivity : TournamentBase() {
         val q = input("Nom ou identifiant")
         val results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val dialog = AlertDialog.Builder(this).setTitle("Nommer un arbitre").setView(form(q, results)).setNegativeButton("Fermer", null).show()
+        hideKeyboardAfter(dialog, q)
         var job: Job? = null
         q.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -878,6 +889,7 @@ class TournamentActivity : TournamentBase() {
         }
         val dialog = AlertDialog.Builder(this).setTitle("Inviter un joueur").setView(form(q, results, tip))
             .setNegativeButton("Fermer", null).show()
+        hideKeyboardAfter(dialog, q)
         var job: Job? = null
         q.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
