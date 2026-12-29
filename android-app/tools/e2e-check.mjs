@@ -46,5 +46,25 @@ ok('match : un match terminé sur 1 – 0', ended.length === 1 && fin.homeScore 
 const homeTeam = fin && (await db.doc(`tournaments/t5x5/teams/${fin.homeId}`).get()).data();
 ok('match : le but est attribué à un joueur de l\'équipe à domicile', fin && fin.events?.length === 1 && fin.events[0].type === 'but'
   && fin.events[0].teamId === fin.homeId && homeTeam.playerIds.includes(fin.events[0].playerId));
+const all = (await db.collection('tournaments/t5x5/matches').get()).docs.map((d) => d.data());
+const pool = all.filter((m) => m.phase === 'poule');
+ok('poules : les 3 matchs terminés', pool.length === 3 && pool.every((m) => m.status === 'termine'));
+const pts = {};
+for (const m of pool) {
+  for (const id of [m.homeId, m.awayId]) pts[id] ??= { p: 0, d: 0, g: 0 };
+  const h = m.homeScore ?? 0, a = m.awayScore ?? 0;
+  pts[m.homeId].d += h - a; pts[m.awayId].d += a - h; pts[m.homeId].g += h; pts[m.awayId].g += a;
+  if (h > a) pts[m.homeId].p += 3; else if (h < a) pts[m.awayId].p += 3; else { pts[m.homeId].p++; pts[m.awayId].p++; }
+}
+const top2 = Object.entries(pts).sort((x, y) => y[1].p - x[1].p || y[1].d - x[1].d || y[1].g - x[1].g).slice(0, 2).map((e) => e[0]).sort();
+const finals = all.filter((m) => m.phase === 'finale');
+ok('phase finale : une finale entre les 2 premiers de la poule', finals.length === 1 && [finals[0].homeId, finals[0].awayId].sort().join() === top2.join());
+const fm = finals[0];
+ok('finale : terminée, vainqueur enregistré', fm && fm.status === 'termine' && fm.winnerId === fm.homeId && fm.homeScore === 1);
+const tf = (await db.doc('tournaments/t5x5').get()).data();
+const champ = fm && (await db.doc(`tournaments/t5x5/teams/${fm.winnerId}`).get()).data().name;
+ok('palmarès : tournoi terminé, champion = vainqueur de la finale', tf.status === 'termine' && tf.championName === champ);
+const myPosts = (await db.collection('posts').where('userId', '==', me).get()).docs.map((d) => d.data().content || '');
+ok('fil : le champion est annoncé dans une publication', myPosts.some((c) => c.includes(`${champ} remporte le Tournoi 5×5 des quartiers`)));
 console.log(bad ? `ÉCHEC : ${bad} vérification(s)` : 'PARCOURS COMPLET VÉRIFIÉ');
 process.exit(bad ? 1 : 0);

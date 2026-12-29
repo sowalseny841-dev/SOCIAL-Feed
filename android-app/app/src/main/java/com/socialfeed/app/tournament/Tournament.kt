@@ -32,7 +32,11 @@ data class Tournament(
     /** Poules après le tirage : « A » → ids des équipes */
     val pools: Map<String, List<String>> = emptyMap(),
     /** Arbitres : saisissent score, buteurs et cartons */
-    val refereeIds: List<String> = emptyList()
+    val refereeIds: List<String> = emptyList(),
+    /** Palmarès (tournoi terminé) */
+    val championName: String = "",
+    val finalistName: String = "",
+    val topScorer: String = ""
 ) {
     fun isRef(uid: String) = uid in refereeIds
     fun canScore(uid: String) = isOrg(uid) || isRef(uid)
@@ -60,7 +64,10 @@ data class Tournament(
             minPlayers = (d.getLong("minPlayers") ?: 5).toInt(),
             maxPlayers = (d.getLong("maxPlayers") ?: 10).toInt(),
             pools = ((d.get("pools") as? Map<String, List<String>>) ?: emptyMap()).toSortedMap(),
-            refereeIds = (d.get("refereeIds") as? List<String>) ?: emptyList()
+            refereeIds = (d.get("refereeIds") as? List<String>) ?: emptyList(),
+            championName = d.getString("championName") ?: "",
+            finalistName = d.getString("finalistName") ?: "",
+            topScorer = d.getString("topScorer") ?: ""
         )
     }
 }
@@ -126,8 +133,14 @@ data class Match(
     val homeScore: Int?,
     val awayScore: Int?,
     val events: List<MatchEvent> = emptyList(),
-    val startedAt: Timestamp? = null
+    val startedAt: Timestamp? = null,
+    /** Phase finale : vainqueur (aux tirs au but si nul) et place dans le tableau */
+    val winnerId: String = "",
+    val penalties: Boolean = false,
+    val slot: Int = 0
 ) {
+    val knockout get() = phase != "poule"
+    fun label() = if (knockout) Knockout.phaseLabel(phase) else "Poule $pool · journée $round"
     val live get() = status == "en_direct"
     val done get() = status == "termine"
     /** Minute de jeu (depuis le coup d'envoi) */
@@ -149,7 +162,10 @@ data class Match(
             homeScore = d.getLong("homeScore")?.toInt(),
             awayScore = d.getLong("awayScore")?.toInt(),
             events = ((d.get("events") as? List<*>) ?: emptyList<Any>()).mapNotNull { MatchEvent.from(it) },
-            startedAt = d.getTimestamp("startedAt")
+            startedAt = d.getTimestamp("startedAt"),
+            winnerId = d.getString("winnerId") ?: "",
+            penalties = d.getBoolean("penalties") ?: false,
+            slot = (d.getLong("slot") ?: 0).toInt()
         )
     }
 }
@@ -226,6 +242,43 @@ object Draw {
             list.add(1, list.removeAt(n - 1)) // rotation, la première reste fixe
             round
         }
+    }
+}
+
+/**
+ * Phase finale : les 2 premiers de chaque poule (complété par les meilleurs 3es si besoin),
+ * tableau à élimination directe (8es, quarts, demies, finale). Les 1ers rencontrent des 2es,
+ * jamais une équipe de leur poule au premier tour quand c'est possible.
+ */
+object Knockout {
+    val ORDER = listOf("huitieme", "quart", "demi", "finale")
+    fun phaseFor(size: Int) = when (size) { 2 -> "finale"; 4 -> "demi"; 8 -> "quart"; else -> "huitieme" }
+    fun phaseLabel(p: String) = when (p) { "finale" -> "🏆 Finale"; "demi" -> "Demi-finale"; "quart" -> "Quart de finale"; "huitieme" -> "8e de finale"; else -> p }
+
+    data class Seed(val teamId: String, val pool: String, val rank: Int, val st: Standing)
+
+    /** Équipes qualifiées, dans l'ordre des têtes de série, et taille du tableau (puissance de 2). */
+    fun seeds(t: Tournament, names: Map<String, String>, matches: List<Match>): List<Seed> {
+        val all = t.pools.flatMap { (pool, ids) ->
+            Rankings.pool(ids, names, matches.filter { it.pool == pool && !it.knockout }).mapIndexed { i, st -> Seed(st.teamId, pool, i, st) }
+        }
+        val ordered = all.sortedWith(compareBy<Seed> { it.rank }.thenByDescending { it.st.points }
+            .thenByDescending { it.st.diff }.thenByDescending { it.st.goalsFor })
+        val want = 2 * t.pools.size
+        var size = 2; while (size < want) size *= 2
+        if (size > ordered.size) size /= 2
+        return ordered.take(maxOf(2, size))
+    }
+
+    /** Premier tour : 1re tête de série contre la dernière, etc., en évitant deux équipes de la même poule. */
+    fun firstRound(seeds: List<Seed>): List<Pair<Seed, Seed>> {
+        val n = seeds.size
+        val pairs = (0 until n / 2).map { seeds[it] to seeds[n - 1 - it] }.toMutableList()
+        for (i in pairs.indices) if (pairs[i].first.pool == pairs[i].second.pool) {
+            val j = pairs.indices.firstOrNull { j -> j != i && pairs[j].second.pool != pairs[i].first.pool && pairs[j].first.pool != pairs[i].second.pool }
+            if (j != null) { val a = pairs[i]; val b = pairs[j]; pairs[i] = a.first to b.second; pairs[j] = b.first to a.second }
+        }
+        return pairs
     }
 }
 
@@ -458,7 +511,55 @@ object TournamentRepository {
         scoreUpdate(t, m, data)
     }
 
-    suspend fun finish(t: Tournament, m: Match) = scoreUpdate(t, m, mapOf("status" to "termine", "endedAt" to FieldValue.serverTimestamp()))
+    suspend fun finish(t: Tournament, m: Match, winnerId: String = "", penalties: Boolean = false) = scoreUpdate(t, m, mapOf(
+        "status" to "termine", "endedAt" to FieldValue.serverTimestamp(), "winnerId" to winnerId, "penalties" to penalties))
+
+    private fun after(matches: List<Match>): Long =
+        (matches.mapNotNull { it.at?.toDate()?.time }.maxOrNull() ?: System.currentTimeMillis()) + Draw.MATCH_MINUTES * 60_000L
+
+    /** Lance la phase finale quand tous les matchs de poule sont terminés. */
+    suspend fun startKnockout(t: Tournament, teams: List<Team>, matches: List<Match>) {
+        val pool = matches.filter { !it.knockout }
+        if (pool.isEmpty() || pool.any { !it.done }) throw TournamentException("Tous les matchs de poule doivent être terminés.")
+        if (matches.any { it.knockout }) throw TournamentException("La phase finale est déjà lancée.")
+        val names = teams.associate { it.id to it.name }
+        val seeds = Knockout.seeds(t, names, matches)
+        val phase = Knockout.phaseFor(seeds.size)
+        var at = after(matches)
+        val b = db.batch()
+        Knockout.firstRound(seeds).forEachIndexed { k, (h, a) ->
+            b.set(matches(t.id).document(), koMatch(phase, k, h.teamId, a.teamId, names, at)); at += Draw.MATCH_MINUTES * 60_000L
+        }
+        commit(b, "Impossible de lancer la phase finale.")
+    }
+
+    /** Tour suivant : les vainqueurs des matchs 1-2, 3-4… se rencontrent. */
+    suspend fun nextRound(t: Tournament, teams: List<Team>, matches: List<Match>) {
+        val ko = matches.filter { it.knockout }
+        val current = Knockout.ORDER.lastOrNull { p -> ko.any { it.phase == p } } ?: throw TournamentException("La phase finale n'est pas lancée.")
+        if (current == "finale") throw TournamentException("La finale est déjà programmée.")
+        val round = ko.filter { it.phase == current }.sortedBy { it.slot }
+        if (round.any { !it.done || it.winnerId.isEmpty() }) throw TournamentException("Tous les matchs de ce tour doivent être terminés.")
+        val next = Knockout.ORDER[Knockout.ORDER.indexOf(current) + 1]
+        val names = teams.associate { it.id to it.name }
+        var at = after(matches)
+        val b = db.batch()
+        round.chunked(2).forEachIndexed { k, pair ->
+            if (pair.size == 2) { b.set(matches(t.id).document(), koMatch(next, k, pair[0].winnerId, pair[1].winnerId, names, at)); at += Draw.MATCH_MINUTES * 60_000L }
+        }
+        commit(b, "Impossible de programmer le tour suivant.")
+    }
+
+    private fun koMatch(phase: String, slot: Int, home: String, away: String, names: Map<String, String>, at: Long) = mapOf(
+        "phase" to phase, "pool" to "", "round" to 0, "slot" to slot, "order" to 1000 + slot,
+        "homeId" to home, "awayId" to away, "homeName" to (names[home] ?: "Équipe"), "awayName" to (names[away] ?: "Équipe"),
+        "at" to Timestamp(java.util.Date(at)), "field" to "Terrain 1", "status" to "prevu")
+
+    /** Clôture : palmarès enregistré sur le tournoi. */
+    suspend fun close(t: Tournament, champion: String, finalist: String, topScorer: String) {
+        ref(t.id).update(mapOf("status" to "termine", "championName" to champion, "finalistName" to finalist, "topScorer" to topScorer,
+            "endedAt" to FieldValue.serverTimestamp())).await()
+    }
     suspend fun reopen(t: Tournament, m: Match) = scoreUpdate(t, m, mapOf("status" to "en_direct"))
 
     /** Discussion de l'équipe : le coach la crée (une fois) et y ajoute les joueurs qui n'y sont pas encore. */

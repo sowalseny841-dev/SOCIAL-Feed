@@ -431,7 +431,8 @@ await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where
   await ko('l\'arbitre ne change pas l\'horaire', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { field: 'Terrain 9' }));
   await ko('score négatif refusé', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { awayScore: -1 }));
   await ko('l\'arbitre ne nomme pas d\'arbitre', updateDoc(doc(D, 'tournaments', 'T'), { refereeIds: ['dave', 'bob'] }));
-  await ok('l\'arbitre siffle la fin', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { status: 'termine', endedAt: serverTimestamp() }));
+  await ko('vainqueur qui n\'a pas joué le match', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { winnerId: 'autre' }));
+  await ok('l\'arbitre siffle la fin (vainqueur aux tirs au but)', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { status: 'termine', endedAt: serverTimestamp(), winnerId: 'dixinn', penalties: true }));
   await ko('bob (coach) ne corrige pas le score', updateDoc(doc(B, 'tournaments', 'T', 'matches', 'm1'), { homeScore: 5 }));
   await ok('alice retire l\'arbitre', updateDoc(doc(A, 'tournaments', 'T'), { refereeIds: [] }));
   await ko('dave n\'est plus arbitre', updateDoc(doc(D, 'tournaments', 'T', 'matches', 'm1'), { status: 'en_direct' }));

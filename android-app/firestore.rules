@@ -552,7 +552,8 @@ service cloud.firestore {
           && m().status in ['prevu', 'en_direct', 'termine'] && scoreOk();
         // Arbitres nommés par l'organisateur : score, buteurs, cartons, coup d'envoi et fin du match uniquement
         allow update: if isRef()
-          && m().diff(resource.data).affectedKeys().hasOnly(['homeScore', 'awayScore', 'events', 'status', 'startedAt', 'endedAt', 'updatedAt'])
+          && m().diff(resource.data).affectedKeys().hasOnly(['homeScore', 'awayScore', 'events', 'status', 'startedAt', 'endedAt', 'updatedAt', 'winnerId', 'penalties'])
+          && (!('winnerId' in m()) || m().winnerId in ['', m().homeId, m().awayId])
           && m().status in ['prevu', 'en_direct', 'termine'] && scoreOk();
         allow delete: if isOrg();
       }

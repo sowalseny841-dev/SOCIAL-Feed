@@ -299,6 +299,15 @@ class TournamentActivity : TournamentBase() {
         // La feuille de match ouverte suit le direct (buts saisis par l'arbitre)
         openMatchId?.let { id -> if (openMatch?.isShowing == true) matches.firstOrNull { it.id == id }?.let { showMatch(t, it) } }
 
+        // Palmarès
+        if (t.status == "termine" && t.championName.isNotEmpty()) {
+            val p = card()
+            p.background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(getColor(R.color.primary)) }
+            text(p, "🏆 Champion : ${t.championName}", 19f, bold = true).setTextColor(Color.WHITE)
+            if (t.finalistName.isNotEmpty()) text(p, "🥈 Finaliste : ${t.finalistName}", 15f).setTextColor(Color.WHITE)
+            if (t.topScorer.isNotEmpty()) text(p, "⚽ Meilleur buteur : ${t.topScorer}", 15f).setTextColor(Color.WHITE)
+        }
+
         val info = card()
         text(info, t.name, 19f, bold = true)
         text(info, "📍 ${t.place.ifBlank { "Lieu à préciser" }}", 14f, secondary = true)
@@ -314,7 +323,24 @@ class TournamentActivity : TournamentBase() {
             button(info, "🧑‍⚖️ Arbitres (${t.refereeIds.size})", outlined = true) { manageReferees(t) }
             if (t.status == "inscriptions") button(info, "🎲 Clore les inscriptions et tirer au sort") { askDraw() }
             else if (t.drawn && !started) button(info, "🔁 Refaire le tirage au sort", outlined = true) { askDraw() }
+            // Phase finale
+            val ko = matches.filter { it.knockout }
+            val poolDone = matches.any { !it.knockout } && matches.filter { !it.knockout }.all { it.done }
+            val current = Knockout.ORDER.lastOrNull { ph -> ko.any { it.phase == ph } }
+            val roundDone = current != null && ko.filter { it.phase == current }.all { it.done && it.winnerId.isNotEmpty() }
+            when {
+                t.status == "termine" -> {}
+                poolDone && ko.isEmpty() -> button(info, "🏆 Lancer la phase finale") {
+                    go("Phase finale programmée !") { TournamentRepository.startKnockout(t, teams, matches); tab = 2 }
+                }
+                roundDone && current != "finale" -> {
+                    val next = Knockout.ORDER[Knockout.ORDER.indexOf(current) + 1]
+                    button(info, "▶ Programmer : ${Knockout.phaseLabel(next)}") { go("${Knockout.phaseLabel(next)} programmée") { TournamentRepository.nextRound(t, teams, matches); tab = 2 } }
+                }
+                roundDone && current == "finale" -> button(info, "🏅 Clôturer et annoncer le champion") { closeTournament(t) }
+            }
         }
+        button(info, "📤 Partager l'affiche du tournoi", outlined = true) { Poster.share(this, t, teams, matches) }
 
         if (t.drawn) {
             val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(2), 0, dp(4)) }
@@ -417,13 +443,14 @@ class TournamentActivity : TournamentBase() {
             if (d != lastDay) { section(d.uppercase(Locale.FRENCH)); lastDay = d }
             val c = card()
             val mine = myTeam != null && (m.homeId == myTeam || m.awayId == myTeam)
-            text(c, "${m.at?.toDate()?.let { hour.format(it) } ?: "--:--"} · Poule ${m.pool} · journée ${m.round}" +
+            text(c, "${m.at?.toDate()?.let { hour.format(it) } ?: "--:--"} · ${m.label()}" +
                 (if (m.field.isNotBlank()) " · ${m.field}" else "") + (if (mine) " · ⭐ votre équipe" else ""), 13f, secondary = true)
             val score = if (m.homeScore != null && m.awayScore != null) "  ${m.homeScore} – ${m.awayScore}  " else "  –  "
             text(c, teamName(m.homeId) + score + teamName(m.awayId), 16.5f, bold = true)
             if (m.live) text(c, "🔴 EN DIRECT · ${m.minuteNow()}'", 13f, bold = true).setTextColor(Color.rgb(198, 40, 40))
             else if (m.done) text(c, "Terminé", 13f, secondary = true)
-            c.contentDescription = "${teamName(m.homeId)} contre ${teamName(m.awayId)}"
+            if (m.done && m.penalties) text(c, "Qualifié aux tirs au but : ${teamName(m.winnerId)}", 13f, secondary = true)
+            c.contentDescription = "${teamName(m.homeId)} contre ${teamName(m.awayId)}, " + when { m.done -> "terminé"; m.live -> "en direct"; else -> "à jouer" }
             c.setOnClickListener { showMatch(t, m) }
         }
     }
@@ -473,11 +500,14 @@ class TournamentActivity : TournamentBase() {
                     }
                     actions += "🏁 Fin du match" to {
                         AlertDialog.Builder(this).setMessage("Terminer le match sur le score de ${m.homeScore ?: 0} – ${m.awayScore ?: 0} ?")
-                            .setPositiveButton("Terminer") { _, _ -> go("Match terminé, classement mis à jour") { TournamentRepository.finish(t, m) } }
+                            .setPositiveButton("Terminer") { _, _ -> endMatch(t, m) }
                             .setNegativeButton("Annuler", null).show()
                     }
                 }
-                m.done -> actions += "✏️ Rouvrir pour corriger" to { go { TournamentRepository.reopen(t, m) } }
+                m.done -> {
+                    actions += "📣 Publier le résultat dans le fil" to { publish(resultText(t, m)) }
+                    actions += "✏️ Rouvrir pour corriger" to { go { TournamentRepository.reopen(t, m) } }
+                }
             }
         }
         if (t.isOrg(me)) actions += "🕘 Horaire et terrain" to { editMatch(t, m) }
@@ -486,6 +516,51 @@ class TournamentActivity : TournamentBase() {
         openMatchId = m.id
         openMatch = AlertDialog.Builder(this).setTitle("$home – $away").setView(ScrollView(this).apply { addView(box) })
             .setNegativeButton("Fermer", null).show()
+    }
+
+    /** Fin du match ; en phase finale, un nul se décide aux tirs au but. */
+    private fun endMatch(t: Tournament, m: Match) {
+        val h = m.homeScore ?: 0; val a = m.awayScore ?: 0
+        if (!m.knockout) { go("Match terminé, classement mis à jour") { TournamentRepository.finish(t, m) }; return }
+        if (h != a) { go("Match terminé") { TournamentRepository.finish(t, m, if (h > a) m.homeId else m.awayId) }; return }
+        AlertDialog.Builder(this).setTitle("Égalité : qui gagne aux tirs au but ?")
+            .setItems(arrayOf(teamName(m.homeId), teamName(m.awayId))) { _, i ->
+                go("Match terminé (tirs au but)") { TournamentRepository.finish(t, m, if (i == 0) m.homeId else m.awayId, penalties = true) }
+            }.show()
+    }
+
+    private fun resultText(t: Tournament, m: Match): String {
+        val goals = m.events.filter { it.type == "but" }.sortedBy { it.minute }
+        return "⚽ ${t.name} · ${m.label().removePrefix("🏆 ")}\n\n${teamName(m.homeId)} ${m.homeScore ?: 0} – ${m.awayScore ?: 0} ${teamName(m.awayId)}" +
+            (if (m.penalties) "\n(${teamName(m.winnerId)} qualifié aux tirs au but)" else "") +
+            (if (goals.isNotEmpty()) "\n\nButeurs : " + goals.joinToString(", ") { "${it.playerName} ${it.minute}'" } else "") +
+            "\n\nSuivez le tournoi en direct dans SocialFeed 🏆"
+    }
+
+    /** Publie dans le fil (avec les mots-clés de recherche). */
+    private fun publish(text: String) {
+        androidx.lifecycle.ViewModelProvider(this)[com.socialfeed.app.ui.feed.FeedViewModel::class.java].createPost(text) { ok ->
+            runOnUiThread { GroupUi.toast(this, if (ok) "Publié dans le fil 📣" else "Publication impossible, vérifiez la connexion") }
+        }
+    }
+
+    private fun closeTournament(t: Tournament) {
+        val final = matches.firstOrNull { it.phase == "finale" && it.done } ?: return
+        val champion = teamName(final.winnerId)
+        val finalist = teamName(if (final.winnerId == final.homeId) final.awayId else final.homeId)
+        val best = Rankings.scorers(matches).firstOrNull()
+        val scorer = best?.let { "${it.name} (${teamName(it.teamId)}, ${it.goals} but${if (it.goals > 1) "s" else ""})" } ?: ""
+        AlertDialog.Builder(this).setTitle("Clôturer le tournoi")
+            .setMessage("🏆 Champion : $champion\n🥈 Finaliste : $finalist" + (if (scorer.isNotEmpty()) "\n⚽ Meilleur buteur : $scorer" else "") +
+                "\n\nLe palmarès sera publié dans le fil.")
+            .setPositiveButton("Clôturer et publier") { _, _ ->
+                go("Tournoi terminé, bravo à $champion !") {
+                    TournamentRepository.close(t, champion, finalist, scorer)
+                    publish("🏆 $champion remporte le ${t.name} !\n\n🥈 Finaliste : $finalist" +
+                        (if (scorer.isNotEmpty()) "\n⚽ Meilleur buteur : $scorer" else "") +
+                        "\n\nBravo à toutes les équipes et merci aux supporters. Rendez-vous au prochain tournoi sur SocialFeed !")
+                }
+            }.setNegativeButton("Annuler", null).show()
     }
 
     private fun pickTeamThenPlayer(t: Tournament, m: Match, type: String) {

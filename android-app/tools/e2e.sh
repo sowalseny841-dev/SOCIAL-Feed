@@ -75,5 +75,27 @@ $UI back; sleep 1
 $UI tap "Onglet Poules"; sleep 2; check "3 pts"; shot classement
 $UI tap "Onglet Buteurs"; sleep 2; check "MEILLEURS BUTEURS"; check "—  1"; shot buteurs
 
+step "14. Fin des poules : les 2 autres matchs (0 – 0)"
+$UI tap "Onglet Matchs"; sleep 2
+for k in 1 2; do
+  for i in 1 2 3 4; do $UI has "à jouer" && break; scroll; done
+  $UI tap "à jouer"; sleep 2; $UI tap "Coup d'envoi"; sleep 3; $UI tap "Fin du match"; sleep 2; $UI tap "Terminer"; sleep 3; $UI back; sleep 1
+done
+
+step "15. Phase finale (1 poule → finale entre les 2 premiers), finale jouée 1 – 0"
+$UI back; sleep 2; $UI tap "Tournoi 5×5 des quartiers"; sleep 3
+$UI tap "Lancer la phase finale"; sleep 4; check "Finale"; shot phase-finale
+for i in 1 2 3 4; do $UI has "à jouer" && break; scroll; done
+$UI tap "à jouer"; sleep 2; $UI tap "Coup d'envoi"; sleep 3
+$UI tap "But pour"; sleep 2; $UI pick 0; sleep 3; $UI tap "Fin du match"; sleep 2; $UI tap "Terminer"; sleep 3; $UI back; sleep 1
+
+step "16. Clôture : champion annoncé et publié dans le fil"
+$UI back; sleep 2; $UI tap "Tournoi 5×5 des quartiers"; sleep 3
+$UI tap "Clôturer et annoncer le champion"; sleep 2; $UI tap "Clôturer et publier"; sleep 5
+check "Champion :"; shot palmares
+
+step "17. Affiche du tournoi à partager"
+$UI tap "Partager l'affiche du tournoi"; sleep 4; shot partage-affiche; $UI back; sleep 2
+
 adb logcat -d -b crash > $OUT/e2e-plantages.txt || true
 echo "Plantages : $(grep -c FATAL $OUT/e2e-plantages.txt)"
