@@ -130,7 +130,7 @@ $UI tap "Photo 2 sur 4"; sleep 3; check "2 / 4"; check "Belle journée à Conakr
 adb shell input swipe $((W*8/10)) $((H/2)) $((W/10)) $((H/2)) 250; sleep 2; check "3 / 4"; $UI tap "Fermer"; sleep 2
 
 step "20b. Story : ajouter une musique (Sélection, Plus de sons, Deezer)"
-$UI tap "Créer une story"; sleep 2; check "Prendre une photo"; check "Galerie"; check "Musique"; shot story-creer
+$UI tap btnNavFeed; sleep 3; $UI tap "Créer une story"; sleep 2; check "Prendre une photo"; check "Galerie"; check "Musique"; shot story-creer
 $UI tap "Texte"; sleep 2; $UI field 0; $UI type "Bonne fete a tous"; sleep 1
 $UI tap "Ajouter une musique"; sleep 6; check "Titres du moment"; shot story-musique-deezer
 $UI tap "Sélection"; sleep 2; check "licences vérifiées"; check "Accompagnement djembé"; shot story-musique-selection
