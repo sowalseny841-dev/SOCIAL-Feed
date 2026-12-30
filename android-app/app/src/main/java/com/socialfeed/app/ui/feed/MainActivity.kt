@@ -439,16 +439,9 @@ class PostAdapter(
         // Le @pseudo rejoint la ligne de l'heure : une ligne de moins sous chaque publication
         if (post.username.isNotEmpty()) b.tvTime.text = "@${post.username} · ${b.tvTime.text}"
 
-        if (post.userAvatarUrl.isNotEmpty()) {
-            com.socialfeed.app.social.Avatars.load(b.ivAvatar, post.userId, post.userAvatarUrl,
-                com.socialfeed.app.R.drawable.ic_default_avatar)
-        } else {
-            // Sans photo : initiales sur la couleur du membre (comme le profil et les groupes)
-            Glide.with(b.root).clear(b.ivAvatar)
-            b.ivAvatar.tag = null
-            b.ivAvatar.setImageDrawable(com.socialfeed.app.groups.GroupUi.initialsDrawable(
-                b.root.context, post.displayName.ifEmpty { post.username }, post.userId))
-        }
+        // Photo actuelle de l'auteur (même sur les anciennes publications) ; sinon ses initiales
+        com.socialfeed.app.social.Avatars.loadCurrent(b.ivAvatar, post.userId, post.userAvatarUrl,
+            com.socialfeed.app.groups.GroupUi.initialsDrawable(b.root.context, post.displayName.ifEmpty { post.username }, post.userId))
 
         PostExtras.bind(b.extraBox, post)
         if (post.hasPhoto) {
@@ -529,6 +522,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        Stories.takePhoto = { cb ->
+            onCamera = cb
+            if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) launchCamera()
+            else askCamera.launch(android.Manifest.permission.CAMERA)
+        }
         lifecycleScope.launch { Social.recordActive() }
         lifecycleScope.launch { runCatching { SearchKeys.backfill(this@MainActivity) } }
         refreshStories()
@@ -721,6 +719,26 @@ class MainActivity : AppCompatActivity() {
     private var onPostPhoto: ((android.net.Uri) -> Unit)? = null
     private val pickPostPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onPostPhoto?.invoke(uri)
+    }
+
+    // Appareil photo des stories : photo enregistrée dans le cache de l'appli, puis compressée
+    private var onCamera: ((android.net.Uri) -> Unit)? = null
+    private var cameraUri: android.net.Uri? = null
+    private val takeStoryPicture = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = cameraUri
+        if (ok && uri != null) onCamera?.invoke(uri)
+    }
+    private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launchCamera()
+        else com.socialfeed.app.groups.GroupUi.toast(this, "Autorisez l'appareil photo pour prendre une photo")
+    }
+
+    private fun launchCamera() {
+        val f = java.io.File(cacheDir, "story_camera.jpg")
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+        cameraUri = uri
+        runCatching { takeStoryPicture.launch(uri) }
+            .onFailure { com.socialfeed.app.groups.GroupUi.toast(this, "Aucun appareil photo disponible") }
     }
 
     /** Barre des stories (photo choisie avec le même sélecteur que les publications). */

@@ -23,9 +23,52 @@ object Avatars {
     private fun doc(uid: String) =
         FirebaseFirestore.getInstance().collection("users").document(uid).collection("media").document("avatar")
 
+    // Photo actuelle de chaque membre (une lecture par auteur, gardée pendant la session) :
+    // les anciennes publications et les stories montrent ainsi la photo du moment.
+    private val current = HashMap<String, String>()
+    private val waiting = HashMap<String, MutableList<(String) -> Unit>>()
+
+    /** Donne l'adresse de la photo actuelle de [uid] (vide s'il n'en a pas). */
+    fun currentUrl(uid: String, cb: (String) -> Unit) {
+        if (uid.isBlank()) return cb("")
+        current[uid]?.let { return cb(it) }
+        val list = waiting[uid]
+        if (list != null) { list += cb; return }
+        waiting[uid] = mutableListOf(cb)
+        FirebaseFirestore.getInstance().collection("users").document(uid).get()
+            .addOnCompleteListener { t ->
+                val url = if (t.isSuccessful) t.result?.getString("avatarUrl").orEmpty() else null
+                if (url != null) current[uid] = url
+                waiting.remove(uid)?.forEach { it(url.orEmpty()) }
+            }
+    }
+
+    /** Oublie la photo connue de [uid] (après un changement de photo). */
+    fun forget(uid: String) { current.remove(uid) }
+
+    /**
+     * Photo actuelle de [uid] dans [view] ; en attendant (ou sans photo), [fallback] reste affiché
+     * (initiales en couleur). [hint] : l'adresse connue au moment de la publication.
+     */
+    fun loadCurrent(view: ImageView, uid: String, hint: String, fallback: android.graphics.drawable.Drawable) {
+        val want = "current/$uid"
+        view.tag = want
+        val known = current[uid] ?: hint
+        if (known.isEmpty()) { Glide.with(view).clear(view); view.setImageDrawable(fallback) }
+        else load(view, uid, known, com.socialfeed.app.R.drawable.ic_default_avatar).also { view.tag = view.tag ?: want }
+        if (current.containsKey(uid)) return
+        currentUrl(uid) { url ->
+            if (url == known) return@currentUrl
+            if (view.tag != want && !(view.tag as? String).orEmpty().startsWith("$uid/")) return@currentUrl
+            if (url.isEmpty()) { Glide.with(view).clear(view); view.setImageDrawable(fallback) }
+            else load(view, uid, url, com.socialfeed.app.R.drawable.ic_default_avatar)
+        }
+    }
+
     /** Affiche la photo [url] de [uid] (repère « fs: » ou adresse web) en rond dans [view]. */
     fun load(view: ImageView, uid: String, url: String, placeholder: Int, onMissing: (() -> Unit)? = null) {
         if (!url.startsWith(PREFIX)) {
+            view.tag = "$uid/$url"
             Glide.with(view).load(url).diskCacheStrategy(DiskCacheStrategy.ALL).circleCrop()
                 .placeholder(placeholder).error(placeholder).into(view)
             return
@@ -40,6 +83,17 @@ object Avatars {
             cache.put(key, bytes)
             if (view.tag == key) show(view, bytes, placeholder)
         }.addOnFailureListener { if (view.tag == key) onMissing?.invoke() }
+    }
+
+    /** Photo entière (pas en rond), pour l'afficher en grand. */
+    fun loadFull(view: ImageView, uid: String, url: String) {
+        if (!url.startsWith(PREFIX)) { Glide.with(view).load(url).into(view); return }
+        val key = "$uid/$url"
+        cache.get(key)?.let { Glide.with(view).load(it).into(view); return }
+        doc(uid).get().addOnSuccessListener { d ->
+            val bytes = d.getBlob("data")?.toBytes() ?: return@addOnSuccessListener
+            cache.put(key, bytes); Glide.with(view).load(bytes).into(view)
+        }
     }
 
     private fun show(view: ImageView, bytes: ByteArray, placeholder: Int) {

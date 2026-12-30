@@ -61,6 +61,13 @@ class ProfileActivity : AppCompatActivity() {
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
         supportActionBar?.title = "Profil"
+        // Même style que l'accueil : barre blanche, texte foncé, barre d'état claire
+        binding.toolbar.navigationIcon?.mutate()?.setTint(getColor(com.socialfeed.app.R.color.text_primary))
+        val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        @Suppress("DEPRECATION")
+        window.statusBarColor = getColor(com.socialfeed.app.R.color.surface)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !night
 
         vm = ViewModelProvider(this)[FeedViewModel::class.java]
         // Le gestionnaire de mise en page doit exister avant de préparer l'en-tête avec la liste pour parent
@@ -102,6 +109,9 @@ class ProfileActivity : AppCompatActivity() {
             header.tvEditPhoto.visibility = View.VISIBLE
             header.avatarBox.contentDescription = "Changer ma photo de profil"
             header.avatarBox.setOnClickListener { photoMenu() }
+        } else {
+            header.avatarBox.contentDescription = "Voir la photo de profil"
+            header.avatarBox.setOnClickListener { if (person?.avatarUrl?.isNotEmpty() == true) viewPhoto() }
         }
         header.btnAccount.visibility = if (own) View.VISIBLE else View.GONE
         header.btnAccount.setOnClickListener {
@@ -220,15 +230,33 @@ class ProfileActivity : AppCompatActivity() {
 
     private fun photoMenu() {
         val hasPhoto = person?.avatarUrl?.isNotEmpty() == true
-        val choices = if (hasPhoto) arrayOf("Changer de photo", "Retirer la photo") else arrayOf("Choisir une photo")
+        val choices = if (hasPhoto) arrayOf("Voir la photo", "Changer de photo", "Retirer la photo") else arrayOf("Choisir une photo")
         AlertDialog.Builder(this)
             .setTitle("Photo de profil")
             .setItems(choices) { _, i ->
-                if (i == 0) pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                else removePhoto()
+                when (choices[i]) {
+                    "Voir la photo" -> viewPhoto()
+                    "Retirer la photo" -> removePhoto()
+                    else -> pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
             }
             .setNegativeButton("Annuler", null)
             .show()
+    }
+
+    /** Photo de profil en grand, sur fond noir (toucher pour fermer). */
+    private fun viewPhoto() {
+        val url = person?.avatarUrl.orEmpty()
+        if (url.isEmpty()) return
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val img = android.widget.ImageView(this).apply {
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            contentDescription = "Photo de profil de ${person?.displayName.orEmpty()}. Toucher pour fermer"
+            setOnClickListener { dialog.dismiss() }
+        }
+        dialog.setContentView(img)
+        com.socialfeed.app.social.Avatars.loadFull(img, userId, url)
+        dialog.show()
     }
 
     private fun uploadPhoto(uri: android.net.Uri) {

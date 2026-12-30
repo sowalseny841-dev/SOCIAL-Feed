@@ -86,7 +86,7 @@ object Social {
         require(me.isNotEmpty())
         if (!com.socialfeed.app.services.Features.STORAGE) {
             // Plan Spark : petite photo dans Firestore, repère léger dans le profil
-            val marker = Avatars.save(me, jpeg)
+            val marker = Avatars.save(me, jpeg); Avatars.forget(me)
             user(me).update(mapOf("avatarUrl" to marker, "avatarPath" to "")).await()
             return marker
         }
@@ -103,7 +103,7 @@ object Social {
 
     suspend fun removeAvatar() {
         user(uid).update(mapOf("avatarUrl" to "", "avatarPath" to "")).await()
-        Avatars.delete(uid)
+        Avatars.delete(uid); Avatars.forget(uid)
     }
 
     // ── Abonnements ──────────────────────────────────────────────────────────

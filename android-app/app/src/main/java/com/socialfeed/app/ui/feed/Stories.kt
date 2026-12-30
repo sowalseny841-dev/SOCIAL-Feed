@@ -226,19 +226,22 @@ object Stories {
         card.addView(View(ctx).apply {
             background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xB3000000.toInt(), 0x00000000))
         }, FrameLayout.LayoutParams(-1, d(64), Gravity.BOTTOM))
-        card.addView(TextView(ctx).apply {
-            text = GroupUi.initials(list[0].name)
-            gravity = Gravity.CENTER
-            textSize = 13f
-            setTypeface(typeface, Typeface.BOLD)
-            setTextColor(ctx.getColor(R.color.white))
+        // Voile sombre en haut : le rond de l'auteur reste visible, même sur une capture d'écran claire
+        card.addView(View(ctx).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x66000000, 0x00000000))
+        }, FrameLayout.LayoutParams(-1, d(56), Gravity.TOP))
+        // Rond de l'auteur (sa photo actuelle, sinon ses initiales), anneau vert si story nouvelle
+        card.addView(ImageView(ctx).apply {
+            setPadding(d(3), d(3), d(3), d(3))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(GroupUi.colorFor(list[0].userId))
+                setColor(0xCCFFFFFF.toInt())
                 setStroke(d(3), if (ring) ctx.getColor(R.color.primary_fill) else 0xCCFFFFFF.toInt())
             }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, FrameLayout.LayoutParams(d(38), d(38)).apply { setMargins(d(8), d(8), 0, 0) })
+            com.socialfeed.app.social.Avatars.loadCurrent(this, list[0].userId, "",
+                GroupUi.initialsDrawable(ctx, list[0].name, list[0].userId))
+        }, FrameLayout.LayoutParams(d(34), d(34)).apply { setMargins(d(8), d(8), 0, 0) })
         card.addView(TextView(ctx).apply {
             text = label
             textSize = 13f
@@ -253,12 +256,75 @@ object Stories {
     }
 
     // ── Créer ────────────────────────────────────────────────────────────────
+    /** Appareil photo pour les stories (fourni par l'écran d'accueil). */
+    var takePhoto: (((Uri) -> Unit) -> Unit)? = null
+
+    /** Écran « Créer une story » façon Facebook : 4 grandes cartes. */
     private fun create(activity: AppCompatActivity, bar: LinearLayout, pickPhoto: ((Uri) -> Unit) -> Unit) {
-        AlertDialog.Builder(activity)
-            .setTitle("Nouvelle story (24 h)")
-            .setItems(arrayOf("📷  Photo", "✍️  Texte")) { _, i ->
-                if (i == 0) pickPhoto { uri -> photoStory(activity, bar, pickPhoto, uri) } else textStory(activity, bar, pickPhoto)
-            }.show()
+        val d = { v: Int -> GroupUi.dp(activity, v) }
+        val dialog = Dialog(activity, android.R.style.Theme_Material_Light_NoActionBar)
+        val night = (activity.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(activity.getColor(R.color.surface))
+            setPadding(d(16), d(8), d(16), d(16))
+        }
+        val top = LinearLayout(activity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        top.addView(TextView(activity).apply {
+            text = "✕"; textSize = 22f; gravity = Gravity.CENTER
+            setTextColor(activity.getColor(R.color.text_primary))
+            contentDescription = "Fermer"
+            setOnClickListener { dialog.dismiss() }
+        }, LinearLayout.LayoutParams(d(48), d(48)))
+        top.addView(TextView(activity).apply {
+            text = "Créer une story"; textSize = 20f; setTypeface(typeface, Typeface.BOLD)
+            setTextColor(activity.getColor(R.color.text_primary)); setPadding(d(8), 0, 0, 0)
+        })
+        root.addView(top)
+        root.addView(TextView(activity).apply {
+            text = "Visible 24 h par vos abonnés et membres de vos groupes"
+            textSize = 13f; setTextColor(activity.getColor(R.color.text_secondary)); setPadding(d(4), 0, 0, d(16))
+        })
+        fun card(emoji: String, label: String, color: Int, action: () -> Unit) = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            background = GradientDrawable().apply { cornerRadius = d(16).toFloat(); setColor(color) }
+            isClickable = true; isFocusable = true
+            foreground = activity.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)).let { a -> a.getDrawable(0).also { a.recycle() } }
+            contentDescription = label
+            addView(TextView(activity).apply { text = emoji; textSize = 34f; gravity = Gravity.CENTER; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO })
+            addView(TextView(activity).apply {
+                text = label; textSize = 15f; gravity = Gravity.CENTER; setTypeface(typeface, Typeface.BOLD)
+                setTextColor(0xFFFFFFFF.toInt()); setPadding(d(8), d(8), d(8), 0)
+            })
+            setOnClickListener { dialog.dismiss(); action() }
+        }
+        val cards = listOf(
+            card("📷", "Prendre une photo", COLORS[1]) {
+                val cam = takePhoto
+                if (cam != null) cam { uri -> photoStory(activity, bar, pickPhoto, uri) }
+                else pickPhoto { uri -> photoStory(activity, bar, pickPhoto, uri) }
+            },
+            card("🖼️", "Galerie", COLORS[0]) { pickPhoto { uri -> photoStory(activity, bar, pickPhoto, uri) } },
+            card("✍️", "Texte", COLORS[2]) { textStory(activity, bar, pickPhoto) },
+            card("🎵", "Musique", COLORS[3]) {
+                StoryMusic.pick(activity) { t -> textStory(activity, bar, pickPhoto, t, "🎵 ${t.title}\n${t.artist}") }
+            })
+        for (row in cards.chunked(2)) {
+            root.addView(LinearLayout(activity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                row.forEachIndexed { n, c ->
+                    addView(c, LinearLayout.LayoutParams(0, d(150), 1f).apply { if (n == 0) marginEnd = d(6) else marginStart = d(6) })
+                }
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = d(12) })
+        }
+        dialog.setContentView(root)
+        dialog.window?.let { w ->
+            @Suppress("DEPRECATION")
+            w.statusBarColor = activity.getColor(R.color.surface)
+            androidx.core.view.WindowCompat.getInsetsController(w, w.decorView).isAppearanceLightStatusBars = !night
+        }
+        dialog.show()
     }
 
     /** Pastille « 🎵 Ajouter une musique » des fenêtres de création ; [holder] garde le choix. */
@@ -288,7 +354,8 @@ object Stories {
         }
     }
 
-    private fun textStory(activity: AppCompatActivity, bar: LinearLayout, pickPhoto: ((Uri) -> Unit) -> Unit) {
+    private fun textStory(activity: AppCompatActivity, bar: LinearLayout, pickPhoto: ((Uri) -> Unit) -> Unit,
+                          presetMusic: StoryMusic.Track? = null, presetText: String = "") {
         var color = 0
         val d = { v: Int -> GroupUi.dp(activity, v) }
         val input = EditText(activity).apply {
@@ -321,6 +388,8 @@ object Stories {
             addView(preview); addView(palette)
         }
         val music = arrayOfNulls<StoryMusic.Track>(1)
+        music[0] = presetMusic
+        if (presetText.isNotEmpty()) input.setText(presetText)
         box.addView(musicChip(activity, music))
         AlertDialog.Builder(activity)
             .setTitle("Story texte")

@@ -260,7 +260,7 @@ object StoryMusic {
     fun pick(activity: AppCompatActivity, onPicked: (Track) -> Unit) {
         val ctx: Context = activity
         val d = { v: Int -> GroupUi.dp(ctx, v) }
-        var source = "selection"
+        var source = "deezer"
         var category = ""
         var job: Job? = null
         val search = EditText(ctx).apply {
@@ -374,8 +374,8 @@ object StoryMusic {
         styleTabs()
         val tabs = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; setPadding(0, d(8), 0, 0)
-            addView(tabSel); addView(View(ctx), LinearLayout.LayoutParams(d(6), 1)); addView(tabFree)
-            addView(View(ctx), LinearLayout.LayoutParams(d(6), 1)); addView(tabDeezer)
+            addView(tabDeezer); addView(View(ctx), LinearLayout.LayoutParams(d(6), 1)); addView(tabSel)
+            addView(View(ctx), LinearLayout.LayoutParams(d(6), 1)); addView(tabFree)
         }
         val tabsScroll = android.widget.HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(tabs) }
         val box = LinearLayout(ctx).apply {

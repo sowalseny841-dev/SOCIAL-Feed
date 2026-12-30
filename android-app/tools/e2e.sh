@@ -124,11 +124,12 @@ home; check "Créer une story"; shot accueil-stories
 scroll; shot accueil-defile; $UI tap btnNavFeed; sleep 2; check "Créer une story"
 
 step "20b. Story : ajouter une musique (Sélection, Plus de sons, Deezer)"
-$UI tap "Créer une story"; sleep 2; $UI tap "Texte"; sleep 2; $UI field 0; $UI type "Bonne fete a tous"; sleep 1
-$UI tap "Ajouter une musique"; sleep 3; check "licences vérifiées"; check "Accompagnement djembé"; shot story-musique-selection
+$UI tap "Créer une story"; sleep 2; check "Prendre une photo"; check "Galerie"; check "Musique"; shot story-creer
+$UI tap "Texte"; sleep 2; $UI field 0; $UI type "Bonne fete a tous"; sleep 1
+$UI tap "Ajouter une musique"; sleep 6; check "Titres du moment"; shot story-musique-deezer
+$UI tap "Sélection"; sleep 2; check "licences vérifiées"; check "Accompagnement djembé"; shot story-musique-selection
 $UI tap "Crédits"; sleep 2; check "Crédits musicaux"; check "Michi Henning"; shot story-musique-credits; $UI back; sleep 1
 $UI tap "Plus de sons"; sleep 8; shot story-musique-sons-libres
-$UI tap "Deezer"; sleep 6; check "Titres du moment"; shot story-musique-deezer
 $UI tap "Sélection"; sleep 2; $UI tap "Afro"; sleep 2; check "Balafon sénoufo"; $UI tap "Accompagnement djembé"; sleep 2; check "Publier"; shot story-musique-choisie
 adb logcat -c
 $UI tap "Publier"; sleep 6; $UI tap "Votre story"; shot story-musique-lecture 4
