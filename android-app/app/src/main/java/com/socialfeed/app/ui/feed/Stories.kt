@@ -328,7 +328,7 @@ object Stories {
     }
 
     /** Pastille « 🎵 Ajouter une musique » des fenêtres de création ; [holder] garde le choix. */
-    private fun musicChip(activity: AppCompatActivity, holder: Array<StoryMusic.Track?>): TextView {
+    private fun musicChip(activity: AppCompatActivity, holder: Array<StoryMusic.Track?>, onChange: () -> Unit = {}): TextView {
         val d = { v: Int -> GroupUi.dp(activity, v) }
         return TextView(activity).apply {
             fun refresh() {
@@ -349,8 +349,9 @@ object Stories {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(10) }
             setOnClickListener {
                 val cur = holder[0]
-                if (cur != null) StoryMusic.adjust(activity, cur) { holder[0] = it; refresh() }
-                else StoryMusic.pick(activity) { t -> holder[0] = t; refresh(); StoryMusic.adjust(activity, t) { holder[0] = it; refresh() } }
+                if (cur != null) StoryMusic.adjust(activity, cur) { holder[0] = it; refresh(); onChange() }
+                else StoryMusic.pick(activity) { t -> holder[0] = t; refresh(); onChange()
+                    StoryMusic.adjust(activity, t) { holder[0] = it; refresh(); onChange() } }
             }
         }
     }
@@ -391,7 +392,12 @@ object Stories {
         val music = arrayOfNulls<StoryMusic.Track>(1)
         music[0] = presetMusic
         if (presetText.isNotEmpty()) input.setText(presetText)
-        box.addView(musicChip(activity, music))
+        box.addView(musicChip(activity, music) { StoryMusic.placeSticker(preview, music) })
+        if (music[0] != null) preview.post { StoryMusic.placeSticker(preview, music) }
+        box.addView(TextView(activity).apply {
+            text = "Astuce : faites glisser l'autocollant musique, touchez-le pour changer son style."
+            textSize = 12f; setTextColor(activity.getColor(R.color.text_secondary)); setPadding(0, d(6), 0, 0)
+        })
         AlertDialog.Builder(activity)
             .setTitle("Story texte")
             .setView(box)
@@ -419,8 +425,10 @@ object Stories {
             AlertDialog.Builder(activity)
                 .setTitle("Story photo")
                 .setView(LinearLayout(activity).apply {
-                    orientation = LinearLayout.VERTICAL; setPadding(d(16), d(8), d(16), 0); addView(img); addView(caption)
-                    addView(musicChip(activity, music))
+                    orientation = LinearLayout.VERTICAL; setPadding(d(16), d(8), d(16), 0)
+                    val area = FrameLayout(activity).apply { addView(img, FrameLayout.LayoutParams(-1, -2)) }
+                    addView(area); addView(caption)
+                    addView(musicChip(activity, music) { StoryMusic.placeSticker(area, music) })
                 })
                 .setPositiveButton("Publier") { _, _ -> publish(activity, bar, pickPhoto, "photo", caption.text.toString().trim(), 0, bytes, music[0]) }
                 .setNegativeButton("Annuler", null)
@@ -529,6 +537,9 @@ object Stories {
         root.addView(close, FrameLayout.LayoutParams(d(52), d(52), Gravity.TOP or Gravity.END).apply { topMargin = d(22) })
         root.addView(muteBtn, FrameLayout.LayoutParams(d(52), d(52), Gravity.TOP or Gravity.END).apply { topMargin = d(22); marginEnd = d(52) })
         root.addView(musicTag, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = d(78); marginStart = d(14); marginEnd = d(14) })
+        // Autocollant musique posé par l'auteur (position et style choisis)
+        val stickerSlot = FrameLayout(activity)
+        root.addView(stickerSlot, FrameLayout.LayoutParams(-1, -1))
         root.addView(footer, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         dialog.setContentView(root)
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -580,8 +591,19 @@ object Stories {
             header.text = "${s.name}  ·  ${ago(s.at)}"
             StoryMusic.Player.stop()
             val m = s.music
-            musicTag.visibility = if (m != null) View.VISIBLE else View.GONE
-            muteBtn.visibility = musicTag.visibility
+            stickerSlot.removeAllViews()
+            musicTag.visibility = if (m != null && m.x < 0) View.VISIBLE else View.GONE
+            muteBtn.visibility = if (m != null) View.VISIBLE else View.GONE
+            if (m != null && m.x >= 0) {
+                val st = StoryMusic.sticker(activity, m, big = true)
+                st.contentDescription = "Musique : ${m.label}. ${m.credit}. Toucher pour l'ouvrir"
+                st.setOnClickListener { paused = true; StoryMusic.Player.pause(); StoryMusic.openLink(activity, m) }
+                stickerSlot.addView(st, FrameLayout.LayoutParams(-2, -2))
+                st.post {
+                    st.translationX = (m.x / 1000f * stickerSlot.width - st.width / 2f).coerceIn(0f, (stickerSlot.width - st.width).toFloat().coerceAtLeast(0f))
+                    st.translationY = (m.y / 1000f * stickerSlot.height - st.height / 2f).coerceIn(0f, (stickerSlot.height - st.height).toFloat().coerceAtLeast(0f))
+                }
+            }
             if (m != null) {
                 musicTag.text = "🎵  ${m.label}\n${m.credit}"
                 musicTag.contentDescription = "Musique : ${m.label}. ${m.credit}. Toucher pour l'ouvrir"

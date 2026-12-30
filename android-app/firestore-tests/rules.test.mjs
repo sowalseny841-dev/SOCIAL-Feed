@@ -315,6 +315,9 @@ await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where
   await ko('musique avec fichier dedans', setDoc(doc(A, 'stories', 's10'), st({ music: { ...{ source: 'deezer', id: '3135556', title: 'Harder Better', artist: 'Daft Punk', url: 'https://cdns-preview.dzcdn.net/x.mp3', link: 'https://www.deezer.com/track/3135556', cover: '', license: '' }, data: 'AAAA' } })));
   const dz = { source: 'deezer', id: '3135556', title: 'Harder Better', artist: 'Daft Punk', url: 'https://cdns-preview.dzcdn.net/x.mp3', link: 'https://www.deezer.com/track/3135556', cover: '', license: '' };
   await ok('musique avec passage et volume', setDoc(doc(A, 'stories', 's13'), st({ music: { ...dz, start: 7500, volume: 60 } })));
+  await ok('musique avec autocollant placé', setDoc(doc(A, 'stories', 's16'), st({ music: { ...dz, x: 300, y: 820, style: 2 } })));
+  await ko('autocollant hors de l\'écran', setDoc(doc(A, 'stories', 's17'), st({ music: { ...dz, x: 1500, y: 500, style: 0 } })));
+  await ko('style d\'autocollant inconnu', setDoc(doc(A, 'stories', 's18'), st({ music: { ...dz, x: 500, y: 500, style: 9 } })));
   await ko('passage au-delà de 15 s', setDoc(doc(A, 'stories', 's14'), st({ music: { ...dz, start: 20000 } })));
   await ko('volume au-delà de 100', setDoc(doc(A, 'stories', 's15'), st({ music: { ...dz, volume: 150 } })));
   await ko('musique sans titre', setDoc(doc(A, 'stories', 's11'), st({ music: { ...{ source: 'deezer', id: '3135556', title: 'Harder Better', artist: 'Daft Punk', url: 'https://cdns-preview.dzcdn.net/x.mp3', link: 'https://www.deezer.com/track/3135556', cover: '', license: '' }, title: '' } })));

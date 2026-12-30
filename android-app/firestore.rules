@@ -124,7 +124,10 @@ service cloud.firestore {
     // Musique d'une story : seulement des références (Deezer ou son libre Openverse), pas de fichier
     function validStoryMusic(m) {
       return m is map
-        && m.keys().hasOnly(['source', 'id', 'title', 'artist', 'url', 'link', 'cover', 'license', 'start', 'volume'])
+        && m.keys().hasOnly(['source', 'id', 'title', 'artist', 'url', 'link', 'cover', 'license', 'start', 'volume', 'x', 'y', 'style'])
+        && m.get('x', 0) is int && m.get('x', 0) >= 0 && m.get('x', 0) <= 1000
+        && m.get('y', 0) is int && m.get('y', 0) >= 0 && m.get('y', 0) <= 1000
+        && m.get('style', 0) is int && m.get('style', 0) >= 0 && m.get('style', 0) <= 2
         && m.get('start', 0) is int && m.get('start', 0) >= 0 && m.get('start', 0) <= 15000
         && m.get('volume', 100) is int && m.get('volume', 100) >= 0 && m.get('volume', 100) <= 100
         && m.source in ['deezer', 'openverse', 'selection']

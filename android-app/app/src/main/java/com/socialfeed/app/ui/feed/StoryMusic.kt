@@ -45,11 +45,14 @@ object StoryMusic {
         val source: String, val id: String, val title: String, val artist: String,
         val url: String, val link: String, val cover: String, val license: String,
         /** Début du passage joué (ms dans l'extrait de 30 s) et volume (0 à 100). */
-        val startMs: Int = 0, val volume: Int = 100
+        val startMs: Int = 0, val volume: Int = 100,
+        /** Autocollant sur la story : centre en millièmes de la largeur / hauteur (-1 = ancienne pastille), style 0 à 2. */
+        val x: Int = -1, val y: Int = -1, val style: Int = 0
     ) {
         fun toMap() = mapOf("source" to source, "id" to id, "title" to title.take(120), "artist" to artist.take(120),
             "url" to url.take(500), "link" to link.take(500), "cover" to cover.take(500), "license" to license.take(60),
             "start" to startMs.coerceIn(0, MAX_START_MS), "volume" to volume.coerceIn(0, 100))
+            .let { if (x in 0..1000 && y in 0..1000) it + mapOf("x" to x, "y" to y, "style" to style.coerceIn(0, 2)) else it }
         /** Ligne affichée sur la story. */
         val label get() = "$title · $artist"
         val credit get() = when (source) {
@@ -65,7 +68,10 @@ object StoryMusic {
                 if (s("source") !in listOf("deezer", "openverse", "selection") || s("title").isBlank()) return null
                 return Track(s("source"), s("id"), s("title"), s("artist"), s("url"), s("link"), s("cover"), s("license"),
                     ((map["start"] as? Number)?.toInt() ?: 0).coerceIn(0, MAX_START_MS),
-                    ((map["volume"] as? Number)?.toInt() ?: 100).coerceIn(0, 100))
+                    ((map["volume"] as? Number)?.toInt() ?: 100).coerceIn(0, 100),
+                    ((map["x"] as? Number)?.toInt() ?: -1).coerceIn(-1, 1000),
+                    ((map["y"] as? Number)?.toInt() ?: -1).coerceIn(-1, 1000),
+                    ((map["style"] as? Number)?.toInt() ?: 0).coerceIn(0, 2))
             }
         }
     }
@@ -233,6 +239,101 @@ object StoryMusic {
             ?.takeIf { it.isNotBlank() } ?: t.url
 
     // ── Lecteur (un seul son à la fois) ─────────────────────────────────────────
+    // ── Autocollant musique ─────────────────────────────────────────────────────
+    val STYLE_NAMES = listOf("carte blanche", "verre sombre", "couleur")
+
+    /** L'autocollant : note animée, titre et artiste, en 3 styles (toucher pour changer dans l'éditeur). */
+    fun sticker(ctx: Context, t: Track, big: Boolean): LinearLayout {
+        val d = { v: Int -> (v * ctx.resources.displayMetrics.density * (if (big) 1f else 0.8f)).toInt() }
+        val (bg, fg, sub) = when (t.style) {
+            1 -> Triple(0xB3000000.toInt(), 0xFFFFFFFF.toInt(), 0xCCFFFFFF.toInt())
+            2 -> Triple(0xFFFF6F3C.toInt(), 0xFFFFFFFF.toInt(), 0xE6FFFFFF.toInt())
+            else -> Triple(0xFFFFFFFF.toInt(), 0xFF16201B.toInt(), 0xFF5D6B64.toInt())
+        }
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(d(10), d(8), d(16), d(8))
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = d(16).toFloat(); setColor(bg) }
+            elevation = d(6).toFloat()
+            val note = TextView(ctx).apply {
+                text = "🎵"; textSize = if (big) 22f else 18f; gravity = android.view.Gravity.CENTER
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = d(10).toFloat()
+                    setColor(if (t.style == 0) 0xFFFFE3D6.toInt() else 0x33FFFFFF) }
+            }
+            addView(note, LinearLayout.LayoutParams(d(40), d(40)).apply { marginEnd = d(10) })
+            // Petite animation : la note bat au rythme
+            android.animation.ObjectAnimator.ofPropertyValuesHolder(note,
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.12f),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.12f)).apply {
+                duration = 450; repeatCount = android.animation.ValueAnimator.INFINITE
+                repeatMode = android.animation.ValueAnimator.REVERSE; start()
+            }
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(TextView(ctx).apply { text = t.title; textSize = if (big) 15f else 13f; setTextColor(fg)
+                    setTypeface(typeface, android.graphics.Typeface.BOLD); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                    maxWidth = d(190) })
+                addView(TextView(ctx).apply { text = t.artist; textSize = if (big) 13f else 11f; setTextColor(sub)
+                    maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = d(190) })
+            })
+            contentDescription = "Autocollant musique : ${t.label}"
+        }
+    }
+
+    /**
+     * Pose l'autocollant de [holder] sur [area] (aperçu de l'éditeur) : on le fait glisser,
+     * un toucher change son style. La position est gardée en millièmes.
+     */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    fun placeSticker(area: android.widget.FrameLayout, holder: Array<Track?>) {
+        area.findViewWithTag<View>("sticker")?.let { area.removeView(it) }
+        val t0 = holder[0] ?: return
+        val t = if (t0.x < 0) t0.copy(x = 500, y = 750).also { holder[0] = it } else t0
+        val v = sticker(area.context, t, big = false).apply { tag = "sticker" }
+        area.addView(v, android.widget.FrameLayout.LayoutParams(-2, -2))
+        fun put() {
+            val cur = holder[0] ?: return
+            v.translationX = (cur.x / 1000f * area.width - v.width / 2f).coerceIn(0f, (area.width - v.width).toFloat().coerceAtLeast(0f))
+            v.translationY = (cur.y / 1000f * area.height - v.height / 2f).coerceIn(0f, (area.height - v.height).toFloat().coerceAtLeast(0f))
+        }
+        v.post { put() }
+        val slop = android.view.ViewConfiguration.get(area.context).scaledTouchSlop
+        var downX = 0f; var downY = 0f; var startTx = 0f; var startTy = 0f; var moved = false
+        v.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY; startTx = v.translationX; startTy = v.translationY; moved = false
+                    area.parent?.requestDisallowInterceptTouchEvent(true)
+                    v.animate().scaleX(1.06f).scaleY(1.06f).setDuration(120).start()
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = e.rawX - downX; val dy = e.rawY - downY
+                    if (!moved && Math.hypot(dx.toDouble(), dy.toDouble()) > slop) moved = true
+                    if (moved) {
+                        v.translationX = (startTx + dx).coerceIn(0f, (area.width - v.width).toFloat().coerceAtLeast(0f))
+                        v.translationY = (startTy + dy).coerceIn(0f, (area.height - v.height).toFloat().coerceAtLeast(0f))
+                    }
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                    val cur = holder[0]
+                    if (cur != null && area.width > 0 && area.height > 0) {
+                        if (moved) holder[0] = cur.copy(
+                            x = (((v.translationX + v.width / 2f) / area.width) * 1000).toInt().coerceIn(0, 1000),
+                            y = (((v.translationY + v.height / 2f) / area.height) * 1000).toInt().coerceIn(0, 1000))
+                        else if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                            holder[0] = cur.copy(style = (cur.style + 1) % 3)
+                            placeSticker(area, holder)
+                            com.socialfeed.app.groups.GroupUi.toast(area.context, "Style : " + STYLE_NAMES[holder[0]!!.style])
+                        }
+                    }
+                }
+            }
+            true
+        }
+    }
+
     /** Une story dure 15 s : le passage commence au plus à 15 s dans l'extrait de 30 s. */
     const val MAX_START_MS = 15000
 
