@@ -7,12 +7,17 @@
 ▶ 5. Participer à l'événement
   ✓ à l'écran : ✓ Je participe
 ▶ 6. Rejoindre un groupe public
-  ✓ à l'écran : a rejoint le groupe
+introuvable : Étudiants de Conakry
+  ✗ absent de l'écran : a rejoint le groupe
 ▶ 7. Écrire dans le groupe
-  ✓ à l'écran : Salut E2E
+introuvable : etMessage
+introuvable : btnSend
+  ✗ absent de l'écran : Salut E2E
 ▶ 8. Hors connexion : écrire, puis reconnecter
-  ✓ à l'écran : Hors connexion
-  ✓ à l'écran : Message hors ligne E2E
+  ✗ absent de l'écran : Hors connexion
+introuvable : etMessage
+introuvable : btnSend
+  ✗ absent de l'écran : Message hors ligne E2E
 ▶ 9. Rechercher
   ✓ à l'écran : Cuisine guinéenne
 ▶ 10. Tournoi : accepter l'invitation de Dixinn Stars
@@ -68,9 +73,12 @@ Night mode: no
   ✓ à l'écran : Crédits musicaux
   ✓ à l'écran : Michi Henning
   ✓ à l'écran : Balafon sénoufo
+  ✓ à l'écran : Régler la musique
+  ✓ à l'écran : Passage : de 0:00 à 0:15
+  ✓ à l'écran : Volume : 100 %
   ✓ à l'écran : Publier
   ✓ musique de la story jouée
-    12-30 16:27:39.734  6746  6746 I StoryMusic: lecture : ToWE714AFF5WvEsUbl2I
+    12-30 17:09:14.156  9834  9834 I StoryMusic: lecture : pxIYzSgrw9mTA5KstPG2
 ▶ 20. Profil et réglages
   ✓ à l'écran : Modifier le profil
   ✓ à l'écran : Voir les abonnés
@@ -89,9 +97,9 @@ Plantages : 0
   ✓ compteur de commentaires à 1
   ✓ vote changé pour « Dimanche »
   ✓ participation à l'événement
-  ✓ membre du groupe public
-  ✓ message dans le groupe
-  ✓ message écrit hors connexion envoyé au retour du réseau
+  ✗ membre du groupe public
+  ✗ message dans le groupe
+  ✗ message écrit hors connexion envoyé au retour du réseau
   ✓ tournoi : Aminata est joueuse de Dixinn Stars
   ✓ tournoi : sa place est réservée (une seule équipe)
   ✓ tournoi : Kaloum FC validée par l'organisatrice
@@ -106,4 +114,4 @@ Plantages : 0
   ✓ finale : terminée, vainqueur enregistré
   ✓ palmarès : tournoi terminé, champion = vainqueur de la finale
   ✓ fil : le champion est annoncé dans une publication
-PARCOURS COMPLET VÉRIFIÉ
+ÉCHEC : 3 vérification(s)
