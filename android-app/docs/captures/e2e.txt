@@ -53,6 +53,11 @@ Night mode: no
 ▶ 20a. Accueil façon Facebook : cartes des stories, barre qui se cache
   ✓ à l'écran : Créer une story
   ✓ à l'écran : Créer une story
+▶ 20b. Story : ajouter une musique (Deezer et sons libres)
+  ✓ à l'écran : Titres du moment
+  ✗ absent de l'écran : Suggestions
+  ✓ à l'écran : Publier
+  ✗ absent de l'écran : Extrait 30 s
 ▶ 20. Profil et réglages
   ✓ à l'écran : Modifier le profil
   ✓ à l'écran : Voir les abonnés
