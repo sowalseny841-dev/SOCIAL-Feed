@@ -33,7 +33,7 @@ def download(url, path):
 
 def pcm(path, rate=2000):
     """Son mono 2 kHz en entiers 16 bits : assez pour mesurer l'énergie."""
-    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-ac', '1', '-ar', str(rate), '-f', 's16le', '-'],
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', path, '-vn', '-map', '0:a:0', '-ac', '1', '-ar', str(rate), '-f', 's16le', '-'],
                          capture_output=True, check=True).stdout
     return array.array('h', raw), rate
 
@@ -65,7 +65,7 @@ def main():
         fade = min(0.6, dur / 4)
         subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{start:.2f}', '-t', f'{dur:.2f}', '-i', orig,
                         '-af', f'loudnorm=I=-16:TP=-1.5:LRA=11,afade=t=in:d={fade:.2f},afade=t=out:st={dur-fade:.2f}:d={fade:.2f}',
-                        '-ac', '1', '-ar', '44100', '-c:a', 'aac', '-b:a', '56k', '-movflags', '+faststart', out], check=True)
+                        '-vn', '-map', '0:a:0', '-ac', '1', '-ar', '44100', '-c:a', 'aac', '-b:a', '56k', '-movflags', '+faststart', out], check=True)
         clip, r2 = pcm(out)
         n = 60; step = max(1, len(clip) // n)
         peaks = [max((abs(x) for x in clip[k*step:(k+1)*step]), default=0) for k in range(n)]
