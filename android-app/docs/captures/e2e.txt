@@ -76,14 +76,20 @@ Night mode: no
   ✓ à l'écran : Accompagnement djembé
   ✓ autocollant affiché à sa place, style verre sombre
   ✓ musique de la story jouée
-    12-30 20:05:11.867  7355  7355 I StoryMusic: autocollant : 500,750 style 1
-    12-30 20:05:12.015  7355  7355 I StoryMusic: lecture : Hk8QMnEqqIpKB4q8GoKW
-▶ 20d. Appel de groupe
+    12-30 21:53:04.484  6527  6527 I StoryMusic: autocollant : 500,750 style 1
+    12-30 21:53:04.612  6527  6527 I StoryMusic: lecture : 4OvRjdhhP6i6xLptaE21
+▶ 20d. Appel de groupe avec un 2e participant (Mamadou, via le relais TURN)
   ✓ à l'écran : Appel de groupe
   ✓ à l'écran : Football Guinée
-  ✓ à l'écran : En attente des autres membres
   ✓ à l'écran : Vous
+  ✓ à l'écran : Mamadou Bah
+  ✗ absent de l'écran : 2 participants
+  ✗ appel de groupe non connecté
+introuvable : Quitter l'appel
   ✓ à l'écran : Football Guinée
+▶ 20e. Appel privé : Mamadou décroche
+  ✗ appel privé non connecté
+introuvable : Raccrocher
 ▶ 20. Profil et réglages
   ✓ à l'écran : Modifier le profil
   ✓ à l'écran : Voir les abonnés
@@ -120,3 +126,16 @@ Plantages : 0
   ✓ palmarès : tournoi terminé, champion = vainqueur de la finale
   ✓ fil : le champion est annoncé dans une publication
 PARCOURS COMPLET VÉRIFIÉ
+── Journal du 2e participant (Mamadou robot) ──
+21:31:10 PAIR: connecté comme mamadou
+21:53:37 PAIR: appel de groupe dans Football Guinée — je rejoins
+21:53:37 PAIR: offre envoyée à aminata
+21:53:38 PAIR: appel de groupe avec aminata état failed
+21:53:38 PAIR: appel de groupe avec aminata état failed
+21:53:38 PAIR: réponse reçue de aminata
+21:55:44 PAIR: appel privé de Aminata Diallo — je décroche
+21:55:44 PAIR: appel privé état new
+21:55:44 PAIR: appel privé état failed
+21:55:44 PAIR: réponse envoyée
+21:55:44 PAIR: appel privé terminé
+21:55:44 PAIR: appel privé état closed
