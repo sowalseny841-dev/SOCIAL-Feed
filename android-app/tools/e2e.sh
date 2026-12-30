@@ -154,7 +154,8 @@ check "Appel de groupe"; $UI tap "Appel de groupe"; sleep 15
 check "Football Guinée"; check "Vous"; check "Mamadou Bah"; check "2 participants"; shot appel-groupe
 if adb logcat -d -s Calls:I | grep -q "appel de groupe connecté"; then echo "  ✓ appel de groupe connecté à Mamadou (son direct par le relais)"; else echo "  ✗ appel de groupe non connecté"; fi
 $UI tap "Quitter l'appel"; sleep 3; check "Football Guinée"
-adb logcat -d -s Calls:* CrashReport:* AndroidRuntime:E libc:F DEBUG:F | tail -25 | sed 's/^/    /'
+adb logcat -d -s Calls:* | tail -12 | sed 's/^/    /'
+adb logcat -d -b crash | grep -E "Fatal signal|Abort message|name: |#0[0-9] |#1[0-5] " | head -22 | cut -c1-230 | sed 's/^/    /'
 
 step "20e. Appel privé : Mamadou décroche"
 adb logcat -c
