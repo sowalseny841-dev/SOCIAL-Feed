@@ -313,6 +313,10 @@ await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where
   await ko('musique d\'une source inconnue', setDoc(doc(A, 'stories', 's8'), st({ music: { ...{ source: 'deezer', id: '3135556', title: 'Harder Better', artist: 'Daft Punk', url: 'https://cdns-preview.dzcdn.net/x.mp3', link: 'https://www.deezer.com/track/3135556', cover: '', license: '' }, source: 'pirate' } })));
   await ko('musique en http', setDoc(doc(A, 'stories', 's9'), st({ music: { ...{ source: 'deezer', id: '3135556', title: 'Harder Better', artist: 'Daft Punk', url: 'https://cdns-preview.dzcdn.net/x.mp3', link: 'https://www.deezer.com/track/3135556', cover: '', license: '' }, url: 'http://x.mp3' } })));
   await ko('musique avec fichier dedans', setDoc(doc(A, 'stories', 's10'), st({ music: { ...{ source: 'deezer', id: '3135556', title: 'Harder Better', artist: 'Daft Punk', url: 'https://cdns-preview.dzcdn.net/x.mp3', link: 'https://www.deezer.com/track/3135556', cover: '', license: '' }, data: 'AAAA' } })));
+  const dz = { source: 'deezer', id: '3135556', title: 'Harder Better', artist: 'Daft Punk', url: 'https://cdns-preview.dzcdn.net/x.mp3', link: 'https://www.deezer.com/track/3135556', cover: '', license: '' };
+  await ok('musique avec passage et volume', setDoc(doc(A, 'stories', 's13'), st({ music: { ...dz, start: 7500, volume: 60 } })));
+  await ko('passage au-delà de 15 s', setDoc(doc(A, 'stories', 's14'), st({ music: { ...dz, start: 20000 } })));
+  await ko('volume au-delà de 100', setDoc(doc(A, 'stories', 's15'), st({ music: { ...dz, volume: 150 } })));
   await ko('musique sans titre', setDoc(doc(A, 'stories', 's11'), st({ music: { ...{ source: 'deezer', id: '3135556', title: 'Harder Better', artist: 'Daft Punk', url: 'https://cdns-preview.dzcdn.net/x.mp3', link: 'https://www.deezer.com/track/3135556', cover: '', license: '' }, title: '' } })));
   const bs = writeBatch(A);
   bs.set(doc(A, 'stories', 's5'), st({ kind: 'photo', text: '' }));

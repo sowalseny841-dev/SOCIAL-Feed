@@ -217,8 +217,10 @@ class VoicePlayer(private val onError: (String) -> Unit = {}, private val onChan
     var currentId: String? = null; private set
     var isPlaying = false; private set
     var isLoading = false; private set
-    val positionMs get() = runCatching { player?.currentPosition?.toLong() ?: 0L }.getOrDefault(0L)
-    val durationMs get() = runCatching { player?.duration?.toLong()?.takeIf { it > 0 } ?: 0L }.getOrDefault(0L)
+    // Pendant le chargement, ne pas interroger le lecteur : Android répond par l'erreur -38
+    // (« opération impossible dans cet état ») et le vocal s'arrête avant de jouer.
+    val positionMs get() = if (isLoading) 0L else runCatching { player?.currentPosition?.toLong() ?: 0L }.getOrDefault(0L)
+    val durationMs get() = if (isLoading) 0L else runCatching { player?.duration?.toLong()?.takeIf { it > 0 } ?: 0L }.getOrDefault(0L)
 
     private val tick = object : Runnable {
         override fun run() {
@@ -249,8 +251,11 @@ class VoicePlayer(private val onError: (String) -> Unit = {}, private val onChan
             } else p.setDataSource(url)
             p.setOnPreparedListener { if (player === it) { isLoading = false; it.start(); isPlaying = true; handler.post(tick) } }
             p.setOnCompletionListener { stop() }
-            p.setOnErrorListener { _, what, extra ->
-                stop(); onError("Lecture du vocal impossible ($what/$extra)"); true
+            p.setOnErrorListener { mp, what, extra ->
+                // -38 seul : simple appel au mauvais moment, sans gravité ; on ne coupe pas la lecture
+                if (what == -38 && extra == 0) return@setOnErrorListener true
+                if (player === mp) { stop(); onError("Lecture du vocal impossible ($what/$extra)") }
+                true
             }
             p.prepareAsync()
         } catch (e: Exception) {

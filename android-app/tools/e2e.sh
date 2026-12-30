@@ -136,7 +136,7 @@ $UI tap "Ajouter une musique"; sleep 6; check "Titres du moment"; shot story-mus
 $UI tap "Sélection"; sleep 2; check "licences vérifiées"; check "Accompagnement djembé"; shot story-musique-selection
 $UI tap "Crédits"; sleep 2; check "Crédits musicaux"; check "Michi Henning"; shot story-musique-credits; $UI back; sleep 1
 $UI tap "Plus de sons"; sleep 8; shot story-musique-sons-libres
-$UI tap "Sélection"; sleep 2; $UI tap "Afro"; sleep 2; check "Balafon sénoufo"; $UI tap "Accompagnement djembé"; sleep 2; check "Publier"; shot story-musique-choisie
+$UI tap "Sélection"; sleep 2; $UI tap "Afro"; sleep 2; check "Balafon sénoufo"; $UI tap "Accompagnement djembé"; sleep 3; check "Régler la musique"; check "Passage : de 0:00 à 0:15"; check "Volume : 100 %"; shot story-musique-reglage; $UI tap "OK"; sleep 2; check "Publier"; shot story-musique-choisie
 adb logcat -c
 $UI tap "Publier"; sleep 6; $UI tap "Votre story"; shot story-musique-lecture 4
 if adb logcat -d -s StoryMusic:I | grep -q "lecture"; then echo "  ✓ musique de la story jouée"; else echo "  ✗ musique de la story non jouée"; fi

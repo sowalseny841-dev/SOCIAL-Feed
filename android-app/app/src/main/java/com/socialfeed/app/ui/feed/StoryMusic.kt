@@ -43,10 +43,13 @@ object StoryMusic {
 
     data class Track(
         val source: String, val id: String, val title: String, val artist: String,
-        val url: String, val link: String, val cover: String, val license: String
+        val url: String, val link: String, val cover: String, val license: String,
+        /** Début du passage joué (ms dans l'extrait de 30 s) et volume (0 à 100). */
+        val startMs: Int = 0, val volume: Int = 100
     ) {
         fun toMap() = mapOf("source" to source, "id" to id, "title" to title.take(120), "artist" to artist.take(120),
-            "url" to url.take(500), "link" to link.take(500), "cover" to cover.take(500), "license" to license.take(60))
+            "url" to url.take(500), "link" to link.take(500), "cover" to cover.take(500), "license" to license.take(60),
+            "start" to startMs.coerceIn(0, MAX_START_MS), "volume" to volume.coerceIn(0, 100))
         /** Ligne affichée sur la story. */
         val label get() = "$title · $artist"
         val credit get() = when (source) {
@@ -60,7 +63,9 @@ object StoryMusic {
                 val map = m as? Map<*, *> ?: return null
                 fun s(k: String) = map[k] as? String ?: ""
                 if (s("source") !in listOf("deezer", "openverse", "selection") || s("title").isBlank()) return null
-                return Track(s("source"), s("id"), s("title"), s("artist"), s("url"), s("link"), s("cover"), s("license"))
+                return Track(s("source"), s("id"), s("title"), s("artist"), s("url"), s("link"), s("cover"), s("license"),
+                    ((map["start"] as? Number)?.toInt() ?: 0).coerceIn(0, MAX_START_MS),
+                    ((map["volume"] as? Number)?.toInt() ?: 100).coerceIn(0, 100))
             }
         }
     }
@@ -228,19 +233,85 @@ object StoryMusic {
             ?.takeIf { it.isNotBlank() } ?: t.url
 
     // ── Lecteur (un seul son à la fois) ─────────────────────────────────────────
+    /** Une story dure 15 s : le passage commence au plus à 15 s dans l'extrait de 30 s. */
+    const val MAX_START_MS = 15000
+
+    /**
+     * Réglage de la musique : choisir le passage (début, sur 15 s) et le volume,
+     * avec écoute du passage. [onDone] reçoit la musique réglée, ou null si on la retire.
+     */
+    fun adjust(activity: AppCompatActivity, track: Track, onDone: (Track?) -> Unit) {
+        val d = { v: Int -> (v * activity.resources.displayMetrics.density).toInt() }
+        var start = track.startMs; var vol = track.volume
+        var url: String? = null
+        fun fmt(ms: Int) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
+        fun listen() {
+            val u = url ?: return
+            Player.play(u, "réglage", start, vol)
+        }
+        val startLabel = TextView(activity).apply { textSize = 14f; setTextColor(activity.getColor(R.color.text_primary)) }
+        val volLabel = TextView(activity).apply { textSize = 14f; setTextColor(activity.getColor(R.color.text_primary)); setPadding(0, d(18), 0, 0) }
+        fun labels() {
+            startLabel.text = "▶  Passage : de ${fmt(start)} à ${fmt(start + 15000)}"
+            volLabel.text = "🔊  Volume : $vol %"
+        }
+        labels()
+        val startBar = android.widget.SeekBar(activity).apply {
+            max = MAX_START_MS / 500; progress = start / 500
+            contentDescription = "Début du passage"
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(b: android.widget.SeekBar, v: Int, user: Boolean) { start = v * 500; labels() }
+                override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+                override fun onStopTrackingTouch(b: android.widget.SeekBar) { listen() }
+            })
+        }
+        val volBar = android.widget.SeekBar(activity).apply {
+            max = 100; progress = vol
+            contentDescription = "Volume de la musique"
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(b: android.widget.SeekBar, v: Int, user: Boolean) { vol = v; labels(); Player.setVolume(v) }
+                override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+                override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
+            })
+        }
+        val box = android.widget.LinearLayout(activity).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(d(22), d(8), d(22), 0)
+            addView(TextView(activity).apply { text = "🎵  ${track.label}"; textSize = 15f; setTypeface(typeface, android.graphics.Typeface.BOLD)
+                setTextColor(activity.getColor(R.color.text_primary)); setPadding(0, 0, 0, d(14)) })
+            addView(startLabel); addView(startBar); addView(volLabel); addView(volBar)
+            addView(TextView(activity).apply { text = "Faites glisser : le passage choisi se joue tout de suite."; textSize = 12f
+                setTextColor(activity.getColor(R.color.text_secondary)); setPadding(0, d(12), 0, 0) })
+        }
+        androidx.appcompat.app.AlertDialog.Builder(activity)
+            .setTitle("Régler la musique")
+            .setView(box)
+            .setPositiveButton("OK") { _, _ -> onDone(track.copy(startMs = start, volume = vol)) }
+            .setNeutralButton("Retirer") { _, _ -> onDone(null) }
+            .setNegativeButton("Annuler") { _, _ -> onDone(track) }
+            .setOnDismissListener { Player.stop() }
+            .show()
+        activity.lifecycleScope.launch { url = playableUrl(activity, track); listen() }
+    }
+
     object Player {
         private var mp: MediaPlayer? = null
         private var token = 0
         var playingId: String? = null; private set
 
-        fun play(url: String, id: String, onStart: (() -> Unit)? = null, onError: (() -> Unit)? = null) {
+        fun setVolume(v: Int) { runCatching { mp?.setVolume(v / 100f, v / 100f) } }
+        fun play(url: String, id: String, startMs: Int = 0, volume: Int = 100,
+                 onStart: (() -> Unit)? = null, onError: (() -> Unit)? = null) {
             stop()
             val my = ++token
             playingId = id
             mp = MediaPlayer().apply {
                 setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                setOnPreparedListener { if (my == token) { it.start(); android.util.Log.i(TAG, "lecture : $id"); onStart?.invoke() } }
+                setOnPreparedListener { if (my == token) {
+                    it.setVolume(volume / 100f, volume / 100f)
+                    if (startMs > 0) runCatching { it.seekTo(startMs) }
+                    it.start(); android.util.Log.i(TAG, "lecture : $id"); onStart?.invoke() } }
                 setOnErrorListener { _, w, e -> android.util.Log.w(TAG, "erreur de lecture $w/$e"); if (my == token) { stop(); onError?.invoke() }; true }
                 setOnCompletionListener { if (my == token) playingId = null }
                 runCatching { setDataSource(url); prepareAsync() }.onFailure { stop(); onError?.invoke() }

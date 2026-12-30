@@ -333,8 +333,8 @@ object Stories {
         return TextView(activity).apply {
             fun refresh() {
                 val t = holder[0]
-                text = if (t == null) "🎵  Ajouter une musique" else "🎵  ${t.label}   ✕"
-                contentDescription = if (t == null) "Ajouter une musique" else "Musique : ${t.label}. Toucher pour retirer"
+                text = if (t == null) "🎵  Ajouter une musique" else "🎵  ${t.label}  ·  Régler"
+                contentDescription = if (t == null) "Ajouter une musique" else "Musique : ${t.label}. Toucher pour régler le passage et le volume"
             }
             refresh()
             textSize = 14f
@@ -348,8 +348,9 @@ object Stories {
             background = activity.getDrawable(R.drawable.bg_compose_pill)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(10) }
             setOnClickListener {
-                if (holder[0] != null) { holder[0] = null; refresh() }
-                else StoryMusic.pick(activity) { holder[0] = it; refresh() }
+                val cur = holder[0]
+                if (cur != null) StoryMusic.adjust(activity, cur) { holder[0] = it; refresh() }
+                else StoryMusic.pick(activity) { t -> holder[0] = t; refresh(); StoryMusic.adjust(activity, t) { holder[0] = it; refresh() } }
             }
         }
     }
@@ -589,7 +590,7 @@ object Stories {
                     activity.lifecycleScope.launch {
                         val url = StoryMusic.playableUrl(activity, m)
                         if (dialog.isShowing && people[person].getOrNull(index)?.id == s.id && !muted)
-                            StoryMusic.Player.play(url, s.id)
+                            StoryMusic.Player.play(url, s.id, m.startMs, m.volume)
                     }
                 }
                 fun styleMute() {
