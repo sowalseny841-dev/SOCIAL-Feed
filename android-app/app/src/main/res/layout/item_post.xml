@@ -101,6 +101,14 @@
             android:background="@color/background"
             android:visibility="gone"/>
 
+        <!-- Plusieurs photos : grille façon Facebook (remplie par le code) -->
+        <LinearLayout
+            android:id="@+id/photoGrid"
+            android:layout_width="match_parent"
+            android:layout_height="200dp"
+            android:orientation="horizontal"
+            android:visibility="gone"/>
+
         <!-- Compteurs : affichés dans les boutons J'aime / Commenter (ligne gardée pour le code, masquée) -->
         <LinearLayout
             android:layout_width="match_parent"

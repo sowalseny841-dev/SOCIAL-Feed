@@ -41,6 +41,16 @@ await post('p_event', 'ibrahima', 'Venez nombreux, on compte sur vous ! ⚽', 25
 await post('p_poll', 'fatou', 'Quel jour pour la réunion de l\'association ?', 50,
   { kind: 'poll', pollOptions: ['Samedi matin', 'Samedi après-midi', 'Dimanche'] }, 8, 1);
 await post('p_text', 'mamadou', 'Ensemble, construisons une communauté solidaire. Merci à tous pour votre soutien cette semaine ! 🙏', 90, {}, 24, 4);
+// Publication à 4 photos (grille et visionneuse)
+{
+  const { readFileSync } = await import('node:fs');
+  const dir = new URL('./demo-photos/', import.meta.url);
+  await post('p_photos', 'kadiatou', 'Belle journée à Conakry avec la famille 📸', 120, { hasPhoto: true, photoCount: 4 }, 9, 2);
+  for (let i = 1; i <= 4; i++) {
+    const data = 'data:image/jpeg;base64,' + readFileSync(new URL(`photo${i}.jpg`, dir)).toString('base64');
+    await db.doc(`posts/p_photos/media/${i === 1 ? 'photo' : 'photo' + i}`).set({ data, userId: 'kadiatou' });
+  }
+}
 await post('p_mine', 'aminata', 'Bonne journée à toute la famille SocialFeed ☀️', 180, {}, 5, 0);
 
 const votes = { mamadou: 0, ibrahima: 0, kadiatou: 2, aminata: 0 };

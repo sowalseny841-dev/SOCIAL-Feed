@@ -190,7 +190,10 @@ service cloud.firestore {
         && request.resource.data.get('imageUrl', '') is string
         && request.resource.data.get('imageUrl', '').size() <= 2048
         && (request.resource.data.get('imagePath', '') == ''
-            || request.resource.data.imagePath.matches('posts/' + uid() + '/[A-Za-z0-9_.-]+'));
+            || request.resource.data.imagePath.matches('posts/' + uid() + '/[A-Za-z0-9_.-]+'))
+        // Plusieurs photos (sans Storage) : 0 à 6
+        && request.resource.data.get('photoCount', 0) is int
+        && request.resource.data.get('photoCount', 0) >= 0 && request.resource.data.get('photoCount', 0) <= 6;
       // L'auteur modifie son texte (et son nom affiché) ; les autres ne touchent qu'aux compteurs.
       // Compteurs : +1 ou -1 à la fois, jamais négatifs (impossible de les gonfler).
       allow update: if signedIn() && counterStep('likesCount') && counterStep('commentsCount') && (
@@ -205,7 +208,7 @@ service cloud.firestore {
       // Photo d'une publication sans Storage (chargée seulement à l'affichage)
       match /media/{mediaId} {
         allow read: if signedIn();
-        allow create: if signedIn() && mediaId == 'photo'
+        allow create: if signedIn() && mediaId in ['photo', 'photo2', 'photo3', 'photo4', 'photo5', 'photo6']
           && getAfter(/databases/$(database)/documents/posts/$(postId)).data.userId == uid()
           && request.resource.data.keys().hasOnly(['data', 'userId']) && request.resource.data.userId == uid()
           && request.resource.data.data is string && request.resource.data.data.size() <= 200000

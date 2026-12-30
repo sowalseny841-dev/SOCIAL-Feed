@@ -280,6 +280,16 @@ await ko('alice gonfle ses likes', updateDoc(pRef(A), { likesCount: L + 100 }));
   await ko('autre type que JPEG', setDoc(doc(A, 'posts', 'p9', 'media', 'photo'), { data: 'data:text/html;base64,AAAA', userId: 'alice' }));
   await ko('bob supprime la photo d\'alice', deleteDoc(doc(B, 'posts', 'ph1', 'media', 'photo')));
   await ok('alice supprime sa photo', deleteDoc(doc(A, 'posts', 'ph1', 'media', 'photo')));
+  const b2 = writeBatch(A);
+  b2.set(doc(A, 'posts', 'ph2'), { userId: 'alice', content: 'Fête', hasPhoto: true, photoCount: 6, likesCount: 0, commentsCount: 0, createdAt: Timestamp.now() });
+  for (const m of ['photo', 'photo2', 'photo3', 'photo4', 'photo5', 'photo6']) b2.set(doc(A, 'posts', 'ph2', 'media', m), { data: img, userId: 'alice' });
+  await ok('alice publie 6 photos dans une publication', b2.commit());
+  await ok('bob voit la 6e photo', getDoc(doc(B, 'posts', 'ph2', 'media', 'photo6')));
+  const b3 = writeBatch(A);
+  b3.set(doc(A, 'posts', 'ph3'), { userId: 'alice', content: '', hasPhoto: true, photoCount: 7, likesCount: 0, commentsCount: 0, createdAt: Timestamp.now() });
+  await ko('7 photos refusées', b3.commit());
+  await ko('7e photo refusée', setDoc(doc(A, 'posts', 'ph2', 'media', 'photo7'), { data: img, userId: 'alice' }));
+  await ko('bob ajoute une photo à la publication d\'alice', setDoc(doc(B, 'posts', 'ph2', 'media', 'photo3'), { data: img, userId: 'bob' }));
 }
 
 // ── Mots-clés de recherche ──

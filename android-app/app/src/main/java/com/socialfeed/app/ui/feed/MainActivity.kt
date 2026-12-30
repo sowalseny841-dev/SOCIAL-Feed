@@ -56,6 +56,8 @@ data class Post(
     val createdAt: com.google.firebase.Timestamp? = null,
     val edited: Boolean = false,
     val hasPhoto: Boolean = false,
+    /** Nombre de photos rangées dans Firestore (1 à 6). */
+    val photoCount: Int = if (hasPhoto) 1 else 0,
     // Sondage / événement
     val kind: String = "",
     val pollOptions: List<String> = emptyList(),
@@ -157,6 +159,7 @@ class FeedViewModel : ViewModel() {
             createdAt = doc.getTimestamp("createdAt"),
             edited = doc.getTimestamp("editedAt") != null,
             hasPhoto = doc.getBoolean("hasPhoto") == true,
+            photoCount = if (doc.getBoolean("hasPhoto") == true) ((doc.getLong("photoCount") ?: 1).toInt()).coerceIn(1, PostPhotos.MAX) else 0,
             kind = doc.getString("kind").orEmpty(),
             pollOptions = (doc.get("pollOptions") as? List<*>)?.filterIsInstance<String>().orEmpty(),
             eventTitle = doc.getString("eventTitle").orEmpty(),
@@ -228,7 +231,8 @@ class FeedViewModel : ViewModel() {
     }
 
     /** Publication, avec photo facultative (JPEG déjà réduit) : posts/{uid}/{id}.jpg dans Storage. */
-    fun createPost(content: String, image: ByteArray? = null, extra: Map<String, Any> = emptyMap(), onDone: (Boolean) -> Unit) {
+    fun createPost(content: String, image: ByteArray? = null, extra: Map<String, Any> = emptyMap(),
+                   images: List<ByteArray> = listOfNotNull(image), onDone: (Boolean) -> Unit) {
         // Sans réseau, la publication attendrait indéfiniment : on le dit tout de suite
         if (!com.socialfeed.app.services.Net.isOnline) { onDone(false); return }
         viewModelScope.launch {
@@ -238,15 +242,17 @@ class FeedViewModel : ViewModel() {
                 val userDoc = db.collection("users").document(user.uid).get().await()
                 val ref = db.collection("posts").document()
                 var imageUrl = ""
-                val inline = image != null && !com.socialfeed.app.services.Features.STORAGE
-                if (image != null && !inline) {
+                val photos = images.take(PostPhotos.MAX)
+                val inline = photos.isNotEmpty() && !com.socialfeed.app.services.Features.STORAGE
+                if (photos.isNotEmpty() && !inline) {
                     imagePath = "posts/${user.uid}/${ref.id}.jpg"
-                    imageUrl = Media.upload(imagePath, image, "image/jpeg")
+                    imageUrl = Media.upload(imagePath, photos[0], "image/jpeg")
                 }
                 val batch = db.batch()
                 batch.set(ref,
                     mapOf(
                         "hasPhoto" to inline,
+                        "photoCount" to (if (inline) photos.size else 0),
                         "keywords" to SearchKeys.words(content + " " + (extra["eventTitle"] ?: "") + " " + (extra["eventPlace"] ?: "")),
                         "userId" to user.uid,
                         "username" to (userDoc.getString("username") ?: ""),
@@ -261,7 +267,9 @@ class FeedViewModel : ViewModel() {
                     ) + extra
                 )
                 // Photo sans Storage : document à part, chargé seulement à l'affichage
-                if (inline) batch.set(PostPhotos.doc(ref.id), mapOf("data" to Media.dataUrl(image!!, "image/jpeg"), "userId" to user.uid))
+                if (inline) photos.forEachIndexed { i, ph ->
+                    batch.set(PostPhotos.doc(ref.id, i), mapOf("data" to Media.dataUrl(ph, "image/jpeg"), "userId" to user.uid))
+                }
                 batch.commit().await()
                 db.collection("users").document(user.uid)
                     .update("postsCount", com.google.firebase.firestore.FieldValue.increment(1))
@@ -336,7 +344,7 @@ class FeedViewModel : ViewModel() {
     fun deletePost(postId: String, onDone: () -> Unit) {
         viewModelScope.launch {
             try {
-                runCatching { PostPhotos.doc(postId).delete().await() }
+                for (i in 0 until PostPhotos.MAX) runCatching { PostPhotos.doc(postId, i).delete().await() }
                 db.collection("posts").document(postId).delete().await()
                 _posts.value = _posts.value.filter { it.id != postId }
                 onDone()
@@ -444,8 +452,14 @@ class PostAdapter(
             com.socialfeed.app.groups.GroupUi.initialsDrawable(b.root.context, post.displayName.ifEmpty { post.username }, post.userId))
 
         PostExtras.bind(b.extraBox, post)
-        if (post.hasPhoto) {
-            PostPhotos.bind(b.ivPostImage, post.id)
+        val act = b.root.context as? android.app.Activity
+        b.photoGrid.visibility = View.GONE
+        if (post.photoCount >= 2) {
+            // Plusieurs photos : grille ; toucher une photo ouvre la visionneuse
+            b.ivPostImage.visibility = View.GONE
+            PostPhotos.bindGrid(b.photoGrid, post.id, post.photoCount) { i -> act?.let { PostPhotos.open(it, post, i) } }
+        } else if (post.hasPhoto) {
+            PostPhotos.bind(b.ivPostImage, post.id) { act?.let { PostPhotos.open(it, post, 0) } }
         } else if (post.imageUrl.isNotEmpty()) {
             b.ivPostImage.tag = null
             b.ivPostImage.visibility = View.VISIBLE
@@ -455,6 +469,10 @@ class PostAdapter(
                 .diskCacheStrategy(DiskCacheStrategy.ALL)
                 .centerCrop()
                 .into(b.ivPostImage)
+            b.ivPostImage.setOnClickListener {
+                act?.let { a -> PostPhotos.viewer(a, post.displayName.ifEmpty { post.username }, post.content, 1, 0) { _, img ->
+                    Glide.with(img).load(post.imageUrl).into(img) } }
+            }
         } else {
             b.ivPostImage.visibility = View.GONE
         }
@@ -720,6 +738,11 @@ class MainActivity : AppCompatActivity() {
     private val pickPostPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onPostPhoto?.invoke(uri)
     }
+    // Plusieurs photos pour une publication (sélecteur système, jusqu'à 6)
+    private var onPostPhotos: ((List<android.net.Uri>) -> Unit)? = null
+    private val pickPostPhotos = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(PostPhotos.MAX)) { uris ->
+        if (uris.isNotEmpty()) onPostPhotos?.invoke(uris)
+    }
 
     // Appareil photo des stories : photo enregistrée dans le cache de l'appli, puis compressée
     private var onCamera: ((android.net.Uri) -> Unit)? = null
@@ -756,38 +779,63 @@ class MainActivity : AppCompatActivity() {
                     android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                     android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
-        var photo: ByteArray? = null
-        val preview = android.widget.ImageView(this).apply {
-            adjustViewBounds = true
-            maxHeight = (260 * resources.displayMetrics.density).toInt()
-            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
-            visibility = View.GONE
-            contentDescription = "Photo choisie"
+        // Jusqu'à 6 photos (miniatures avec ✕ pour en retirer une)
+        val photos = mutableListOf<ByteArray>()
+        val dp = resources.displayMetrics.density
+        val strip = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.HORIZONTAL }
+        val preview = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; visibility = View.GONE; addView(strip)
+            setPadding(0, (8 * dp).toInt(), 0, (8 * dp).toInt())
         }
         val photoBtn = com.google.android.material.button.MaterialButton(
             this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
         ).apply {
-            text = "Ajouter une photo"
+            text = "Ajouter des photos"
+        }
+        lateinit var refresh: () -> Unit
+        refresh = {
+            strip.removeAllViews()
+            photos.forEachIndexed { n, bytes ->
+                strip.addView(android.widget.FrameLayout(this).apply {
+                    addView(android.widget.ImageView(this@MainActivity).apply {
+                        scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                        contentDescription = "Photo ${n + 1}"
+                        Glide.with(this@MainActivity).load(bytes).centerCrop().into(this)
+                    }, android.widget.FrameLayout.LayoutParams(-1, -1))
+                    addView(android.widget.TextView(this@MainActivity).apply {
+                        text = "✕"; textSize = 14f; gravity = android.view.Gravity.CENTER
+                        setTextColor(0xFFFFFFFF.toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(0xAA000000.toInt()) }
+                        contentDescription = "Retirer la photo ${n + 1}"
+                        setOnClickListener { photos.removeAt(n); refresh() }
+                    }, android.widget.FrameLayout.LayoutParams((28 * dp).toInt(), (28 * dp).toInt(), android.view.Gravity.TOP or android.view.Gravity.END).apply {
+                        setMargins(0, (4 * dp).toInt(), (4 * dp).toInt(), 0) })
+                }, android.widget.LinearLayout.LayoutParams((96 * dp).toInt(), (96 * dp).toInt()).apply { marginEnd = (6 * dp).toInt() })
+            }
+            preview.visibility = if (photos.isEmpty()) View.GONE else View.VISIBLE
+            photoBtn.isEnabled = photos.size < PostPhotos.MAX
+            photoBtn.text = when {
+                photos.isEmpty() -> "Ajouter des photos"
+                photos.size < PostPhotos.MAX -> "Ajouter des photos (${photos.size}/${PostPhotos.MAX})"
+                else -> "${PostPhotos.MAX} photos au maximum"
+            }
         }
         photoBtn.setOnClickListener {
-            onPostPhoto = { uri ->
+            onPostPhotos = { uris ->
                 photoBtn.isEnabled = false
                 photoBtn.text = "Préparation…"
                 lifecycleScope.launch {
-                    try {
-                        val bytes = Media.compressImage(this@MainActivity, uri)
-                        photo = bytes
-                        Glide.with(this@MainActivity).load(bytes).into(preview)
-                        preview.visibility = View.VISIBLE
-                        photoBtn.text = "Changer de photo"
-                    } catch (e: Exception) {
-                        Toast.makeText(this@MainActivity, "Impossible d'ouvrir cette photo", Toast.LENGTH_SHORT).show()
-                        photoBtn.text = "Ajouter une photo"
+                    var failed = 0
+                    for (uri in uris.take(PostPhotos.MAX - photos.size)) {
+                        runCatching { Media.compressImage(this@MainActivity, uri) }
+                            .onSuccess { photos += it }.onFailure { failed++ }
                     }
-                    photoBtn.isEnabled = true
+                    if (failed > 0) Toast.makeText(this@MainActivity, "Impossible d'ouvrir $failed photo(s)", Toast.LENGTH_SHORT).show()
+                    if (uris.size > PostPhotos.MAX) Toast.makeText(this@MainActivity, "${PostPhotos.MAX} photos au maximum par publication", Toast.LENGTH_SHORT).show()
+                    refresh()
                 }
             }
-            pickPostPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            pickPostPhotos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         }
         val box = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -815,13 +863,14 @@ class MainActivity : AppCompatActivity() {
             .setView(box)
             .setPositiveButton("Publier") { _, _ ->
                 val content = input.text.toString().trim()
-                val image = photo
+                val images = photos.toList()
+                val image = images.firstOrNull()
                 if (content.isNotEmpty() || image != null) {
-                    if (image != null) Toast.makeText(this, "⏫ Envoi de la photo…", Toast.LENGTH_SHORT).show()
-                    viewModel.createPost(content, image) { success ->
+                    if (image != null) Toast.makeText(this, if (images.size > 1) "⏫ Envoi des ${images.size} photos…" else "⏫ Envoi de la photo…", Toast.LENGTH_SHORT).show()
+                    viewModel.createPost(content, images = images) { success ->
                         runOnUiThread {
                             if (success) {
-                                Track.event(this, "post_created", "photo" to (image != null).toString())
+                                Track.event(this, "post_created", "photo" to (image != null).toString(), "photos" to images.size.toString())
                                 Toast.makeText(this, "Publié !", Toast.LENGTH_SHORT).show()
                             }
                             else

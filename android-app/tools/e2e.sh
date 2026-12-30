@@ -123,6 +123,12 @@ step "20a. Accueil façon Facebook : cartes des stories, barre qui se cache"
 home; check "Créer une story"; shot accueil-stories
 scroll; shot accueil-defile; $UI tap btnNavFeed; sleep 2; check "Créer une story"
 
+step "20c. Publication à plusieurs photos : grille et visionneuse"
+home; for i in 1 2 3 4 5 6; do $UI has "Photo 2 sur 4" && break; scroll; sleep 1; done
+check "Photo 2 sur 4"; shot publication-4-photos
+$UI tap "Photo 2 sur 4"; sleep 3; check "2 / 4"; check "Belle journée à Conakry"; shot visionneuse-photos
+adb shell input swipe $((W*8/10)) $((H/2)) $((W/10)) $((H/2)) 250; sleep 2; check "3 / 4"; $UI tap "Fermer"; sleep 2
+
 step "20b. Story : ajouter une musique (Sélection, Plus de sons, Deezer)"
 $UI tap "Créer une story"; sleep 2; check "Prendre une photo"; check "Galerie"; check "Musique"; shot story-creer
 $UI tap "Texte"; sleep 2; $UI field 0; $UI type "Bonne fete a tous"; sleep 1
