@@ -53,19 +53,35 @@ Night mode: no
 ▶ 20a. Accueil façon Facebook : cartes des stories, barre qui se cache
   ✓ à l'écran : Créer une story
   ✓ à l'écran : Créer une story
+▶ 20c. Publication à plusieurs photos : grille et visionneuse
+  ✓ à l'écran : Photo 2 sur 4
+  ✓ à l'écran : 2 / 4
+  ✓ à l'écran : Belle journée à Conakry
+  ✓ à l'écran : 3 / 4
 ▶ 20b. Story : ajouter une musique (Sélection, Plus de sons, Deezer)
-  ✓ à l'écran : Prendre une photo
-  ✓ à l'écran : Galerie
-  ✓ à l'écran : Musique
-  ✓ à l'écran : Titres du moment
-  ✓ à l'écran : licences vérifiées
-  ✓ à l'écran : Accompagnement djembé
-  ✓ à l'écran : Crédits musicaux
-  ✓ à l'écran : Michi Henning
-  ✓ à l'écran : Balafon sénoufo
-  ✓ à l'écran : Publier
-  ✓ musique de la story jouée
-    12-30 15:14:27.592  7634  7634 I StoryMusic: lecture : 7DWL8BMdSlOrSvVLa9zZ
+introuvable : Créer une story
+  ✗ absent de l'écran : Prendre une photo
+  ✗ absent de l'écran : Galerie
+  ✗ absent de l'écran : Musique
+introuvable : Texte
+champ introuvable : 0
+introuvable : Ajouter une musique
+  ✗ absent de l'écran : Titres du moment
+introuvable : Sélection
+  ✗ absent de l'écran : licences vérifiées
+  ✗ absent de l'écran : Accompagnement djembé
+introuvable : Crédits
+  ✗ absent de l'écran : Crédits musicaux
+  ✗ absent de l'écran : Michi Henning
+introuvable : Plus de sons
+introuvable : Sélection
+introuvable : Afro
+  ✗ absent de l'écran : Balafon sénoufo
+introuvable : Accompagnement djembé
+  ✗ absent de l'écran : Publier
+introuvable : Publier
+introuvable : Votre story
+  ✗ musique de la story non jouée
 ▶ 20. Profil et réglages
   ✓ à l'écran : Modifier le profil
   ✓ à l'écran : Voir les abonnés
