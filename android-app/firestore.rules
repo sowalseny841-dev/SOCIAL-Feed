@@ -121,10 +121,25 @@ service cloud.firestore {
     }
 
     // Stories : visibles 24 h ; photo à part ; vues visibles par l'auteur seulement
+    // Musique d'une story : seulement des références (Deezer ou son libre Openverse), pas de fichier
+    function validStoryMusic(m) {
+      return m is map
+        && m.keys().hasOnly(['source', 'id', 'title', 'artist', 'url', 'link', 'cover', 'license'])
+        && m.source in ['deezer', 'openverse']
+        && m.title is string && m.title.size() > 0 && m.title.size() <= 120
+        && m.artist is string && m.artist.size() <= 120
+        && m.id is string && m.id.size() <= 80
+        && m.url is string && m.url.size() <= 500 && m.url.matches('https://.*')
+        && m.link is string && m.link.size() <= 500
+        && m.cover is string && m.cover.size() <= 500
+        && m.license is string && m.license.size() <= 60;
+    }
+
     match /stories/{storyId} {
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.userId == uid()
-        && request.resource.data.keys().hasOnly(['userId', 'name', 'kind', 'text', 'color', 'createdAt', 'expiresAt'])
+        && request.resource.data.keys().hasOnly(['userId', 'name', 'kind', 'text', 'color', 'createdAt', 'expiresAt', 'music'])
+        && (!('music' in request.resource.data) || validStoryMusic(request.resource.data.music))
         && request.resource.data.kind in ['text', 'photo']
         && request.resource.data.text is string && request.resource.data.text.size() <= 300
         && request.resource.data.name is string && request.resource.data.name.size() <= 60

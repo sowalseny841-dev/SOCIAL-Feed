@@ -297,6 +297,12 @@ await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where
   await ko('story de 3 jours', setDoc(doc(A, 'stories', 's2'), st({ expiresAt: exp(72) })));
   await ko('story au nom de bob', setDoc(doc(A, 'stories', 's3'), st({ userId: 'bob' })));
   await ko('texte trop long', setDoc(doc(A, 'stories', 's4'), st({ text: 'x'.repeat(301) })));
+  await ok('story avec musique Deezer', setDoc(doc(A, 'stories', 's6'), st({ music: { source: 'deezer', id: '3135556', title: 'Harder Better', artist: 'Daft Punk', url: 'https://cdns-preview.dzcdn.net/x.mp3', link: 'https://www.deezer.com/track/3135556', cover: '', license: '' } })));
+  await ok('story avec son libre', setDoc(doc(A, 'stories', 's7'), st({ music: { ...{ source: 'deezer', id: '3135556', title: 'Harder Better', artist: 'Daft Punk', url: 'https://cdns-preview.dzcdn.net/x.mp3', link: 'https://www.deezer.com/track/3135556', cover: '', license: '' }, source: 'openverse', license: 'CC BY 4.0' } })));
+  await ko('musique d\'une source inconnue', setDoc(doc(A, 'stories', 's8'), st({ music: { ...{ source: 'deezer', id: '3135556', title: 'Harder Better', artist: 'Daft Punk', url: 'https://cdns-preview.dzcdn.net/x.mp3', link: 'https://www.deezer.com/track/3135556', cover: '', license: '' }, source: 'pirate' } })));
+  await ko('musique en http', setDoc(doc(A, 'stories', 's9'), st({ music: { ...{ source: 'deezer', id: '3135556', title: 'Harder Better', artist: 'Daft Punk', url: 'https://cdns-preview.dzcdn.net/x.mp3', link: 'https://www.deezer.com/track/3135556', cover: '', license: '' }, url: 'http://x.mp3' } })));
+  await ko('musique avec fichier dedans', setDoc(doc(A, 'stories', 's10'), st({ music: { ...{ source: 'deezer', id: '3135556', title: 'Harder Better', artist: 'Daft Punk', url: 'https://cdns-preview.dzcdn.net/x.mp3', link: 'https://www.deezer.com/track/3135556', cover: '', license: '' }, data: 'AAAA' } })));
+  await ko('musique sans titre', setDoc(doc(A, 'stories', 's11'), st({ music: { ...{ source: 'deezer', id: '3135556', title: 'Harder Better', artist: 'Daft Punk', url: 'https://cdns-preview.dzcdn.net/x.mp3', link: 'https://www.deezer.com/track/3135556', cover: '', license: '' }, title: '' } })));
   const bs = writeBatch(A);
   bs.set(doc(A, 'stories', 's5'), st({ kind: 'photo', text: '' }));
   bs.set(doc(A, 'stories', 's5', 'media', 'photo'), { data: 'data:image/jpeg;base64,AAAA', userId: 'alice' });

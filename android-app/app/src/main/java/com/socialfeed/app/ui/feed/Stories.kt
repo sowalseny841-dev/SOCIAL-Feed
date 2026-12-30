@@ -50,8 +50,12 @@ object Stories {
 
     data class Story(
         val id: String, val userId: String, val name: String, val kind: String,
-        val text: String, val color: Int, val at: Timestamp?
-    )
+        val text: String, val color: Int, val at: Timestamp?,
+        val music: StoryMusic.Track? = null
+    ) {
+        /** Avec musique : 15 s pour l'écouter, sinon 5 s. */
+        val durationMs get() = if (music != null) 15000L else STORY_MS
+    }
 
     private val db get() = FirebaseFirestore.getInstance()
     private val me get() = FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
@@ -71,7 +75,8 @@ object Stories {
         val all = docs.map { d ->
             Story(d.id, d.getString("userId").orEmpty(), d.getString("name").orEmpty().ifBlank { "Utilisateur" },
                 d.getString("kind").orEmpty(), d.getString("text").orEmpty(),
-                COLORS[((d.getLong("color") ?: 0).toInt()).coerceIn(0, COLORS.size - 1)], d.getTimestamp("createdAt"))
+                COLORS[((d.getLong("color") ?: 0).toInt()).coerceIn(0, COLORS.size - 1)], d.getTimestamp("createdAt"),
+                StoryMusic.Track.from(d.get("music")))
         }.filter { it.userId !in blocked }
         return all.groupBy { it.userId }.values
             .map { list -> list.sortedBy { it.at?.seconds ?: 0 } }
@@ -256,6 +261,33 @@ object Stories {
             }.show()
     }
 
+    /** Pastille « 🎵 Ajouter une musique » des fenêtres de création ; [holder] garde le choix. */
+    private fun musicChip(activity: AppCompatActivity, holder: Array<StoryMusic.Track?>): TextView {
+        val d = { v: Int -> GroupUi.dp(activity, v) }
+        return TextView(activity).apply {
+            fun refresh() {
+                val t = holder[0]
+                text = if (t == null) "🎵  Ajouter une musique" else "🎵  ${t.label}   ✕"
+                contentDescription = if (t == null) "Ajouter une musique" else "Musique : ${t.label}. Toucher pour retirer"
+            }
+            refresh()
+            textSize = 14f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(activity.getColor(R.color.primary_text))
+            gravity = Gravity.CENTER_VERTICAL
+            minHeight = d(44)
+            setPadding(d(14), 0, d(14), 0)
+            background = activity.getDrawable(R.drawable.bg_compose_pill)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(10) }
+            setOnClickListener {
+                if (holder[0] != null) { holder[0] = null; refresh() }
+                else StoryMusic.pick(activity) { holder[0] = it; refresh() }
+            }
+        }
+    }
+
     private fun textStory(activity: AppCompatActivity, bar: LinearLayout, pickPhoto: ((Uri) -> Unit) -> Unit) {
         var color = 0
         val d = { v: Int -> GroupUi.dp(activity, v) }
@@ -288,13 +320,15 @@ object Stories {
             setPadding(d(16), d(8), d(16), 0)
             addView(preview); addView(palette)
         }
+        val music = arrayOfNulls<StoryMusic.Track>(1)
+        box.addView(musicChip(activity, music))
         AlertDialog.Builder(activity)
             .setTitle("Story texte")
             .setView(box)
             .setPositiveButton("Publier") { _, _ ->
                 val text = input.text.toString().trim()
                 if (text.isEmpty()) GroupUi.toast(activity, "Écrivez quelque chose")
-                else publish(activity, bar, pickPhoto, "text", text, color, null)
+                else publish(activity, bar, pickPhoto, "text", text, color, null, music[0])
             }
             .setNegativeButton("Annuler", null)
             .show()
@@ -311,19 +345,21 @@ object Stories {
                 hint = "Légende (facultatif)"
                 filters = arrayOf(android.text.InputFilter.LengthFilter(300))
             }
+            val music = arrayOfNulls<StoryMusic.Track>(1)
             AlertDialog.Builder(activity)
                 .setTitle("Story photo")
                 .setView(LinearLayout(activity).apply {
                     orientation = LinearLayout.VERTICAL; setPadding(d(16), d(8), d(16), 0); addView(img); addView(caption)
+                    addView(musicChip(activity, music))
                 })
-                .setPositiveButton("Publier") { _, _ -> publish(activity, bar, pickPhoto, "photo", caption.text.toString().trim(), 0, bytes) }
+                .setPositiveButton("Publier") { _, _ -> publish(activity, bar, pickPhoto, "photo", caption.text.toString().trim(), 0, bytes, music[0]) }
                 .setNegativeButton("Annuler", null)
                 .show()
         }
     }
 
     private fun publish(activity: AppCompatActivity, bar: LinearLayout, pickPhoto: ((Uri) -> Unit) -> Unit,
-                        kind: String, text: String, color: Int, photo: ByteArray?) {
+                        kind: String, text: String, color: Int, photo: ByteArray?, music: StoryMusic.Track? = null) {
         GroupUi.toast(activity, "Publication de la story…")
         activity.lifecycleScope.launch {
             val ok = runCatching {
@@ -331,8 +367,10 @@ object Stories {
                 val ref = col().document()
                 val expires = Timestamp(java.util.Date(System.currentTimeMillis() + 24 * 3600 * 1000L))
                 val batch = db.batch()
-                batch.set(ref, mapOf("userId" to me, "name" to name.take(60), "kind" to kind, "text" to text.take(300),
-                    "color" to color, "createdAt" to FieldValue.serverTimestamp(), "expiresAt" to expires))
+                val data = mutableMapOf<String, Any>("userId" to me, "name" to name.take(60), "kind" to kind, "text" to text.take(300),
+                    "color" to color, "createdAt" to FieldValue.serverTimestamp(), "expiresAt" to expires)
+                if (music != null) data["music"] = music.toMap()
+                batch.set(ref, data)
                 if (photo != null) batch.set(ref.collection("media").document("photo"),
                     mapOf("data" to Media.dataUrl(photo, "image/jpeg"), "userId" to me))
                 batch.commit().await()
@@ -398,6 +436,18 @@ object Stories {
             background = GradientDrawable().apply { cornerRadius = d(20).toFloat(); setColor(0x55FFFFFF) }
         }
         footer.addView(views); footer.addView(View(activity), LinearLayout.LayoutParams(d(12), 1)); footer.addView(del)
+        // Pastille musique (titre · artiste, crédit) ; la toucher ouvre le morceau ou sa licence
+        val musicTag = TextView(activity).apply {
+            textSize = 14f; setTextColor(0xFFFFFFFF.toInt()); maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(d(14), d(8), d(14), d(8))
+            background = GradientDrawable().apply { cornerRadius = d(18).toFloat(); setColor(0x66000000) }
+            visibility = View.GONE
+        }
+        val muteBtn = TextView(activity).apply {
+            textSize = 20f; setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER; visibility = View.GONE
+        }
+        var muted = DataSaver.isOn(activity)   // économie de données : pas de son sans le demander
         root.addView(photo, FrameLayout.LayoutParams(-1, -1))
         root.addView(text, FrameLayout.LayoutParams(-1, -1))
         root.addView(caption, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = d(90) })
@@ -407,6 +457,8 @@ object Stories {
             addView(header)
         }, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         root.addView(close, FrameLayout.LayoutParams(d(52), d(52), Gravity.TOP or Gravity.END).apply { topMargin = d(22) })
+        root.addView(muteBtn, FrameLayout.LayoutParams(d(52), d(52), Gravity.TOP or Gravity.END).apply { topMargin = d(22); marginEnd = d(52) })
+        root.addView(musicTag, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { topMargin = d(78); marginStart = d(14); marginEnd = d(14) })
         root.addView(footer, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         dialog.setContentView(root)
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -418,12 +470,13 @@ object Stories {
         var startedAt = 0L
         var paused = false
         lateinit var show: () -> Unit
+        fun current() = people[person][index]
         val tick = object : Runnable {
             override fun run() {
                 // Écran fermé ou appli quittée : on arrête (sinon plantage « not attached to window manager »)
                 if (activity.isFinishing || activity.isDestroyed || !dialog.isShowing) return
                 if (!paused) {
-                    val p = ((System.currentTimeMillis() - startedAt) * 1000 / STORY_MS).toInt()
+                    val p = ((System.currentTimeMillis() - startedAt) * 1000 / current().durationMs).toInt()
                     progress?.progress = p.coerceAtMost(1000)
                     if (p >= 1000) { next(); return }
                 }
@@ -455,6 +508,32 @@ object Stories {
                 bars.addView(pb, LinearLayout.LayoutParams(0, d(4), 1f).apply { marginEnd = d(3) })
             }
             header.text = "${s.name}  ·  ${ago(s.at)}"
+            StoryMusic.Player.stop()
+            val m = s.music
+            musicTag.visibility = if (m != null) View.VISIBLE else View.GONE
+            muteBtn.visibility = musicTag.visibility
+            if (m != null) {
+                musicTag.text = "🎵  ${m.label}\n${m.credit}"
+                musicTag.contentDescription = "Musique : ${m.label}. ${m.credit}. Toucher pour l'ouvrir"
+                musicTag.setOnClickListener { paused = true; StoryMusic.Player.pause(); StoryMusic.openLink(activity, m) }
+                fun startSound() {
+                    activity.lifecycleScope.launch {
+                        val url = StoryMusic.playableUrl(m)
+                        if (dialog.isShowing && people[person].getOrNull(index)?.id == s.id && !muted)
+                            StoryMusic.Player.play(url, s.id)
+                    }
+                }
+                fun styleMute() {
+                    muteBtn.text = if (muted) "🔇" else "🔊"
+                    muteBtn.contentDescription = if (muted) "Activer le son" else "Couper le son"
+                }
+                styleMute()
+                muteBtn.setOnClickListener {
+                    muted = !muted; styleMute()
+                    if (muted) StoryMusic.Player.stop() else startSound()
+                }
+                startSound()
+            }
             val mine = s.userId == me
             footer.visibility = if (mine) View.VISIBLE else View.GONE
             if (s.kind == "photo") {
@@ -527,12 +606,13 @@ object Stories {
         var downAt = 0L
         root.setOnTouchListener { v, e ->
             when (e.action) {
-                MotionEvent.ACTION_DOWN -> { downAt = System.currentTimeMillis(); paused = true }
+                MotionEvent.ACTION_DOWN -> { downAt = System.currentTimeMillis(); paused = true; StoryMusic.Player.pause() }
                 MotionEvent.ACTION_UP -> {
                     paused = false
+                    StoryMusic.Player.resume()
                     if (System.currentTimeMillis() - downAt < 300) {
                         if (e.x < v.width / 3f) prev() else tick.next()
-                    } else startedAt = System.currentTimeMillis() - (progress?.progress ?: 0) * STORY_MS / 1000
+                    } else startedAt = System.currentTimeMillis() - (progress?.progress ?: 0) * current().durationMs / 1000
                 }
             }
             true
@@ -540,13 +620,17 @@ object Stories {
         close.setOnClickListener { dialog.dismiss() }
         dialog.setOnDismissListener {
             handler.removeCallbacks(tick)
+            StoryMusic.Player.stop()
             if (!activity.isDestroyed) bindBar(activity, bar, pickPhoto)
         }
         // L'appli passe en arrière-plan ou l'écran est détruit : pause / fermeture propre
         activity.lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
-            override fun onPause(owner: androidx.lifecycle.LifecycleOwner) { paused = true }
+            override fun onPause(owner: androidx.lifecycle.LifecycleOwner) { paused = true; StoryMusic.Player.pause() }
             override fun onResume(owner: androidx.lifecycle.LifecycleOwner) {
-                if (paused) { paused = false; startedAt = System.currentTimeMillis() - (progress?.progress ?: 0) * STORY_MS / 1000 }
+                if (paused && dialog.isShowing) {
+                    paused = false; StoryMusic.Player.resume()
+                    startedAt = System.currentTimeMillis() - (progress?.progress ?: 0) * current().durationMs / 1000
+                }
             }
             override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) { handler.removeCallbacks(tick); runCatching { dialog.dismiss() } }
         })
