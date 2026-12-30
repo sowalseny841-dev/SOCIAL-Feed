@@ -73,7 +73,13 @@ Night mode: no
   ✓ à l'écran : Volume : 100 %
   ✓ à l'écran : Publier
   ✓ musique de la story jouée
-    12-30 17:35:49.191  7415  7415 I StoryMusic: lecture : 8TEAjLMpEn9h8I5lDM2h
+    12-30 18:20:15.527  7735  7735 I StoryMusic: lecture : NjXjgIKDqLPcOVoVMNf0
+▶ 20d. Appel de groupe
+  ✓ à l'écran : Appel de groupe
+  ✓ à l'écran : Football Guinée
+  ✓ à l'écran : En attente des autres membres
+  ✓ à l'écran : Vous
+  ✓ à l'écran : Football Guinée
 ▶ 20. Profil et réglages
   ✓ à l'écran : Modifier le profil
   ✓ à l'écran : Voir les abonnés
