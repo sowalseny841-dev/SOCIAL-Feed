@@ -41,6 +41,9 @@ await post('p_event', 'ibrahima', 'Venez nombreux, on compte sur vous ! ⚽', 25
 await post('p_poll', 'fatou', 'Quel jour pour la réunion de l\'association ?', 50,
   { kind: 'poll', pollOptions: ['Samedi matin', 'Samedi après-midi', 'Dimanche'] }, 8, 1);
 await post('p_text', 'mamadou', 'Ensemble, construisons une communauté solidaire. Merci à tous pour votre soutien cette semaine ! 🙏', 90, {}, 24, 4);
+// Relais TURN des tests (coturn sur l'ordinateur hôte, joignable depuis l'émulateur en 10.0.2.2) : relais obligatoire
+await db.doc('config/turn').set({ iceServers: [{ urls: ['turn:10.0.2.2:3478?transport=udp'], username: 'demo', credential: 'demo1234' }], relayOnly: true });
+
 // Publication à 4 photos (grille et visionneuse)
 {
   const { readFileSync } = await import('node:fs');

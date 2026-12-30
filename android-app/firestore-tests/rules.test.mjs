@@ -512,6 +512,10 @@ await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where
   await ok('bob lance un nouvel appel ensuite', setDoc(doc(B, 'groupCalls', 'gcall'), start('bob', M, { session: 's2', video: true })));
 }
 
+await ko('un membre n\'écrit pas le relais TURN', setDoc(doc(A, 'config', 'turn'), { iceServers: [] }));
+await ok('un membre lit le relais TURN', getDoc(doc(A, 'config', 'turn')));
+await ko('un visiteur ne lit pas le relais TURN', getDoc(doc(anon, 'config', 'turn')));
+
 await env.cleanup();
 console.log(fails ? `\n${fails} ÉCHEC(S)` : '\nTOUS LES TESTS PASSENT');
 process.exit(fails ? 1 : 0);

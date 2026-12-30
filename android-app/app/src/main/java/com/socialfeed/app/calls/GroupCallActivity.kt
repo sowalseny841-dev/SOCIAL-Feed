@@ -295,6 +295,7 @@ class GroupCallActivity : AppCompatActivity() {
         val config = PeerConnection.RTCConfiguration(ice).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_ONCE
+            if (Calls.relayOnly) iceTransportsType = PeerConnection.IceTransportsType.RELAY
         }
         val pc = factory!!.createPeerConnection(config, object : PeerConnection.Observer {
             override fun onSignalingChange(s: PeerConnection.SignalingState?) {}
@@ -319,6 +320,7 @@ class GroupCallActivity : AppCompatActivity() {
                 }
             }
             override fun onConnectionChange(s: PeerConnection.PeerConnectionState?) {
+                if (s == PeerConnection.PeerConnectionState.CONNECTED) android.util.Log.i("Calls", "appel de groupe connecté avec $uid")
                 runOnUiThread {
                     val p = holder[0] ?: return@runOnUiThread
                     p.state?.text = nameOf(uid) + when (s) {

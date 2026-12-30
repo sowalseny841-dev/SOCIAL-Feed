@@ -145,13 +145,22 @@ if adb logcat -d -s StoryMusic:I | grep -q "lecture"; then echo "  ✓ musique d
 adb logcat -d -s StoryMusic:* | grep StoryMusic | tail -5 | sed 's/^/    /'
 $UI back; sleep 2
 
-step "20d. Appel de groupe"
+step "20d. Appel de groupe avec un 2e participant (Mamadou, via le relais TURN)"
 adb shell pm grant com.socialfeed.app android.permission.RECORD_AUDIO 2>/dev/null
 adb shell pm grant com.socialfeed.app android.permission.CAMERA 2>/dev/null
+adb logcat -c
 home; $UI tap btnNavGroups; sleep 2; $UI tap "Football Guinée"; sleep 3
-check "Appel de groupe"; $UI tap "Appel de groupe"; sleep 8
-check "Football Guinée"; check "En attente des autres membres"; check "Vous"; shot appel-groupe
+check "Appel de groupe"; $UI tap "Appel de groupe"; sleep 15
+check "Football Guinée"; check "Vous"; check "Mamadou Bah"; check "2 participants"; shot appel-groupe
+if adb logcat -d -s Calls:I | grep -q "appel de groupe connecté"; then echo "  ✓ appel de groupe connecté à Mamadou (son direct par le relais)"; else echo "  ✗ appel de groupe non connecté"; fi
 $UI tap "Quitter l'appel"; sleep 3; check "Football Guinée"
+
+step "20e. Appel privé : Mamadou décroche"
+adb logcat -c
+home; adb shell am start -W -n com.socialfeed.app/.ui.feed.SearchActivity >/dev/null; sleep 2; $UI type Mamadou; sleep 5
+$UI tap "Mamadou Bah"; sleep 4; $UI tap "Appel vocal"; sleep 15; shot appel-prive
+if adb logcat -d -s Calls:I | grep -q "appel connecté"; then echo "  ✓ appel privé connecté (Mamadou a décroché)"; else echo "  ✗ appel privé non connecté"; fi
+$UI tap "Raccrocher"; sleep 3
 
 step "20. Profil et réglages"
 home; $UI tap "Mon profil"; sleep 4; check "Modifier le profil"; check "Voir les abonnés"; shot profil

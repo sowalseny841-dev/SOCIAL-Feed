@@ -126,7 +126,42 @@ object Calls {
      * Serveurs pour traverser les box et réseaux mobiles : fonction « iceServers » (relais TURN si
      * configuré), sinon serveurs STUN publics.
      */
+    /** Relais seulement (config/turn.relayOnly) : utile pour tester le relais, ou sur les réseaux très fermés. */
+    @Volatile var relayOnly = false
+
+    /** Lit config/turn : { iceServers: [{urls, username, credential}], relayOnly, expiresAt } (renouvelé automatiquement). */
+    private suspend fun fromConfig(): List<PeerConnection.IceServer>? = withTimeoutOrNull(4_000) {
+        runCatching {
+            val d = db.collection("config").document("turn").get().await()
+            if (!d.exists()) return@runCatching null
+            val exp = d.getTimestamp("expiresAt")
+            if (exp != null && exp.toDate().time < System.currentTimeMillis()) return@runCatching null
+            relayOnly = d.getBoolean("relayOnly") == true
+            parse(d.get("iceServers") as? List<*>)
+        }.getOrNull()
+    }?.takeIf { it.isNotEmpty() }
+
+    private fun parse(raw: List<*>?): List<PeerConnection.IceServer> = raw?.mapNotNull { s ->
+        val m = s as? Map<*, *> ?: return@mapNotNull null
+        val urls = when (val u = m["urls"]) {
+            is String -> listOf(u)
+            is List<*> -> u.filterIsInstance<String>()
+            else -> emptyList()
+        }
+        if (urls.isEmpty()) return@mapNotNull null
+        val b = PeerConnection.IceServer.builder(urls)
+        (m["username"] as? String)?.let { b.setUsername(it) }
+        (m["credential"] as? String)?.let { b.setPassword(it) }
+        b.createIceServer()
+    }.orEmpty()
+
     suspend fun iceServers(): List<PeerConnection.IceServer> {
+        relayOnly = false
+        // 1) Relais TURN publié dans Firestore (fonctionne sur le forfait gratuit)
+        fromConfig()?.let { turn ->
+            return if (relayOnly) turn else turn + PeerConnection.IceServer.builder(
+                listOf("stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302")).createIceServer()
+        }
         val fallback = listOf(
             PeerConnection.IceServer.builder(listOf("stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302")).createIceServer()
         )

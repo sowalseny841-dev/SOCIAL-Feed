@@ -637,6 +637,12 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Relais TURN des appels : écrit uniquement par l'automatisation (compte de service) ──
+    match /config/turn {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
     // ── Appels de groupe (un à la fois par groupe, jusqu'à 6 personnes) ─────
     match /groupCalls/{gid} {
       function g() { return get(groupPath(gid)).data; }

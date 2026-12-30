@@ -1,0 +1,25 @@
+name: Relais des appels (TURN)
+
+# Renouvelle toutes les 12 h les identifiants du relais Cloudflare dans Firestore (config/turn).
+# Sans les secrets CF_TURN_KEY_ID et CF_TURN_API_TOKEN, ne fait rien.
+on:
+  schedule:
+    - cron: '17 */12 * * *'
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Identifiants du relais
+        env:
+          CF_TURN_KEY_ID: ${{ secrets.CF_TURN_KEY_ID }}
+          CF_TURN_API_TOKEN: ${{ secrets.CF_TURN_API_TOKEN }}
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          cd android-app/tools && npm init -y >/dev/null && npm install firebase-admin@12 >/dev/null 2>&1
+          node turn-refresh.mjs

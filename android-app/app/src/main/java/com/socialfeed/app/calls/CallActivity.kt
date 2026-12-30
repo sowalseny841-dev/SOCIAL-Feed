@@ -340,6 +340,7 @@ class CallActivity : AppCompatActivity() {
         val config = PeerConnection.RTCConfiguration(Calls.iceServers()).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_ONCE
+            if (Calls.relayOnly) iceTransportsType = PeerConnection.IceTransportsType.RELAY
         }
         pc = factory!!.createPeerConnection(config, observer) ?: throw IllegalStateException("WebRTC indisponible")
     }
@@ -392,7 +393,7 @@ class CallActivity : AppCompatActivity() {
             runOnUiThread {
                 if (finished) return@runOnUiThread
                 when (state) {
-                    PeerConnection.PeerConnectionState.CONNECTED -> { dropJob?.cancel(); dropJob = null; onConnected() }
+                    PeerConnection.PeerConnectionState.CONNECTED -> { android.util.Log.i("Calls", "appel connecté"); dropJob?.cancel(); dropJob = null; onConnected() }
                     PeerConnection.PeerConnectionState.DISCONNECTED -> {
                         status("Reconnexion…")
                         if (dropJob == null) dropJob = lifecycleScope.launch { delay(10_000); hangup("Appel interrompu") }
