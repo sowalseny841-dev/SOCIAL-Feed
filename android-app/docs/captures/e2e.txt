@@ -57,7 +57,8 @@ Night mode: no
   ✓ à l'écran : Titres du moment
   ✗ absent de l'écran : Suggestions
   ✓ à l'écran : Publier
-  ✗ absent de l'écran : Extrait 30 s
+  ✓ musique de la story jouée
+    12-30 10:14:30.358  6197  6197 I StoryMusic: lecture : kpcgCjc03wQAtBRJF8iU
 ▶ 20. Profil et réglages
   ✓ à l'écran : Modifier le profil
   ✓ à l'écran : Voir les abonnés
