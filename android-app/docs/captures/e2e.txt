@@ -53,12 +53,17 @@ Night mode: no
 ▶ 20a. Accueil façon Facebook : cartes des stories, barre qui se cache
   ✓ à l'écran : Créer une story
   ✓ à l'écran : Créer une story
-▶ 20b. Story : ajouter une musique (Deezer et sons libres)
+▶ 20b. Story : ajouter une musique (Sélection, Plus de sons, Deezer)
+  ✓ à l'écran : licences vérifiées
+  ✓ à l'écran : Accompagnement djembé
+  ✓ à l'écran : Crédits musicaux
+  ✓ à l'écran : Michi Henning
   ✓ à l'écran : Titres du moment
-  ✗ absent de l'écran : Suggestions
+  ✓ à l'écran : Balafon sénoufo
   ✓ à l'écran : Publier
-  ✓ musique de la story jouée
-    12-30 10:14:30.358  6197  6197 I StoryMusic: lecture : kpcgCjc03wQAtBRJF8iU
+  ✗ musique de la story non jouée
+    12-30 11:54:58.504  7298  7400 W StoryMusic: extrait accompagnement-djembe.m4a via https://social-feed-60bab.web.app/musique/ : java.lang.IllegalStateException: HTTP 404
+    12-30 11:54:59.142  7298  7400 W StoryMusic: extrait accompagnement-djembe.m4a via https://raw.githubusercontent.com/sowalseny841-dev/SOCIAL-Feed/main/android-app/web-public/musique/ : java.lang.IllegalStateException: HTTP 404
 ▶ 20. Profil et réglages
   ✓ à l'écran : Modifier le profil
   ✓ à l'écran : Voir les abonnés
