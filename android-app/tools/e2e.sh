@@ -126,9 +126,12 @@ scroll; shot accueil-defile; $UI tap btnNavFeed; sleep 2; check "Créer une stor
 step "20b. Story : ajouter une musique (Deezer et sons libres)"
 $UI tap "Créer une story"; sleep 2; $UI tap "Texte"; sleep 2; $UI field 0; $UI type "Bonne fete a tous"; sleep 1
 $UI tap "Ajouter une musique"; sleep 6; check "Titres du moment"; shot story-musique-deezer
-$UI tap "Sons libres"; sleep 6; check "Suggestions"; shot story-musique-sons-libres
+$UI tap "Sons libres"; sleep 8; check "Suggestions"; shot story-musique-sons-libres
 $UI tap "Musique (Deezer)"; sleep 5; $UI tap "Extrait 30 s"; sleep 2; check "Publier"; shot story-musique-choisie
-$UI tap "Publier"; sleep 6; $UI tap "Votre story"; sleep 4; check "Extrait 30 s"; shot story-musique-lecture
+adb logcat -c
+$UI tap "Publier"; sleep 6; $UI tap "Votre story"; shot story-musique-lecture 4
+if adb logcat -d -s StoryMusic:I | grep -q "lecture"; then echo "  ✓ musique de la story jouée"; else echo "  ✗ musique de la story non jouée"; fi
+adb logcat -d -s StoryMusic:* | grep StoryMusic | tail -5 | sed 's/^/    /'
 $UI back; sleep 2
 
 step "20. Profil et réglages"

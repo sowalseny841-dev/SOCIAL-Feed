@@ -39,6 +39,7 @@ import java.net.URLEncoder
  * Rien n'est copié dans la base : seulement le titre, l'artiste et les liens (≈ 300 octets).
  */
 object StoryMusic {
+    private const val TAG = "StoryMusic"
 
     data class Track(
         val source: String, val id: String, val title: String, val artist: String,
@@ -85,8 +86,36 @@ object StoryMusic {
         }
     }
 
-    /** Openverse : sons et musiques sous licence libre. */
+    /** Sons et musiques libres : Openverse, puis Wikimedia Commons si Openverse ne répond pas. */
     suspend fun free(q: String): List<Track> {
+        val a = runCatching { openverse(q) }.onFailure { android.util.Log.w(TAG, "Openverse : $it") }.getOrNull()
+        if (!a.isNullOrEmpty()) return a
+        return runCatching { commons(q) }.onFailure { android.util.Log.w(TAG, "Commons : $it") }.getOrThrow()
+    }
+
+    /** Wikimedia Commons : enregistrements audio libres (ogg, mp3, wav). */
+    private suspend fun commons(q: String): List<Track> {
+        val query = "filetype:audio " + q.ifBlank { "music africa" }
+        val j = getJson("https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2" +
+            "&generator=search&gsrnamespace=6&gsrlimit=25&gsrsearch=${enc(query)}" +
+            "&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiextmetadatafilter=Artist%7CLicenseShortName%7CObjectName")
+        val pages = j.optJSONObject("query")?.optJSONArray("pages") ?: return emptyList()
+        fun strip(h: String) = android.text.Html.fromHtml(h, android.text.Html.FROM_HTML_MODE_LEGACY).toString().trim()
+        return (0 until pages.length()).mapNotNull { i ->
+            val p = pages.getJSONObject(i)
+            val info = p.optJSONArray("imageinfo")?.optJSONObject(0) ?: return@mapNotNull null
+            val url = info.optString("url")
+            if (!url.startsWith("https://") || !info.optString("mime").startsWith("audio")) return@mapNotNull null
+            val meta = info.optJSONObject("extmetadata")
+            fun m(k: String) = meta?.optJSONObject(k)?.optString("value").orEmpty()
+            val title = strip(m("ObjectName")).ifBlank { p.optString("title").removePrefix("File:").substringBeforeLast('.') }
+            Track("openverse", p.optLong("pageid").toString(), title.take(120), strip(m("Artist")).ifBlank { "Wikimedia Commons" }.take(120),
+                url, info.optString("descriptionurl"), "", m("LicenseShortName").ifBlank { "Licence libre" }.take(60))
+        }
+    }
+
+    /** Openverse : sons et musiques sous licence libre. */
+    private suspend fun openverse(q: String): List<Track> {
         val query = q.ifBlank { "africa music" }
         val j = getJson("https://api.openverse.org/v1/audio/?q=${enc(query)}&page_size=25&mature=false")
         val arr = j.optJSONArray("results") ?: return emptyList()
@@ -121,8 +150,8 @@ object StoryMusic {
             mp = MediaPlayer().apply {
                 setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-                setOnPreparedListener { if (my == token) { it.start(); onStart?.invoke() } }
-                setOnErrorListener { _, _, _ -> if (my == token) { stop(); onError?.invoke() }; true }
+                setOnPreparedListener { if (my == token) { it.start(); android.util.Log.i(TAG, "lecture : $id"); onStart?.invoke() } }
+                setOnErrorListener { _, w, e -> android.util.Log.w(TAG, "erreur de lecture $w/$e"); if (my == token) { stop(); onError?.invoke() }; true }
                 setOnCompletionListener { if (my == token) playingId = null }
                 runCatching { setDataSource(url); prepareAsync() }.onFailure { stop(); onError?.invoke() }
             }
@@ -210,6 +239,7 @@ object StoryMusic {
             val q = search.text.toString().trim()
             job = activity.lifecycleScope.launch {
                 val res = runCatching { if (source == "deezer") deezer(q) else free(q) }
+                    .onFailure { if (it !is kotlinx.coroutines.CancellationException) android.util.Log.w(TAG, "recherche $source : $it") }
                 val tracks = res.getOrNull()
                 when {
                     tracks == null -> status.text = "Pas de réseau ou service indisponible. Réessayez."
