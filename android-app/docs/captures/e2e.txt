@@ -73,10 +73,10 @@ Night mode: no
   ✓ à l'écran : Volume : 100 %
   ✓ à l'écran : Publier
   ✓ à l'écran : faites glisser l'autocollant
-  ✗ absent de l'écran : Style : verre sombre
+  ✓ à l'écran : Accompagnement djembé
   ✗ absent de l'écran : Accompagnement djembé
   ✓ musique de la story jouée
-    12-30 18:58:09.758  6964  6964 I StoryMusic: lecture : 2xx5rcqeY7iLOS0soPvc
+    12-30 19:31:05.527  7428  7428 I StoryMusic: lecture : OQOWZgUalIo3inPiVoc2
 ▶ 20d. Appel de groupe
   ✓ à l'écran : Appel de groupe
   ✓ à l'écran : Football Guinée
