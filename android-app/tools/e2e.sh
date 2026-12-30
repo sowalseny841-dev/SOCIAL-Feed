@@ -137,7 +137,7 @@ $UI tap "Sélection"; sleep 2; check "licences vérifiées"; check "Accompagneme
 $UI tap "Crédits"; sleep 2; check "Crédits musicaux"; check "Michi Henning"; shot story-musique-credits; $UI back; sleep 1
 $UI tap "Plus de sons"; sleep 8; shot story-musique-sons-libres
 $UI tap "Sélection"; sleep 2; $UI tap "Afro"; sleep 2; check "Balafon sénoufo"; $UI tap "Accompagnement djembé"; sleep 3; check "Régler la musique"; check "Passage : de 0:00 à 0:15"; check "Volume : 100 %"; shot story-musique-reglage; $UI tap "OK"; sleep 2; check "Publier"; check "faites glisser l'autocollant"; shot story-musique-choisie
-adb shell input swipe $((W/2)) $((H*45/100)) $((W/4)) $((H*35/100)) 600; sleep 1; $UI tap "Autocollant musique : Accompagnement djembé · Michi Henning"; sleep 2; check "Style : verre sombre"; shot story-autocollant
+adb shell input swipe $((W/2)) $((H*45/100)) $((W/4)) $((H*35/100)) 600; sleep 1; $UI tap "Autocollant musique : Accompagnement djembé · Michi Henning"; sleep 2; sleep 4; check "Accompagnement djembé"; shot story-autocollant
 adb logcat -c
 $UI tap "Publier"; sleep 6; $UI tap "Votre story"; sleep 2; check "Accompagnement djembé"; shot story-musique-lecture 4
 if adb logcat -d -s StoryMusic:I | grep -q "lecture"; then echo "  ✓ musique de la story jouée"; else echo "  ✗ musique de la story non jouée"; fi

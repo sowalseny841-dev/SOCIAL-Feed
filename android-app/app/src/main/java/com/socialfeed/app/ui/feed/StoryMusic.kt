@@ -266,7 +266,7 @@ object StoryMusic {
             android.animation.ObjectAnimator.ofPropertyValuesHolder(note,
                 android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.12f),
                 android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.12f)).apply {
-                duration = 450; repeatCount = android.animation.ValueAnimator.INFINITE
+                duration = 450; repeatCount = 7 // quelques battements seulement (batterie, accessibilité)
                 repeatMode = android.animation.ValueAnimator.REVERSE; start()
             }
             addView(LinearLayout(ctx).apply {
