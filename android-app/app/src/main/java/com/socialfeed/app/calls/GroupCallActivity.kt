@@ -192,6 +192,11 @@ class GroupCallActivity : AppCompatActivity() {
             if (row.size < cols) r.addView(View(this), LinearLayout.LayoutParams(0, -1, 1f))
             grid.addView(r, LinearLayout.LayoutParams(-1, 0, 1f))
         }
+        showStatus()
+    }
+
+    /** Seul le texte change chaque seconde (les cases ne sont refaites qu'à une arrivée ou un départ). */
+    private fun showStatus() {
         val others = peers.size
         status.text = when {
             others == 0 -> "En attente des autres membres…"
@@ -238,7 +243,7 @@ class GroupCallActivity : AppCompatActivity() {
             startedAt = joinedAt
             names = call.names
             layoutTiles()
-            tick = lifecycleScope.launch { while (true) { delay(1000); if (peers.isNotEmpty()) layoutTiles() } }
+            tick = lifecycleScope.launch { while (true) { delay(1000); showStatus() } }
             listenCall()
             listenOffers()
             // J'arrive : je propose une liaison à chacun de ceux déjà là
