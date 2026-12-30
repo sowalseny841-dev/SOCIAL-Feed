@@ -54,15 +54,18 @@ Night mode: no
   ✓ à l'écran : Créer une story
   ✓ à l'écran : Créer une story
 ▶ 20b. Story : ajouter une musique (Sélection, Plus de sons, Deezer)
+  ✓ à l'écran : Prendre une photo
+  ✓ à l'écran : Galerie
+  ✓ à l'écran : Musique
+  ✓ à l'écran : Titres du moment
   ✓ à l'écran : licences vérifiées
   ✓ à l'écran : Accompagnement djembé
   ✓ à l'écran : Crédits musicaux
   ✓ à l'écran : Michi Henning
-  ✓ à l'écran : Titres du moment
   ✓ à l'écran : Balafon sénoufo
   ✓ à l'écran : Publier
   ✓ musique de la story jouée
-    12-30 14:21:18.806  5981  5981 I StoryMusic: lecture : RGUBOxw3snSp1ls6J3pb
+    12-30 15:14:27.592  7634  7634 I StoryMusic: lecture : 7DWL8BMdSlOrSvVLa9zZ
 ▶ 20. Profil et réglages
   ✓ à l'écran : Modifier le profil
   ✓ à l'écran : Voir les abonnés
