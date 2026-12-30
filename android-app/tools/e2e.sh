@@ -143,6 +143,14 @@ if adb logcat -d -s StoryMusic:I | grep -q "lecture"; then echo "  ✓ musique d
 adb logcat -d -s StoryMusic:* | grep StoryMusic | tail -5 | sed 's/^/    /'
 $UI back; sleep 2
 
+step "20d. Appel de groupe"
+adb shell pm grant com.socialfeed.app android.permission.RECORD_AUDIO 2>/dev/null
+adb shell pm grant com.socialfeed.app android.permission.CAMERA 2>/dev/null
+home; $UI tap btnNavGroups; sleep 2; $UI tap "Football Guinée"; sleep 3
+check "Appel de groupe"; $UI tap "Appel de groupe"; sleep 8
+check "Football Guinée"; check "En attente des autres membres"; check "Vous"; shot appel-groupe
+$UI tap "Quitter l'appel"; sleep 3; check "Football Guinée"
+
 step "20. Profil et réglages"
 home; $UI tap "Mon profil"; sleep 4; check "Modifier le profil"; check "Voir les abonnés"; shot profil
 $UI back; sleep 2; $UI tap btnNavLogout; sleep 3; check "Préférences"; check "Apparence"; check "Comme le téléphone"; shot reglages

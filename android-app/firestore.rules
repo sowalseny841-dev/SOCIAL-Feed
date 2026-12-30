@@ -634,6 +634,68 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ── Appels de groupe (un à la fois par groupe, jusqu'à 6 personnes) ─────
+    match /groupCalls/{gid} {
+      function g() { return get(groupPath(gid)).data; }
+      function c() { return resource.data; }
+      function n() { return request.resource.data; }
+      function member() { return signedIn() && uid() in c().memberIds; }
+      function fresh() {
+        return n().keys().hasOnly(['groupId', 'groupName', 'startedBy', 'startedByName', 'video', 'status',
+                                   'session', 'participants', 'names', 'memberIds', 'activeFor', 'startedAt'])
+          && n().groupId == gid && n().startedBy == uid() && n().status == 'active'
+          && g().get('direct', false) == false && uid() in g().memberIds
+          && n().memberIds == g().memberIds && n().activeFor == g().memberIds
+          && n().participants == [uid()] && n().names.keys().hasOnly([uid()])
+          && n().video is bool && n().session is string && n().session.size() <= 40
+          && n().groupName is string && n().groupName.size() <= 100
+          && n().startedByName is string && n().startedByName.size() <= 100
+          && n().startedAt == request.time;
+      }
+      function ended() { return c().status == 'ended' || c().startedAt < request.time - duration.value(6, 'h'); }
+
+      // Lecture : membres ; la requête « activeFor contient moi » sert à faire sonner
+      allow read: if signedIn() && (uid() in resource.data.activeFor || uid() in resource.data.memberIds);
+      allow create: if signedIn() && fresh();
+      allow update: if signedIn() && (
+        // Nouvel appel quand le précédent est fini
+        (fresh() && ended())
+        // Rejoindre ou quitter : chacun ne touche qu'à sa place (6 au plus)
+        || (member() && c().status == 'active'
+            && n().diff(c()).affectedKeys().hasOnly(['participants', 'names'])
+            && n().participants.removeAll([uid()]) == c().participants.removeAll([uid()])
+            && n().participants.size() <= 6
+            && n().names.diff(c().names).affectedKeys().hasOnly([uid()])
+            && n().names.get(uid(), '') is string && n().names.get(uid(), '').size() <= 100)
+        // Le dernier qui part termine l'appel
+        || (member() && c().status == 'active'
+            && n().diff(c()).affectedKeys().hasOnly(['participants', 'status', 'activeFor', 'endedAt'])
+            && c().participants.removeAll([uid()]).size() == 0
+            && n().participants.size() == 0 && n().activeFor.size() == 0 && n().status == 'ended')
+      );
+      allow delete: if false;
+
+      // Liaison entre deux participants : offre de celui qui arrive, réponse de l'autre
+      match /links/{lid} {
+        function call() { return get(/databases/$(database)/documents/groupCalls/$(gid)).data; }
+        function sdp(x) { return x is map && x.type is string && x.sdp is string && x.sdp.size() > 0 && x.sdp.size() <= 30000; }
+        allow read: if signedIn() && (uid() == resource.data.from || uid() == resource.data.to);
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['from', 'to', 'session', 'offer', 'answer', 'at'])
+          && request.resource.data.from == uid()
+          && request.resource.data.to is string && request.resource.data.to != uid()
+          && call().status == 'active'
+          && uid() in call().participants && request.resource.data.to in call().participants
+          && request.resource.data.session == call().session
+          && lid == uid() + '_' + request.resource.data.to + '_' + call().session
+          && sdp(request.resource.data.offer) && request.resource.data.answer == null;
+        allow update: if signedIn() && uid() == resource.data.to
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['answer'])
+          && sdp(request.resource.data.answer);
+        allow delete: if signedIn() && (uid() == resource.data.from || uid() == resource.data.to);
+      }
+    }
+
     // ── Codes d'invitation ─────────────────────────────────────────────────
     // Lisibles seulement si l'on connaît le code (pas de liste possible).
     match /invites/{code} {

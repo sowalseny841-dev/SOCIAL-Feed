@@ -293,8 +293,8 @@ class GroupChatActivity : AppCompatActivity() {
         binding.btnBack.setOnClickListener { finish() }
         binding.headerInfo.setOnClickListener { openInfo() }
         binding.btnInvite.setOnClickListener { group?.let { GroupUi.shareInvite(this, it) } }
-        binding.btnCall.setOnClickListener { group?.let { com.socialfeed.app.calls.CallActivity.start(this, it, video = false) } }
-        binding.btnVideo.setOnClickListener { group?.let { com.socialfeed.app.calls.CallActivity.start(this, it, video = true) } }
+        binding.btnCall.setOnClickListener { group?.let { startCall(it, false) } }
+        binding.btnVideo.setOnClickListener { group?.let { startCall(it, true) } }
         binding.btnCancelReply.setOnClickListener { cancelReply() }
         binding.btnSend.setOnClickListener { send() }
         binding.btnNewMessages.setOnClickListener { scrollToBottom(smooth = true) }
@@ -382,12 +382,26 @@ class GroupChatActivity : AppCompatActivity() {
         }
     }
 
+    /** Conversation privée : appel à deux ; groupe : appel de groupe (jusqu'à 6). */
+    private fun startCall(g: Group, video: Boolean) {
+        if (g.direct) com.socialfeed.app.calls.CallActivity.start(this, g, video)
+        else com.socialfeed.app.calls.GroupCallActivity.start(this, g.id, video)
+    }
+
     private fun render(g: Group) {
         val myUid = GroupRepository.uid
         binding.tvName.text = g.titleFor(myUid)
         binding.btnInvite.visibility = if (g.direct) View.GONE else View.VISIBLE
-        binding.btnCall.visibility = if (g.direct) View.VISIBLE else View.GONE
-        binding.btnVideo.visibility = if (g.direct) View.VISIBLE else View.GONE
+        // Appels pour tous (groupe : appel de groupe) ; « Inviter » devient une simple icône pour laisser la place
+        binding.btnCall.visibility = View.VISIBLE
+        binding.btnVideo.visibility = View.VISIBLE
+        binding.btnCall.contentDescription = if (g.direct) "Appel vocal" else "Appel de groupe"
+        binding.btnVideo.contentDescription = if (g.direct) "Appel vidéo" else "Appel vidéo de groupe"
+        if (!g.direct) {
+            binding.btnInvite.text = ""
+            binding.btnInvite.contentDescription = "Inviter"
+            binding.btnInvite.compoundDrawablePadding = 0
+        }
         if (g.direct) {
             binding.tvEmoji.text = GroupUi.initials(g.titleFor(myUid))
             binding.tvEmoji.textSize = 15f

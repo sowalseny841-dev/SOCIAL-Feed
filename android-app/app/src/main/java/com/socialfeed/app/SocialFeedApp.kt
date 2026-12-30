@@ -21,6 +21,8 @@ class SocialFeedApp : Application() {
         com.socialfeed.app.services.Crash.start(this)
         com.socialfeed.app.services.Net.start(this)
         createNotificationChannels()
+        // Sonnerie des appels (privés et de groupe) sans fonction serveur
+        com.socialfeed.app.calls.GroupCalls.watch(this)
     }
 
     private fun createNotificationChannels() {

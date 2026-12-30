@@ -481,6 +481,34 @@ await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where
   await ko('eve (co-organisatrice) ne retire pas alice', updateDoc(doc(E, 'tournaments', 'T'), { organizerIds: ['eve'] }));
 }
 
+// ── Appel de groupe ──
+{
+  await env.withSecurityRulesDisabled(async (x) => { const f = x.firestore();
+    await setDoc(doc(f, 'groups', 'gcall'), { name: 'Famille', memberIds: ['alice', 'bob'], adminIds: ['alice'], ownerId: 'alice', direct: false }); });
+  const M = ['alice', 'bob'];
+  const start = (uid, mem, extra = {}) => ({ groupId: 'gcall', groupName: 'Famille', startedBy: uid, startedByName: uid, video: false, status: 'active',
+    session: 's1', participants: [uid], names: { [uid]: uid }, memberIds: mem, activeFor: mem, startedAt: serverTimestamp(), ...extra });
+  await ko('non-membre ne lance pas d\'appel', setDoc(doc(C, 'groupCalls', 'gcall'), start('charlie', M)));
+  await ko('appel avec une fausse liste de membres', setDoc(doc(A, 'groupCalls', 'gcall'), start('alice', ['alice'])));
+  await ok('alice lance un appel de groupe', setDoc(doc(A, 'groupCalls', 'gcall'), start('alice', M)));
+  await ok('bob voit les appels qui le concernent', getDocs(query(collection(B, 'groupCalls'), where('activeFor', 'array-contains', 'bob'))));
+  await ko('bob relance par-dessus un appel en cours', setDoc(doc(B, 'groupCalls', 'gcall'), start('bob', M)));
+  await ok('bob rejoint', updateDoc(doc(B, 'groupCalls', 'gcall'), { participants: arrayUnion('bob'), 'names.bob': 'Bob' }));
+  await ko('bob ajoute quelqu\'un de force', updateDoc(doc(B, 'groupCalls', 'gcall'), { participants: arrayUnion('zoe') }));
+  await ko('bob retire alice', updateDoc(doc(B, 'groupCalls', 'gcall'), { participants: arrayRemove('alice') }));
+  const offer = { type: 'offer', sdp: 'v=0' };
+  await ok('bob envoie son offre à alice', setDoc(doc(B, 'groupCalls', 'gcall', 'links', 'bob_alice_s1'), { from: 'bob', to: 'alice', session: 's1', offer, answer: null, at: serverTimestamp() }));
+  await ko('offre vers quelqu\'un hors de l\'appel', setDoc(doc(B, 'groupCalls', 'gcall', 'links', 'bob_zoe_s1'), { from: 'bob', to: 'zoe', session: 's1', offer, answer: null, at: serverTimestamp() }));
+  await ok('alice voit les offres qui lui sont adressées', getDocs(query(collection(A, 'groupCalls', 'gcall', 'links'), where('to', '==', 'alice'))));
+  await ko('charlie lit la liaison bob–alice', getDoc(doc(C, 'groupCalls', 'gcall', 'links', 'bob_alice_s1')));
+  await ko('bob se répond à lui-même', updateDoc(doc(B, 'groupCalls', 'gcall', 'links', 'bob_alice_s1'), { answer: { type: 'answer', sdp: 'v=0' } }));
+  await ok('alice répond', updateDoc(doc(A, 'groupCalls', 'gcall', 'links', 'bob_alice_s1'), { answer: { type: 'answer', sdp: 'v=0' } }));
+  await ko('alice termine alors que bob est là', updateDoc(doc(A, 'groupCalls', 'gcall'), { participants: [], status: 'ended', activeFor: [], endedAt: serverTimestamp() }));
+  await ok('alice quitte', updateDoc(doc(A, 'groupCalls', 'gcall'), { participants: arrayRemove('alice') }));
+  await ok('bob, dernier, termine l\'appel', updateDoc(doc(B, 'groupCalls', 'gcall'), { participants: [], status: 'ended', activeFor: [], endedAt: serverTimestamp() }));
+  await ok('bob lance un nouvel appel ensuite', setDoc(doc(B, 'groupCalls', 'gcall'), start('bob', M, { session: 's2', video: true })));
+}
+
 await env.cleanup();
 console.log(fails ? `\n${fails} ÉCHEC(S)` : '\nTOUS LES TESTS PASSENT');
 process.exit(fails ? 1 : 0);
