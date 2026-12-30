@@ -61,9 +61,8 @@ Night mode: no
   ✓ à l'écran : Titres du moment
   ✓ à l'écran : Balafon sénoufo
   ✓ à l'écran : Publier
-  ✗ musique de la story non jouée
-    12-30 11:54:58.504  7298  7400 W StoryMusic: extrait accompagnement-djembe.m4a via https://social-feed-60bab.web.app/musique/ : java.lang.IllegalStateException: HTTP 404
-    12-30 11:54:59.142  7298  7400 W StoryMusic: extrait accompagnement-djembe.m4a via https://raw.githubusercontent.com/sowalseny841-dev/SOCIAL-Feed/main/android-app/web-public/musique/ : java.lang.IllegalStateException: HTTP 404
+  ✓ musique de la story jouée
+    12-30 14:21:18.806  5981  5981 I StoryMusic: lecture : RGUBOxw3snSp1ls6J3pb
 ▶ 20. Profil et réglages
   ✓ à l'écran : Modifier le profil
   ✓ à l'écran : Voir les abonnés
