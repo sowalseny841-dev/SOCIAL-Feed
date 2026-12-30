@@ -423,6 +423,8 @@ class PostAdapter(
         b.tvDisplayName.text = post.displayName.ifEmpty { "Utilisateur" }
         b.tvUsername.text = if (post.username.isNotEmpty()) "@${post.username}" else ""
         b.tvContent.text = post.content
+        // Photo sans texte : pas de ligne vide entre le nom et la photo
+        b.tvContent.visibility = if (post.content.isBlank()) View.GONE else View.VISIBLE
         b.tvLikesCount.text = "${post.likesCount} J'aime"
         b.tvCommentsCount.text = "${post.commentsCount} commentaires"
         b.btnComment.text = if (post.commentsCount > 0) post.commentsCount.toString() else ""
@@ -492,6 +494,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var binding: ActivityMainBinding
+    private lateinit var header: com.socialfeed.app.databinding.ViewFeedHeaderBinding
     private lateinit var viewModel: FeedViewModel
     private lateinit var adapter: PostAdapter
 
@@ -499,6 +502,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        // Le gestionnaire de mise en page doit exister avant de préparer l'en-tête (sinon plantage)
+        binding.rvFeed.layoutManager = LinearLayoutManager(this)
+        header = com.socialfeed.app.databinding.ViewFeedHeaderBinding.inflate(layoutInflater, binding.rvFeed, false)
 
         // Créer le ViewModel sans Hilt
         viewModel = ViewModelProvider(this)[FeedViewModel::class.java]
@@ -543,13 +549,13 @@ class MainActivity : AppCompatActivity() {
 
     /** Ma photo à côté de « Quoi de neuf ? » (toucher : ouvrir mon profil). */
     private fun showMyAvatar() {
-        binding.ivCurrentUserAvatar.setOnClickListener { ProfileActivity.open(this, viewModel.currentUserId) }
-        binding.ivCurrentUserAvatar.contentDescription = "Mon profil"
+        header.ivCurrentUserAvatar.setOnClickListener { ProfileActivity.open(this, viewModel.currentUserId) }
+        header.ivCurrentUserAvatar.contentDescription = "Mon profil"
         lifecycleScope.launch {
             val url = runCatching { Social.profile(viewModel.currentUserId)?.avatarUrl }.getOrNull().orEmpty()
-            if (url.isNotEmpty()) com.socialfeed.app.social.Avatars.load(binding.ivCurrentUserAvatar,
+            if (url.isNotEmpty()) com.socialfeed.app.social.Avatars.load(header.ivCurrentUserAvatar,
                 viewModel.currentUserId, url, com.socialfeed.app.R.drawable.ic_default_avatar)
-            else binding.ivCurrentUserAvatar.setImageResource(com.socialfeed.app.R.drawable.ic_default_avatar)
+            else header.ivCurrentUserAvatar.setImageResource(com.socialfeed.app.R.drawable.ic_default_avatar)
         }
     }
 
@@ -567,9 +573,9 @@ class MainActivity : AppCompatActivity() {
                 binding.rvFeed.scrollToPosition(0)
             }
             override fun onTabUnselected(tab: com.google.android.material.tabs.TabLayout.Tab) {}
-            override fun onTabReselected(tab: com.google.android.material.tabs.TabLayout.Tab) { binding.rvFeed.smoothScrollToPosition(0) }
+            override fun onTabReselected(tab: com.google.android.material.tabs.TabLayout.Tab) { binding.rvFeed.smoothScrollToPosition(0); binding.appbar.setExpanded(true, true) }
         })
-        binding.btnSuggestions.setOnClickListener { PostUi.suggestions(this) }
+        header.btnSuggestions.setOnClickListener { PostUi.suggestions(this) }
     }
 
     private fun refreshNotifBadge() {
@@ -619,8 +625,9 @@ class MainActivity : AppCompatActivity() {
             onMore = { post, anchor -> PostUi.menu(this, viewModel, post, anchor) },
             onProfile = { post -> ProfileActivity.open(this, post.userId) }
         )
-        binding.rvFeed.layoutManager = LinearLayoutManager(this)
-        binding.rvFeed.adapter = adapter
+        // « Quoi de neuf ? » et les stories défilent avec le fil (première ligne de la liste)
+        binding.rvFeed.adapter = androidx.recyclerview.widget.ConcatAdapter(
+            SingleViewAdapter(header.root, com.socialfeed.app.R.layout.view_feed_header), adapter)
         binding.rvFeed.setHasFixedSize(false)
         binding.rvFeed.recycledViewPool.setMaxRecycledViews(0, 10)
 
@@ -638,12 +645,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupCreatePost() {
-        binding.btnCreatePost.setOnClickListener { showCreatePostDialog() }
-        binding.etCreatePostHint.setOnClickListener { showCreatePostDialog() }
+        header.btnCreatePost.setOnClickListener { showCreatePostDialog() }
+        header.etCreatePostHint.setOnClickListener { showCreatePostDialog() }
     }
 
     private fun setupBottomNav() {
-        binding.btnNavFeed.setOnClickListener { /* déjà ici */ }
+        // Comme Facebook : toucher Accueil quand on y est déjà remonte en haut du fil
+        binding.btnNavFeed.setOnClickListener {
+            binding.rvFeed.smoothScrollToPosition(0)
+            binding.appbar.setExpanded(true, true)
+        }
         binding.btnNavGroups.setOnClickListener {
             startActivity(Intent(this, GroupsActivity::class.java))
         }
@@ -684,12 +695,12 @@ class MainActivity : AppCompatActivity() {
                 }.collect { posts ->
                     adapter.updatePosts(posts)
                     binding.swipeRefresh.isRefreshing = false
-                    binding.tvEmptyFeed.text = if (viewModel.mode == FeedViewModel.MODE_FOLLOWING)
+                    header.tvEmptyFeed.text = if (viewModel.mode == FeedViewModel.MODE_FOLLOWING)
                         "Rien ici pour l'instant.\nAbonnez-vous à des membres pour voir leurs publications."
                     else "Aucune publication pour l'instant.\nSoyez le premier à publier !"
-                    binding.btnSuggestions.visibility =
+                    header.btnSuggestions.visibility =
                         if (posts.isEmpty() && viewModel.mode == FeedViewModel.MODE_FOLLOWING) View.VISIBLE else View.GONE
-                    binding.tvEmptyFeed.visibility =
+                    header.tvEmptyFeed.visibility =
                         if (posts.isEmpty() && !viewModel.loading.value) View.VISIBLE else View.GONE
                 }
             }
@@ -698,7 +709,7 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.loading.collect { loading ->
-                    binding.progressBar.visibility =
+                    header.progressBar.visibility =
                         if (loading) View.VISIBLE else View.GONE
                 }
             }
@@ -712,7 +723,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Barre des stories (photo choisie avec le même sélecteur que les publications). */
-    private fun refreshStories() = Stories.bindBar(this, binding.storyBar) { cb ->
+    private fun refreshStories() = Stories.bindBar(this, header.storyBar) { cb ->
         onPostPhoto = cb
         pickPostPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }

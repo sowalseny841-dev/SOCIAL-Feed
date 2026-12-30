@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- En-tête du fil, qui défile avec les publications (comme Facebook) :
+     « Quoi de neuf ? », cartes des stories, puis messages d'état du fil -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <!-- Zone création de post -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:background="@color/surface"
+        android:gravity="center_vertical"
+        android:paddingStart="12dp"
+        android:paddingEnd="4dp"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp">
+
+        <ImageView
+            android:id="@+id/ivCurrentUserAvatar"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:src="@drawable/ic_default_avatar"
+            android:scaleType="centerCrop"
+            android:layout_marginEnd="10dp" />
+
+        <TextView
+            android:id="@+id/etCreatePostHint"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:text="Quoi de neuf ?"
+            android:textColor="@color/text_secondary"
+            android:background="@drawable/bg_compose_pill"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:gravity="center_vertical"
+            android:textSize="15sp" />
+
+        <ImageButton
+            android:id="@+id/btnCreatePost"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="12dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_l_plus"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:tint="@color/primary"
+            android:contentDescription="Créer une publication"
+            android:layout_marginStart="4dp" />
+
+    </LinearLayout>
+
+    <!-- Stories (24 h) -->
+    <HorizontalScrollView
+        android:id="@+id/storyScroll"
+        android:layout_width="match_parent"
+        android:layout_marginTop="1dp"
+        android:layout_marginBottom="6dp"
+        android:layout_height="wrap_content"
+        android:background="@color/surface"
+        android:scrollbars="none">
+        <LinearLayout
+            android:id="@+id/storyBar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingStart="6dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="12dp" />
+    </HorizontalScrollView>
+
+    <!-- ProgressBar -->
+    <ProgressBar
+        android:id="@+id/progressBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:visibility="gone"
+        android:layout_marginTop="8dp" />
+
+    <!-- Message feed vide -->
+    <TextView
+        android:id="@+id/tvEmptyFeed"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Aucune publication pour l'instant.\nSoyez le premier à publier !"
+        android:textColor="@color/text_secondary"
+        android:textSize="16sp"
+        android:gravity="center"
+        android:padding="32dp"
+        android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnSuggestions"
+        android:layout_width="wrap_content"
+        android:layout_height="52dp"
+        android:layout_gravity="center_horizontal"
+        android:text="Personnes à suivre"
+        android:textAllCaps="false"
+        android:visibility="gone"
+         />
+
+</LinearLayout>

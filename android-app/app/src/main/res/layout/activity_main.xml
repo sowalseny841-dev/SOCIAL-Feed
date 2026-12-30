@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Accueil, navigation façon Facebook : la barre du haut se cache quand on descend dans le fil
+     et revient dès qu'on remonte ; les onglets restent visibles ; la barre du bas est fixe. -->
 <androidx.coordinatorlayout.widget.CoordinatorLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -6,11 +8,11 @@
     android:layout_height="match_parent"
     android:background="@color/background">
 
-    <!-- AppBar -->
     <com.google.android.material.appbar.AppBarLayout
         android:id="@+id/appbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="@color/surface"
         android:theme="@style/ThemeOverlay.MaterialComponents.Dark.ActionBar">
 
         <androidx.appcompat.widget.Toolbar
@@ -18,90 +20,16 @@
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
             android:background="@color/primary"
+            app:layout_scrollFlags="scroll|enterAlways|snap"
             app:title="SocialFeed"
             app:titleTextColor="@color/white" />
-
-    </com.google.android.material.appbar.AppBarLayout>
-
-    <!-- Contenu principal -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical"
-        app:layout_behavior="@string/appbar_scrolling_view_behavior">
-
-        <!-- Zone création de post -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:background="@color/surface"
-            android:gravity="center_vertical"
-            android:paddingStart="12dp"
-            android:paddingEnd="4dp"
-            android:paddingTop="8dp"
-            android:paddingBottom="8dp">
-
-            <ImageView
-                android:id="@+id/ivCurrentUserAvatar"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:src="@drawable/ic_default_avatar"
-                android:scaleType="centerCrop"
-                android:layout_marginEnd="10dp" />
-
-            <TextView
-                android:id="@+id/etCreatePostHint"
-                android:layout_width="0dp"
-                android:layout_height="40dp"
-                android:layout_weight="1"
-                android:text="Quoi de neuf ?"
-                android:textColor="@color/text_secondary"
-                android:background="@drawable/bg_compose_pill"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
-                android:gravity="center_vertical"
-                android:textSize="15sp" />
-
-            <ImageButton
-                android:id="@+id/btnCreatePost"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:padding="12dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_l_plus"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:tint="@color/primary"
-                android:contentDescription="Créer une publication"
-                android:layout_marginStart="4dp" />
-
-        </LinearLayout>
-
-        <!-- Stories (24 h) -->
-        <HorizontalScrollView
-            android:id="@+id/storyScroll"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@color/surface"
-            android:scrollbars="none">
-            <LinearLayout
-                android:id="@+id/storyBar"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:paddingStart="6dp"
-                android:paddingTop="2dp"
-                android:paddingEnd="6dp"
-                android:paddingBottom="6dp" />
-        </HorizontalScrollView>
 
         <!-- Onglets du fil -->
         <com.google.android.material.tabs.TabLayout
             android:id="@+id/tabsFeed"
             android:layout_width="match_parent"
             android:layout_height="44dp"
-            android:layout_marginTop="1dp"
-            android:background="@color/surface"
+                        android:background="@color/surface"
             app:tabIndicatorHeight="2dp"
             app:tabIndicatorFullWidth="false"
             app:tabIndicatorColor="@color/primary"
@@ -111,36 +39,15 @@
             app:tabGravity="fill"
             app:tabMode="fixed" />
 
-        <!-- ProgressBar -->
-        <ProgressBar
-            android:id="@+id/progressBar"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center_horizontal"
-            android:visibility="gone"
-            android:layout_marginTop="8dp" />
+    </com.google.android.material.appbar.AppBarLayout>
 
-        <!-- Message feed vide -->
-        <TextView
-            android:id="@+id/tvEmptyFeed"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Aucune publication pour l'instant.\nSoyez le premier à publier !"
-            android:textColor="@color/text_secondary"
-            android:textSize="16sp"
-            android:gravity="center"
-            android:padding="32dp"
-            android:visibility="gone" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnSuggestions"
-            android:layout_width="wrap_content"
-            android:layout_height="52dp"
-            android:layout_gravity="center_horizontal"
-            android:text="Personnes à suivre"
-            android:textAllCaps="false"
-            android:visibility="gone"
-             />
+    <!-- Fil : l'en-tête (Quoi de neuf, stories) est la première ligne de la liste -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_marginBottom="56dp"
+        android:orientation="vertical"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior">
 
         <!-- Feed + SwipeRefresh -->
         <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -159,113 +66,115 @@
 
         </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
-        <!-- Navigation bas -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="56dp"
-            android:orientation="horizontal"
-            android:background="@color/surface"
-            android:elevation="8dp">
+    </LinearLayout>
+
+    <!-- Navigation bas -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom"
+        android:orientation="horizontal"
+        android:background="@color/surface"
+        android:elevation="8dp">
+
+        <ImageButton
+            android:id="@+id/btnNavFeed"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:src="@drawable/ic_l_home" android:padding="15dp" android:scaleType="fitCenter"
+            android:tint="@color/primary"
+            android:background="?attr/selectableItemBackground"
+            android:contentDescription="Accueil" />
+
+        <!-- Groupes + badge de non-lus -->
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
 
             <ImageButton
-                android:id="@+id/btnNavFeed"
-                android:layout_width="0dp"
+                android:id="@+id/btnNavGroups"
+                android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:src="@drawable/ic_l_home" android:padding="15dp" android:scaleType="fitCenter"
-                android:tint="@color/primary"
-                android:background="?attr/selectableItemBackground"
-                android:contentDescription="Accueil" />
-
-            <!-- Groupes + badge de non-lus -->
-            <FrameLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1">
-
-                <ImageButton
-                    android:id="@+id/btnNavGroups"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:src="@drawable/ic_l_chat" android:padding="15dp" android:scaleType="fitCenter"
-                    android:tint="@color/text_secondary"
-                    android:background="?attr/selectableItemBackground"
-                    android:contentDescription="Discussions" />
-
-                <TextView
-                    android:id="@+id/tvGroupsBadge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="20dp"
-                    android:layout_gravity="center"
-                    android:layout_marginStart="14dp"
-                    android:layout_marginBottom="14dp"
-                    android:background="@drawable/bg_badge_red"
-                    android:gravity="center"
-                    android:minWidth="20dp"
-                    android:paddingStart="5dp"
-                    android:paddingEnd="5dp"
-                    android:textColor="@color/white"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
-            </FrameLayout>
-
-            <!-- Notifications + pastille des nouveautés -->
-            <FrameLayout
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1">
-
-                <ImageButton
-                    android:id="@+id/btnNavNotifications"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:src="@drawable/ic_l_bell" android:padding="15dp" android:scaleType="fitCenter"
-                    android:tint="@color/text_secondary"
-                    android:background="?attr/selectableItemBackground"
-                    android:contentDescription="Notifications" />
-
-                <TextView
-                    android:id="@+id/tvNotifBadge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="20dp"
-                    android:layout_gravity="center"
-                    android:layout_marginStart="14dp"
-                    android:layout_marginBottom="14dp"
-                    android:background="@drawable/bg_badge_red"
-                    android:gravity="center"
-                    android:minWidth="20dp"
-                    android:paddingStart="5dp"
-                    android:paddingEnd="5dp"
-                    android:textColor="@color/white"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
-                    android:importantForAccessibility="no"
-                    android:visibility="gone" />
-            </FrameLayout>
-
-            <ImageButton
-                android:id="@+id/btnNavProfile"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:src="@drawable/ic_l_user" android:padding="15dp" android:scaleType="fitCenter"
+                android:src="@drawable/ic_l_chat" android:padding="15dp" android:scaleType="fitCenter"
                 android:tint="@color/text_secondary"
                 android:background="?attr/selectableItemBackground"
-                android:contentDescription="Profil" />
+                android:contentDescription="Discussions" />
+
+            <TextView
+                android:id="@+id/tvGroupsBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:layout_marginStart="14dp"
+                android:layout_marginBottom="14dp"
+                android:background="@drawable/bg_badge_red"
+                android:gravity="center"
+                android:minWidth="20dp"
+                android:paddingStart="5dp"
+                android:paddingEnd="5dp"
+                android:textColor="@color/white"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <!-- Notifications + pastille des nouveautés -->
+        <FrameLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
 
             <ImageButton
-                android:id="@+id/btnNavLogout"
-                android:layout_width="0dp"
+                android:id="@+id/btnNavNotifications"
+                android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:src="@drawable/ic_l_settings" android:padding="15dp" android:scaleType="fitCenter"
+                android:src="@drawable/ic_l_bell" android:padding="15dp" android:scaleType="fitCenter"
                 android:tint="@color/text_secondary"
                 android:background="?attr/selectableItemBackground"
-                android:contentDescription="Réglages et compte" />
+                android:contentDescription="Notifications" />
 
-        </LinearLayout>
+            <TextView
+                android:id="@+id/tvNotifBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:layout_marginStart="14dp"
+                android:layout_marginBottom="14dp"
+                android:background="@drawable/bg_badge_red"
+                android:gravity="center"
+                android:minWidth="20dp"
+                android:paddingStart="5dp"
+                android:paddingEnd="5dp"
+                android:textColor="@color/white"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <ImageButton
+            android:id="@+id/btnNavProfile"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:src="@drawable/ic_l_user" android:padding="15dp" android:scaleType="fitCenter"
+            android:tint="@color/text_secondary"
+            android:background="?attr/selectableItemBackground"
+            android:contentDescription="Profil" />
+
+        <ImageButton
+            android:id="@+id/btnNavLogout"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:src="@drawable/ic_l_settings" android:padding="15dp" android:scaleType="fitCenter"
+            android:tint="@color/text_secondary"
+            android:background="?attr/selectableItemBackground"
+            android:contentDescription="Réglages et compte" />
 
     </LinearLayout>
+
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

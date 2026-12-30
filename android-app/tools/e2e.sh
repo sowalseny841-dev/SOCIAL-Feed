@@ -119,6 +119,10 @@ adb shell cmd uimode night yes; sleep 5; shot tournoi-sombre
 $UI tap "Onglet Matchs"; sleep 2; $UI tap "Terminé"; sleep 2; shot feuille-sombre; $UI back; sleep 1
 adb shell cmd uimode night no; sleep 3
 
+step "20a. Accueil façon Facebook : cartes des stories, barre qui se cache"
+home; check "Créer une story"; shot accueil-stories
+scroll; shot accueil-defile; $UI tap btnNavFeed; sleep 2; check "Créer une story"
+
 step "20. Profil et réglages"
 home; $UI tap "Mon profil"; sleep 4; check "Modifier le profil"; check "Voir les abonnés"; shot profil
 $UI back; sleep 2; $UI tap btnNavLogout; sleep 3; check "Préférences"; check "Apparence"; check "Comme le téléphone"; shot reglages

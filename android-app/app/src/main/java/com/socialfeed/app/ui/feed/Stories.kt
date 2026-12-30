@@ -85,88 +85,166 @@ object Stories {
             runCatching { cleanupMine() }
             val groups = runCatching { load() }.getOrDefault(emptyList())
             bar.removeAllViews()
+            // Comme Facebook : « Créer une story » toujours en premier, puis ma story, puis les autres
+            bar.addView(createCard(activity) { create(activity, bar, pickPhoto) })
             val mine = groups.firstOrNull { it[0].userId == me }
-            if (groups.isEmpty()) {
-                // Aucune story en cours : une simple pastille au lieu d'une grosse bulle seule
-                bar.addView(addChip(activity) { create(activity, bar, pickPhoto) })
-                return@launch
-            }
-            bar.addView(bubble(activity, if (mine != null) "Ma story" else "Ajouter", "+", R.color.primary, ring = false) {
-                if (mine != null) choiceForMine(activity, bar, pickPhoto, mine) else create(activity, bar, pickPhoto)
+            if (mine != null) bar.addView(storyCard(activity, mine, "Votre story", ring = false) {
+                play(activity, listOf(mine), mine, bar, pickPhoto)
             })
-            groups.filter { it[0].userId != me }.forEach { list ->
-                val s = list[0]
+            val others = groups.filter { it[0].userId != me }
+            others.forEach { list ->
                 val unseen = list.any { !isSeen(activity, it.id) }
-                bar.addView(bubble(activity, s.name.substringBefore(" "), GroupUi.initials(s.name), 0, ring = unseen, colorKey = s.userId) {
-                    play(activity, groups.filter { it[0].userId != me }, list, bar, pickPhoto)
+                bar.addView(storyCard(activity, list, list[0].name.substringBefore(" "), ring = unseen) {
+                    play(activity, others, list, bar, pickPhoto)
                 })
             }
         }
     }
 
-    private fun choiceForMine(activity: AppCompatActivity, bar: LinearLayout, pickPhoto: ((Uri) -> Unit) -> Unit, mine: List<Story>) {
-        AlertDialog.Builder(activity)
-            .setItems(arrayOf("Voir ma story (${mine.size})", "Ajouter une story")) { _, i ->
-                if (i == 0) play(activity, listOf(mine), mine, bar, pickPhoto) else create(activity, bar, pickPhoto)
-            }.show()
+    private const val CARD_W = 104
+    private const val CARD_H = 172
+    private val previews = android.util.LruCache<String, ByteArray>(3 * 1024 * 1024)
+
+    private fun cardFrame(ctx: Context, desc: String, onClick: () -> Unit): FrameLayout {
+        val d = { v: Int -> GroupUi.dp(ctx, v) }
+        return FrameLayout(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(d(CARD_W), d(CARD_H)).apply { setMargins(d(4), 0, d(4), 0) }
+            background = GradientDrawable().apply {
+                cornerRadius = d(14).toFloat()
+                setColor(ctx.getColor(R.color.surface))
+                setStroke(d(1), ctx.getColor(R.color.line))
+            }
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) =
+                    outline.setRoundRect(0, 0, view.width, view.height, d(14).toFloat())
+            }
+            foreground = ctx.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)).let { a ->
+                a.getDrawable(0).also { a.recycle() }
+            }
+            isClickable = true
+            isFocusable = true
+            contentDescription = desc
+            setOnClickListener { onClick() }
+        }
     }
 
-    private fun addChip(ctx: Context, onClick: () -> Unit): View {
+    /** Carte « Créer une story » : ma photo (ou mes initiales) en haut, bouton ＋ à cheval. */
+    private fun createCard(activity: AppCompatActivity, onClick: () -> Unit): View {
+        val ctx: Context = activity
         val d = { v: Int -> GroupUi.dp(ctx, v) }
-        return TextView(ctx).apply {
-            text = "＋  Ajouter une story"
-            textSize = 14f
+        val card = cardFrame(ctx, "Créer une story", onClick)
+        val myName = FirebaseAuth.getInstance().currentUser?.displayName.orEmpty().ifBlank { "Moi" }
+        val top = TextView(ctx).apply {
+            text = GroupUi.initials(myName)
+            gravity = Gravity.CENTER
+            textSize = 30f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(ctx.getColor(R.color.primary_text))
-            gravity = Gravity.CENTER_VERTICAL
-            minHeight = d(40)
-            setPadding(d(14), 0, d(16), 0)
-            background = ctx.getDrawable(R.drawable.bg_compose_pill)
-            contentDescription = "Ajouter une story"
-            isClickable = true
-            setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, d(40)).apply {
-                setMargins(d(6), d(2), d(6), d(2))
+            setTextColor(ctx.getColor(R.color.white))
+            setBackgroundColor(GroupUi.colorFor(me))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        card.addView(top, FrameLayout.LayoutParams(-1, d(112)))
+        val photo = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; visibility = View.GONE }
+        card.addView(photo, FrameLayout.LayoutParams(-1, d(112)))
+        activity.lifecycleScope.launch {
+            val url = runCatching { Social.profile(me)?.avatarUrl }.getOrNull().orEmpty()
+            if (url.isNotEmpty()) {
+                photo.visibility = View.VISIBLE
+                com.socialfeed.app.social.Avatars.load(photo, me, url, android.R.color.transparent) { photo.visibility = View.GONE }
             }
         }
-    }
-
-    private fun bubble(ctx: Context, label: String, initials: String, colorRes: Int, ring: Boolean,
-                       colorKey: String = "", onClick: () -> Unit): View {
-        val d = { v: Int -> GroupUi.dp(ctx, v) }
-        val box = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(d(6), d(4), d(6), d(4))
-            isClickable = true
-            contentDescription = if (initials == "+") label else "Story de $label${if (ring) ", nouvelle" else ""}"
-            setOnClickListener { onClick() }
-        }
-        val circle = TextView(ctx).apply {
-            text = initials
+        card.addView(TextView(ctx).apply {
+            text = "Créer une\nstory"
             gravity = Gravity.CENTER
-            textSize = if (initials == "+") 26f else 17f
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(ctx.getColor(R.color.text_primary))
+            setPadding(0, d(16), 0, 0)
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, FrameLayout.LayoutParams(-1, d(CARD_H - 112), Gravity.BOTTOM))
+        card.addView(TextView(ctx).apply {
+            text = "+"
+            gravity = Gravity.CENTER
+            textSize = 22f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(ctx.getColor(R.color.white))
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(if (colorRes != 0) ctx.getColor(colorRes) else GroupUi.colorFor(colorKey))
-                setStroke(d(3), ctx.getColor(if (ring) R.color.primary else R.color.surface))
+                setColor(ctx.getColor(R.color.primary_fill))
+                setStroke(d(3), ctx.getColor(R.color.surface))
             }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, FrameLayout.LayoutParams(d(36), d(36), Gravity.CENTER_HORIZONTAL).apply { topMargin = d(112 - 18) })
+        return card
+    }
+
+    /** Carte d'une personne : aperçu de sa dernière story, pastille en haut, prénom en bas. */
+    private fun storyCard(activity: AppCompatActivity, list: List<Story>, label: String, ring: Boolean, onClick: () -> Unit): View {
+        val ctx: Context = activity
+        val d = { v: Int -> GroupUi.dp(ctx, v) }
+        val s = list.last()
+        val card = cardFrame(ctx, "Story de ${list[0].name}${if (ring) ", nouvelle" else ""}", onClick)
+        card.background = GradientDrawable().apply { cornerRadius = d(14).toFloat(); setColor(s.color) }
+        if (s.kind == "photo") {
+            val img = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+            card.addView(img, FrameLayout.LayoutParams(-1, -1))
+            // Économie de données : pas d'aperçu, la photo ne se charge qu'à l'ouverture
+            if (!DataSaver.isOn(ctx)) {
+                val cached = previews.get(s.id)
+                if (cached != null) Glide.with(activity).load(cached).centerCrop().into(img)
+                else activity.lifecycleScope.launch {
+                    val bytes = runCatching {
+                        val data = col().document(s.id).collection("media").document("photo").get().await().getString("data").orEmpty()
+                        android.util.Base64.decode(data.substringAfter("base64,"), android.util.Base64.DEFAULT)
+                    }.getOrNull()
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        previews.put(s.id, bytes)
+                        if (!activity.isDestroyed) Glide.with(activity).load(bytes).centerCrop().into(img)
+                    }
+                }
+            }
+        } else if (s.text.isNotBlank()) {
+            card.addView(TextView(ctx).apply {
+                text = s.text
+                gravity = Gravity.CENTER
+                textSize = 13f
+                maxLines = 4
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(ctx.getColor(R.color.white))
+                setPadding(d(8), d(8), d(8), d(8))
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }, FrameLayout.LayoutParams(-1, -1))
         }
-        box.addView(circle, LinearLayout.LayoutParams(d(56), d(56)))
-        box.addView(TextView(ctx).apply {
-            text = label
-            textSize = 12f
-            maxLines = 1
-            maxWidth = d(68)
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setTextColor(ctx.getColor(R.color.text_primary))
-            setPadding(0, d(4), 0, 0)
+        // Dégradé sombre en bas : le prénom reste lisible sur toutes les photos
+        card.addView(View(ctx).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP, intArrayOf(0xB3000000.toInt(), 0x00000000))
+        }, FrameLayout.LayoutParams(-1, d(64), Gravity.BOTTOM))
+        card.addView(TextView(ctx).apply {
+            text = GroupUi.initials(list[0].name)
+            gravity = Gravity.CENTER
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(ctx.getColor(R.color.white))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(GroupUi.colorFor(list[0].userId))
+                setStroke(d(3), if (ring) ctx.getColor(R.color.primary_fill) else 0xCCFFFFFF.toInt())
+            }
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        })
-        return box
+        }, FrameLayout.LayoutParams(d(38), d(38)).apply { setMargins(d(8), d(8), 0, 0) })
+        card.addView(TextView(ctx).apply {
+            text = label
+            textSize = 13f
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(ctx.getColor(R.color.white))
+            setShadowLayer(4f, 0f, 1f, 0x99000000.toInt())
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { setMargins(d(8), 0, d(8), d(8)) })
+        return card
     }
 
     // ── Créer ────────────────────────────────────────────────────────────────
