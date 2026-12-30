@@ -456,6 +456,7 @@ class PostAdapter(
         } else if (post.imageUrl.isNotEmpty()) {
             b.ivPostImage.tag = null
             b.ivPostImage.visibility = View.VISIBLE
+            b.ivPostImage.layoutParams = b.ivPostImage.layoutParams.apply { height = (280 * b.root.resources.displayMetrics.density).toInt() }
             Glide.with(b.root)
                 .load(post.imageUrl)
                 .diskCacheStrategy(DiskCacheStrategy.ALL)
@@ -468,8 +469,8 @@ class PostAdapter(
         b.btnLike.text = if (post.likesCount > 0) post.likesCount.toString() else "J'aime"
         (b.btnLike as com.google.android.material.button.MaterialButton).apply {
             setIconResource(if (post.isLikedByMe) com.socialfeed.app.R.drawable.ic_l_heart_filled else com.socialfeed.app.R.drawable.ic_l_heart)
-            iconTint = android.content.res.ColorStateList.valueOf(if (post.isLikedByMe) 0xFFC4342D.toInt() else context.getColor(com.socialfeed.app.R.color.text_secondary))
-            setTextColor(if (post.isLikedByMe) 0xFFC4342D.toInt() else context.getColor(com.socialfeed.app.R.color.text_secondary))
+            iconTint = android.content.res.ColorStateList.valueOf(if (post.isLikedByMe) 0xFFC4342D.toInt() else context.getColor(com.socialfeed.app.R.color.text_primary))
+            setTextColor(if (post.isLikedByMe) 0xFFC4342D.toInt() else context.getColor(com.socialfeed.app.R.color.text_primary))
         }
         b.btnLike.setOnClickListener { onLike(post) }
         b.btnComment.setOnClickListener { onComment(post) }
@@ -513,6 +514,7 @@ class MainActivity : AppCompatActivity() {
         setupTabs()
         setupCreatePost()
         setupBottomNav()
+        setupTopBar()
         observeData()
         setupNotifications()
         viewModel.show(viewModel.mode) // 1er affichage ; rien à recharger après une recréation
@@ -530,21 +532,20 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch { Social.recordActive() }
         lifecycleScope.launch { runCatching { SearchKeys.backfill(this@MainActivity) } }
         refreshStories()
-        // Recherche (loupe dans la barre du haut)
-        // Une seule loupe (onStart est appelé à chaque retour dans l'appli)
-        if (binding.toolbar.menu.size() == 0) binding.toolbar.menu.add("Rechercher").apply {
-            setIcon(getDrawable(com.socialfeed.app.R.drawable.ic_l_search)?.mutate()?.apply { setTint(getColor(com.socialfeed.app.R.color.white)) })
-            setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
-            setOnMenuItemClickListener { SearchActivity.open(this@MainActivity); true }
-        }
-        if (binding.toolbar.menu.size() == 1) binding.toolbar.menu.add("Tournois").apply {
-            setIcon(getDrawable(com.socialfeed.app.R.drawable.ic_l_trophy)?.mutate()?.apply { setTint(getColor(com.socialfeed.app.R.color.white)) })
-            setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
-            contentDescription = "Tournois"
-            setOnMenuItemClickListener { com.socialfeed.app.tournament.TournamentsActivity.open(this@MainActivity); true }
-        }
         refreshNotifBadge()
         showMyAvatar()
+    }
+
+    /** Barre du haut façon Facebook : logo, boutons ronds ; barre d'état claire assortie. */
+    private fun setupTopBar() {
+        binding.btnTopCreate.setOnClickListener { showCreatePostDialog() }
+        binding.btnTopSearch.setOnClickListener { SearchActivity.open(this) }
+        binding.btnTopTournaments.setOnClickListener { com.socialfeed.app.tournament.TournamentsActivity.open(this) }
+        val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        @Suppress("DEPRECATION")
+        window.statusBarColor = getColor(com.socialfeed.app.R.color.surface)
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !night
     }
 
     /** Ma photo à côté de « Quoi de neuf ? » (toucher : ouvrir mon profil). */
@@ -561,7 +562,7 @@ class MainActivity : AppCompatActivity() {
 
     /** Onglets « Pour vous » / « Abonnements ». */
     private fun setupTabs() {
-        val tabs = binding.tabsFeed
+        val tabs = header.tabsFeed
         tabs.addTab(tabs.newTab().setText("Pour vous"))
         tabs.addTab(tabs.newTab().setText("Abonnements"))
         if (viewModel.mode == FeedViewModel.MODE_FOLLOWING) tabs.getTabAt(1)?.select()

@@ -1,95 +1,97 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Accueil, navigation façon Facebook : la barre du haut se cache quand on descend dans le fil
-     et revient dès qu'on remonte ; les onglets restent visibles ; la barre du bas est fixe. -->
-<!-- La barre du bas est hors de la zone qui défile : rien ne passe dessous -->
-<LinearLayout
+<!-- Accueil, navigation façon Facebook :
+     - barre de marque (logo + boutons ronds Publier, Rechercher, Tournois) qui se cache en descendant
+     - rangée d'icônes (Accueil, Discussions, Notifications, Profil, Réglages) toujours visible en haut
+     - le fil (onglets, « Quoi de neuf ? », stories, publications) défile dessous -->
+<androidx.coordinatorlayout.widget.CoordinatorLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/background"
-    android:orientation="vertical">
-
-<androidx.coordinatorlayout.widget.CoordinatorLayout
-    android:layout_width="match_parent"
-    android:layout_height="0dp"
-    android:layout_weight="1">
+    android:background="@color/background">
 
     <com.google.android.material.appbar.AppBarLayout
         android:id="@+id/appbar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/surface"
-        android:theme="@style/ThemeOverlay.MaterialComponents.Dark.ActionBar">
+        app:elevation="0dp">
 
         <androidx.appcompat.widget.Toolbar
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
-            android:layout_height="?attr/actionBarSize"
-            android:background="@color/primary"
-            app:layout_scrollFlags="scroll|enterAlways|snap"
-            app:title="SocialFeed"
-            app:titleTextColor="@color/white" />
+            android:layout_height="56dp"
+            android:background="@color/surface"
+            app:contentInsetStart="16dp"
+            app:layout_scrollFlags="scroll|enterAlways|snap">
 
-        <!-- Onglets du fil -->
-        <com.google.android.material.tabs.TabLayout
-            android:id="@+id/tabsFeed"
-            android:layout_width="match_parent"
-            android:layout_height="44dp"
-                        android:background="@color/surface"
-            app:tabIndicatorHeight="2dp"
-            app:tabIndicatorFullWidth="false"
-            app:tabIndicatorColor="@color/primary"
-            app:tabSelectedTextColor="@color/primary"
-            app:tabTextColor="@color/text_secondary"
-            app:tabTextAppearance="@style/FeedTabText"
-            app:tabGravity="fill"
-            app:tabMode="fixed" />
-
-    </com.google.android.material.appbar.AppBarLayout>
-
-    <!-- Fil : l'en-tête (Quoi de neuf, stories) est la première ligne de la liste -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical"
-        app:layout_behavior="@string/appbar_scrolling_view_behavior">
-
-        <!-- Feed + SwipeRefresh -->
-        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-            android:id="@+id/swipeRefresh"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1">
-
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/rvFeed"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:clipToPadding="false"
-                android:paddingTop="6dp"
-                android:paddingBottom="6dp" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingEnd="12dp">
 
-        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="SocialFeed"
+                    android:textColor="@color/primary_text"
+                    android:textSize="26sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="-0.02" />
 
-    </LinearLayout>
+                <ImageButton
+                    android:id="@+id/btnTopCreate"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_circle_soft"
+                    android:src="@drawable/ic_l_plus"
+                    android:padding="9dp"
+                    android:scaleType="fitCenter"
+                    android:tint="@color/text_primary"
+                    android:contentDescription="Créer une publication" />
+                <ImageButton
+                    android:id="@+id/btnTopSearch"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_circle_soft"
+                    android:src="@drawable/ic_l_search"
+                    android:padding="9dp"
+                    android:scaleType="fitCenter"
+                    android:tint="@color/text_primary"
+                    android:contentDescription="Rechercher" />
+                <ImageButton
+                    android:id="@+id/btnTopTournaments"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_circle_soft"
+                    android:src="@drawable/ic_l_trophy"
+                    android:padding="9dp"
+                    android:scaleType="fitCenter"
+                    android:tint="@color/text_primary"
+                    android:contentDescription="Tournois" />
+            </LinearLayout>
+        </androidx.appcompat.widget.Toolbar>
 
-    <!-- Navigation bas -->
-</androidx.coordinatorlayout.widget.CoordinatorLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="56dp"
-        android:orientation="horizontal"
-        android:background="@color/surface"
-        android:elevation="8dp">
+        <!-- Rangée d'icônes : reste en haut quand on défile -->
+        <LinearLayout
+            android:id="@+id/navRow"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:orientation="horizontal"
+            android:background="@color/surface">
 
         <ImageButton
             android:id="@+id/btnNavFeed"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:src="@drawable/ic_l_home" android:padding="15dp" android:scaleType="fitCenter"
+            android:src="@drawable/ic_l_home" android:padding="14dp" android:scaleType="fitCenter"
             android:tint="@color/primary"
             android:background="?attr/selectableItemBackground"
             android:contentDescription="Accueil" />
@@ -104,7 +106,7 @@
                 android:id="@+id/btnNavGroups"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:src="@drawable/ic_l_chat" android:padding="15dp" android:scaleType="fitCenter"
+                android:src="@drawable/ic_l_chat" android:padding="14dp" android:scaleType="fitCenter"
                 android:tint="@color/text_secondary"
                 android:background="?attr/selectableItemBackground"
                 android:contentDescription="Discussions" />
@@ -137,7 +139,7 @@
                 android:id="@+id/btnNavNotifications"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:src="@drawable/ic_l_bell" android:padding="15dp" android:scaleType="fitCenter"
+                android:src="@drawable/ic_l_bell" android:padding="14dp" android:scaleType="fitCenter"
                 android:tint="@color/text_secondary"
                 android:background="?attr/selectableItemBackground"
                 android:contentDescription="Notifications" />
@@ -166,7 +168,7 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:src="@drawable/ic_l_user" android:padding="15dp" android:scaleType="fitCenter"
+            android:src="@drawable/ic_l_user" android:padding="14dp" android:scaleType="fitCenter"
             android:tint="@color/text_secondary"
             android:background="?attr/selectableItemBackground"
             android:contentDescription="Profil" />
@@ -176,12 +178,57 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:src="@drawable/ic_l_settings" android:padding="15dp" android:scaleType="fitCenter"
+            android:src="@drawable/ic_l_settings" android:padding="14dp" android:scaleType="fitCenter"
             android:tint="@color/text_secondary"
             android:background="?attr/selectableItemBackground"
             android:contentDescription="Réglages et compte" />
 
+        </LinearLayout>
+
+        <!-- Repère sous l'icône Accueil (écran actif) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="3dp"
+            android:orientation="horizontal">
+            <View
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="12dp"
+                android:background="@color/primary_fill" />
+            <View android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="4" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/line" />
+    </com.google.android.material.appbar.AppBarLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior">
+
+        <!-- Feed + SwipeRefresh -->
+        <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+            android:id="@+id/swipeRefresh"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvFeed"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp" />
+
+        </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
     </LinearLayout>
 
-
-</LinearLayout>
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

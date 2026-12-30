@@ -29,9 +29,18 @@ object PostPhotos {
     fun doc(postId: String) =
         FirebaseFirestore.getInstance().collection("posts").document(postId).collection("media").document("photo")
 
+    /** Hauteur d'attente avant de connaître la forme de la photo. */
+    private fun placeholderHeight(view: ImageView) = (view.resources.displayMetrics.density * 280).toInt()
+
+    private fun setHeight(view: ImageView, h: Int) {
+        val lp = view.layoutParams
+        if (lp != null && lp.height != h) { lp.height = h; view.layoutParams = lp }
+    }
+
     fun bind(view: ImageView, postId: String) {
         view.tag = postId
         view.visibility = View.VISIBLE
+        setHeight(view, placeholderHeight(view))
         val cached = cache.get(postId)
         if (cached != null) { show(view, cached); return }
         if (DataSaver.isOn(view.context) && postId !in revealed) {
@@ -62,7 +71,18 @@ object PostPhotos {
         }
     }
 
+    /**
+     * Comme Facebook : la photo garde sa forme (pas de coupe), de la plus large (2:1)
+     * à la plus haute (4:5) ; au-delà seulement, le haut et le bas sont rognés.
+     */
     private fun show(view: ImageView, bytes: ByteArray) {
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
+        val width = (view.parent as? View)?.width?.takeIf { it > 0 } ?: view.resources.displayMetrics.widthPixels
+        if (o.outWidth > 0 && o.outHeight > 0) {
+            val ratio = (o.outHeight.toFloat() / o.outWidth).coerceIn(0.5f, 1.25f)
+            setHeight(view, (width * ratio).toInt())
+        }
         view.scaleType = ImageView.ScaleType.CENTER_CROP
         view.background = null
         view.setOnClickListener(null)

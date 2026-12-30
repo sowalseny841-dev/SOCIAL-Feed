@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bouton rond gris clair (barre du haut de l'accueil) -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="@color/line">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/chip" />
+        </shape>
+    </item>
+</ripple>

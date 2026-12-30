@@ -137,58 +137,72 @@
             android:textColor="@color/text_secondary"
             android:visibility="gone"/>
 
-        <!-- Séparateur -->
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="@color/line"
-            android:layout_marginStart="12dp"
-            android:layout_marginEnd="12dp"/>
+
 
         <!-- Actions -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="44dp"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp"
+            android:layout_height="wrap_content"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
             android:orientation="horizontal">
 
             <Button
                 android:id="@+id/btnLike"
                 android:layout_width="0dp"
-                android:layout_height="match_parent"
+                android:layout_height="44dp"
                 android:layout_weight="1"
                 android:text="J&apos;aime"
                 android:textSize="13sp"
-                android:backgroundTint="@color/surface"
-                android:textColor="@color/text_secondary"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-            app:icon="@drawable/ic_l_heart" app:iconSize="19dp" app:iconPadding="6dp" app:iconGravity="textStart" app:iconTint="@color/text_secondary" android:textAllCaps="false" android:letterSpacing="0" />
+                android:layout_marginStart="3dp"
+                android:layout_marginEnd="3dp"
+                android:minHeight="44dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                app:cornerRadius="22dp"
+                app:backgroundTint="@color/chip"
+                android:textColor="@color/text_primary"
+                style="@style/Widget.MaterialComponents.Button.UnelevatedButton"
+            app:icon="@drawable/ic_l_heart" app:iconSize="19dp" app:iconPadding="6dp" app:iconGravity="textStart" app:iconTint="@color/text_primary" android:textAllCaps="false" android:letterSpacing="0" />
 
             <Button
                 android:id="@+id/btnComment"
                 android:layout_width="0dp"
-                android:layout_height="match_parent"
+                android:layout_height="44dp"
                 android:layout_weight="1"
                 android:text="Commenter"
                 android:textSize="13sp"
-                android:backgroundTint="@color/surface"
-                android:textColor="@color/text_secondary"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-            app:icon="@drawable/ic_l_comment" app:iconSize="19dp" app:iconPadding="6dp" app:iconGravity="textStart" app:iconTint="@color/text_secondary" android:textAllCaps="false" android:letterSpacing="0" />
+                android:layout_marginStart="3dp"
+                android:layout_marginEnd="3dp"
+                android:minHeight="44dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                app:cornerRadius="22dp"
+                app:backgroundTint="@color/chip"
+                android:textColor="@color/text_primary"
+                style="@style/Widget.MaterialComponents.Button.UnelevatedButton"
+            app:icon="@drawable/ic_l_comment" app:iconSize="19dp" app:iconPadding="6dp" app:iconGravity="textStart" app:iconTint="@color/text_primary" android:textAllCaps="false" android:letterSpacing="0" />
 
             <Button
                 android:id="@+id/btnShare"
                 android:layout_width="0dp"
-                android:layout_height="match_parent"
+                android:layout_height="44dp"
                 android:layout_weight="1"
                 android:text="Partager"
                 android:maxLines="1"
                 android:textSize="13sp"
-                android:backgroundTint="@color/surface"
-                android:textColor="@color/text_secondary"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-            app:icon="@drawable/ic_l_share" app:iconSize="19dp" app:iconPadding="6dp" app:iconGravity="textStart" app:iconTint="@color/text_secondary" android:textAllCaps="false" android:letterSpacing="0" />
+                android:layout_marginStart="3dp"
+                android:layout_marginEnd="3dp"
+                android:minHeight="44dp"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                app:cornerRadius="22dp"
+                app:backgroundTint="@color/chip"
+                android:textColor="@color/text_primary"
+                style="@style/Widget.MaterialComponents.Button.UnelevatedButton"
+            app:icon="@drawable/ic_l_share" app:iconSize="19dp" app:iconPadding="6dp" app:iconGravity="textStart" app:iconTint="@color/text_primary" android:textAllCaps="false" android:letterSpacing="0" />
 
         </LinearLayout>
 

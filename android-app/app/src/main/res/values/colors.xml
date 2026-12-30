@@ -27,4 +27,5 @@
     <color name="primary_fill">#0B6E55</color>
     <color name="primary_text">#0B6E55</color>
     <color name="live">#B42318</color>
+    <color name="chip">#ECEBE6</color>
 </resources>
