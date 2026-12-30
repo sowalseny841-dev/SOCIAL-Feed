@@ -387,6 +387,7 @@ class GroupCallActivity : AppCompatActivity() {
                 if (pending != null && pending.pc.remoteDescription == null && pending.linkReg != null && from > me) return@forEach
                 @Suppress("UNCHECKED_CAST")
                 val sdp = (d.get("offer") as? Map<String, Any?>)?.get("sdp") as? String ?: return@forEach
+                android.util.Log.i("Calls", "offre reçue de $from")
                 lifecycleScope.launch {
                     runCatching {
                         val p = newPeer(from)
@@ -396,7 +397,8 @@ class GroupCallActivity : AppCompatActivity() {
                         gather(p)
                         d.reference.update("answer", mapOf("type" to "answer",
                             "sdp" to (p.pc.localDescription?.description ?: ans.description))).await()
-                    }.onFailure { com.socialfeed.app.services.Crash.log("groupcall:answer", it) }
+                        android.util.Log.i("Calls", "réponse envoyée à $from")
+                    }.onFailure { android.util.Log.w("Calls", "réponse impossible à $from", it); com.socialfeed.app.services.Crash.log("groupcall:answer", it) }
                 }
             }
         }
@@ -407,6 +409,7 @@ class GroupCallActivity : AppCompatActivity() {
         regs += GroupCalls.ref(gid).addSnapshotListener { snap, _ ->
             val c = snap?.let { GroupCallDoc.from(it) } ?: return@addSnapshotListener
             if (c.session != session) return@addSnapshotListener
+            android.util.Log.i("Calls", "appel de groupe : ${c.status}, participants ${c.participants}")
             names = c.names
             if (!c.active) { finishWith("Appel terminé"); return@addSnapshotListener }
             (peers.keys - c.participants.toSet()).forEach { uid -> peers.remove(uid)?.let { dispose(it) } }
@@ -454,6 +457,7 @@ class GroupCallActivity : AppCompatActivity() {
     }
 
     private fun finishWith(message: String?) {
+        android.util.Log.i("Calls", "fin de l'appel de groupe : ${message ?: "quitté"}")
         if (finished) return
         finished = true
         if (message != null) GroupUi.toast(this, message)

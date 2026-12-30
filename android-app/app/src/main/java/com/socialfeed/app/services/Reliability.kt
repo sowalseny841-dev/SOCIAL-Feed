@@ -45,10 +45,32 @@ object Features {
 object CrashReport {
     private const val PREFS = "sf_crash"
 
+    private fun fromCoroutine(e: Throwable) =
+        e.suppressed.any { it.javaClass.name.contains("DiagnosticCoroutineContextException") }
+
+    private fun transient(e: Throwable): Boolean = generateSequence(e) { it.cause }.any { x ->
+        (x is com.google.firebase.firestore.FirebaseFirestoreException && x.code in setOf(
+            com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE,
+            com.google.firebase.firestore.FirebaseFirestoreException.Code.DEADLINE_EXCEEDED,
+            com.google.firebase.firestore.FirebaseFirestoreException.Code.ABORTED,
+            com.google.firebase.firestore.FirebaseFirestoreException.Code.CANCELLED)) ||
+        x is java.io.IOException ||
+        x is com.google.firebase.FirebaseNetworkException ||
+        (x is IllegalArgumentException && x.message?.contains("destroyed activity") == true) ||
+        (x is IllegalStateException && x.message?.contains("destroyed") == true)
+    }
+
     fun install(app: Application) {
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            // Erreur passagère dans une tâche de fond (réseau coupé, écran déjà fermé) : on la note,
+            // sans fermer l'appli. Les coroutines appellent ce gestionnaire sans arrêter le fil.
+            if (fromCoroutine(e) && transient(e)) {
+                android.util.Log.w("CrashReport", "erreur passagère ignorée", e)
+                runCatching { Crash.log("transitoire", e) }
+                return@setDefaultUncaughtExceptionHandler
+            }
             runCatching {
                 val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName
                 val where = generateSequence(e) { it.cause }.flatMap { it.stackTrace.asSequence() }
