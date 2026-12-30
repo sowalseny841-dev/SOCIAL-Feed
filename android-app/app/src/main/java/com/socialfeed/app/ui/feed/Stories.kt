@@ -599,6 +599,7 @@ object Stories {
                 st.contentDescription = "Musique : ${m.label}. ${m.credit}. Toucher pour l'ouvrir"
                 st.setOnClickListener { paused = true; StoryMusic.Player.pause(); StoryMusic.openLink(activity, m) }
                 stickerSlot.addView(st, FrameLayout.LayoutParams(-2, -2))
+                android.util.Log.i("StoryMusic", "autocollant : ${m.x},${m.y} style ${m.style}")
                 st.post {
                     st.translationX = (m.x / 1000f * stickerSlot.width - st.width / 2f).coerceIn(0f, (stickerSlot.width - st.width).toFloat().coerceAtLeast(0f))
                     st.translationY = (m.y / 1000f * stickerSlot.height - st.height / 2f).coerceIn(0f, (stickerSlot.height - st.height).toFloat().coerceAtLeast(0f))
