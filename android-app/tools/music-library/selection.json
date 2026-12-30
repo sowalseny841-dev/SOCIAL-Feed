@@ -1,0 +1,362 @@
+[
+ {
+  "id": "accompagnement-djembe",
+  "category": "afro",
+  "title": "Accompagnement djembé",
+  "artist": "Michi Henning",
+  "license": "CC0",
+  "page": "https://commons.wikimedia.org/wiki/File:Djembe_accompaniment.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/f/f8/Djembe_accompaniment.ogg"
+ },
+ {
+  "id": "rythme-de-djembe",
+  "category": "afro",
+  "title": "Rythme de djembé",
+  "artist": "Freddythehat",
+  "license": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Djembe.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/4/4e/Djembe.ogg"
+ },
+ {
+  "id": "djembe-en-ceramique",
+  "category": "afro",
+  "title": "Djembé en céramique",
+  "artist": "RutgerMuller",
+  "license": "CC0",
+  "page": "https://commons.wikimedia.org/wiki/File:Ceramic_Djembe.wav",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/d/de/Ceramic_Djembe.wav"
+ },
+ {
+  "id": "melodie-authentique-du-balafon",
+  "category": "afro",
+  "title": "Mélodie authentique du balafon",
+  "artist": "KONE IF",
+  "license": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:M%C3%A9lodie_authentique_du_balafon.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/a/a0/M%C3%A9lodie_authentique_du_balafon.ogg"
+ },
+ {
+  "id": "balafon-senoufo",
+  "category": "afro",
+  "title": "Balafon sénoufo",
+  "artist": "KONE IF",
+  "license": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Le_balafon%2C_instrument_sacr%C3%A9_et_voix_du_peuple_S%C3%A9noufo.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/9/93/Le_balafon%2C_instrument_sacr%C3%A9_et_voix_du_peuple_S%C3%A9noufo.ogg"
+ },
+ {
+  "id": "talking-drum",
+  "category": "afro",
+  "title": "Talking drum",
+  "artist": "Bamidele S. Ajayi",
+  "license": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:The_sound_of_the_talking_drum_when_its_been_played.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/2/24/The_sound_of_the_talking_drum_when_its_been_played.ogg"
+ },
+ {
+  "id": "applaudissements-et-hourras",
+  "category": "ambiance",
+  "title": "Applaudissements et hourras",
+  "artist": "starlite",
+  "license": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Clapping_hurray.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/a/a8/Clapping_hurray.ogg"
+ },
+ {
+  "id": "applaudissements-apres-un-concert",
+  "category": "ambiance",
+  "title": "Applaudissements après un concert",
+  "artist": "Amada44",
+  "license": "CC0",
+  "page": "https://commons.wikimedia.org/wiki/File:Sound_Effects_-_Applause_after_a_concert.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/3/32/Sound_Effects_-_Applause_after_a_concert.ogg"
+ },
+ {
+  "id": "applaudissements-qui-montent",
+  "category": "ambiance",
+  "title": "Applaudissements qui montent",
+  "artist": "stephan",
+  "license": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Slow_starting_applause.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/a/a3/Slow_starting_applause.ogg"
+ },
+ {
+  "id": "pluie-tonnerre-et-oiseaux",
+  "category": "ambiance",
+  "title": "Pluie, tonnerre et oiseaux",
+  "artist": "ezwa",
+  "license": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Rain_thunder_and_birds.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/a/ab/Rain_thunder_and_birds.ogg"
+ },
+ {
+  "id": "pluie-contre-la-fenetre",
+  "category": "ambiance",
+  "title": "Pluie contre la fenêtre",
+  "artist": "cori",
+  "license": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Rain_against_the_window.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/4/41/Rain_against_the_window.ogg"
+ },
+ {
+  "id": "total-happy-up-and-sunny",
+  "category": "fete",
+  "title": "Total Happy Up And Sunny",
+  "artist": "Sascha Ende",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Sascha_Ende_-_Total_Happy_Up_And_Sunny_%28cc-by%29_%28filmmusic.io%29.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/4/45/Sascha_Ende_-_Total_Happy_Up_And_Sunny_%28cc-by%29_%28filmmusic.io%29.ogg"
+ },
+ {
+  "id": "afterparty-review",
+  "category": "fete",
+  "title": "Afterparty Review",
+  "artist": "Sascha Ende",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Sascha_Ende_-_Afterparty_Review_%28cc-by%29_%28filmmusic.io%29.mp3",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/8/8e/Sascha_Ende_-_Afterparty_Review_%28cc-by%29_%28filmmusic.io%29.mp3"
+ },
+ {
+  "id": "schools-out",
+  "category": "fete",
+  "title": "Schools Out",
+  "artist": "Sascha Ende",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Sascha_Ende_-_Schools_Out.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/2/29/Sascha_Ende_-_Schools_Out.ogg"
+ },
+ {
+  "id": "i-feel-it",
+  "category": "fete",
+  "title": "I Feel It",
+  "artist": "Sascha Ende",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Sascha_Ende_-_I_Feel_It_%28instrumental%29_%28cc-by%29_%28filmmusic%29.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/5/55/Sascha_Ende_-_I_Feel_It_%28instrumental%29_%28cc-by%29_%28filmmusic%29.ogg"
+ },
+ {
+  "id": "melo-rock-8",
+  "category": "fete",
+  "title": "Melo Rock 8",
+  "artist": "Sascha Ende",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Melo_Rock_8_by_Sascha_Ende.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/7/73/Melo_Rock_8_by_Sascha_Ende.ogg"
+ },
+ {
+  "id": "meatball-parade",
+  "category": "fete",
+  "title": "Meatball Parade",
+  "artist": "Kevin MacLeod",
+  "license": "CC BY 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Meatball_Parade_%28ISRC_USUAN1500014%29.mp3",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/b/b9/Meatball_Parade_%28ISRC_USUAN1500014%29.mp3"
+ },
+ {
+  "id": "sugar-plum-breakdown",
+  "category": "fete",
+  "title": "Sugar Plum Breakdown",
+  "artist": "Kevin MacLeod",
+  "license": "CC BY 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Sugar_Plum_Breakdown_%28ISRC_USUAN1100624%29.mp3",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/f/f4/Sugar_Plum_Breakdown_%28ISRC_USUAN1100624%29.mp3"
+ },
+ {
+  "id": "spazzmatica-polka",
+  "category": "fete",
+  "title": "Spazzmatica Polka",
+  "artist": "Kevin MacLeod",
+  "license": "CC BY 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:SpazzmaticaPolkaKevinMacLeod.wav",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/3/3b/SpazzmaticaPolkaKevinMacLeod.wav"
+ },
+ {
+  "id": "origami",
+  "category": "fete",
+  "title": "Origami",
+  "artist": "Scott Buckley",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:%27Origami%27_%28Chill_Electro-Jazz_CC-BY%29_-_Scott_Buckley.oga",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/4/4e/%27Origami%27_%28Chill_Electro-Jazz_CC-BY%29_-_Scott_Buckley.oga"
+ },
+ {
+  "id": "tranceverse",
+  "category": "fete",
+  "title": "Tranceverse",
+  "artist": "Sascha Ende",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Tranceverse_by_Sascha_Ende.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/0/03/Tranceverse_by_Sascha_Ende.ogg"
+ },
+ {
+  "id": "relaxing-piano-music",
+  "category": "calme",
+  "title": "Relaxing Piano Music",
+  "artist": "Kevin MacLeod",
+  "license": "CC BY 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Relaxing_Piano_Music_%28ISRC_USUAN1500075%29.mp3",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/2/21/Relaxing_Piano_Music_%28ISRC_USUAN1500075%29.mp3"
+ },
+ {
+  "id": "felicity",
+  "category": "calme",
+  "title": "Felicity",
+  "artist": "Scott Buckley",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Scott_Buckley_-_Felicity.oga",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/2/24/Scott_Buckley_-_Felicity.oga"
+ },
+ {
+  "id": "amberlight",
+  "category": "calme",
+  "title": "Amberlight",
+  "artist": "Scott Buckley",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Scott_Buckley_-_Amberlight.oga",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/b/bf/Scott_Buckley_-_Amberlight.oga"
+ },
+ {
+  "id": "affirmations",
+  "category": "calme",
+  "title": "Affirmations",
+  "artist": "Scott Buckley",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Scott_Buckley_-_Affirmations.oga",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/b/b7/Scott_Buckley_-_Affirmations.oga"
+ },
+ {
+  "id": "growing-up",
+  "category": "calme",
+  "title": "Growing Up",
+  "artist": "Scott Buckley",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Scott_Buckley_-_Growing_Up.oga",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/9/90/Scott_Buckley_-_Growing_Up.oga"
+ },
+ {
+  "id": "echoes-of-home",
+  "category": "calme",
+  "title": "Echoes Of Home",
+  "artist": "Scott Buckley",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Scott_Buckley_-_Echoes_Of_Home.oga",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/b/be/Scott_Buckley_-_Echoes_Of_Home.oga"
+ },
+ {
+  "id": "hymn",
+  "category": "calme",
+  "title": "Hymn",
+  "artist": "Scott Buckley",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Scott_Buckley_-_Hymn.mp3",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/c/c2/Scott_Buckley_-_Hymn.mp3"
+ },
+ {
+  "id": "cattails",
+  "category": "calme",
+  "title": "Cattails",
+  "artist": "Kevin MacLeod",
+  "license": "CC BY 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Kevin_MacLeod_-_Cattails.mp3",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/4/4c/Kevin_MacLeod_-_Cattails.mp3"
+ },
+ {
+  "id": "blue-feather",
+  "category": "calme",
+  "title": "Blue Feather",
+  "artist": "Kevin MacLeod",
+  "license": "CC BY 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Blue_Feather_%28ISRC_USUAN1100524%29.mp3",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/5/5a/Blue_Feather_%28ISRC_USUAN1100524%29.mp3"
+ },
+ {
+  "id": "snowdrop",
+  "category": "calme",
+  "title": "Snowdrop",
+  "artist": "Kevin MacLeod",
+  "license": "CC BY 3.0 US",
+  "page": "https://commons.wikimedia.org/wiki/File:MacLeod%2C_Kevin_-_Snowdrop.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/8/80/MacLeod%2C_Kevin_-_Snowdrop.ogg"
+ },
+ {
+  "id": "childhood",
+  "category": "calme",
+  "title": "Childhood",
+  "artist": "Sascha Ende",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Sascha_Ende_-_Childhood_%28cc-by%29_%28filmmusic%29.mp3",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/8/83/Sascha_Ende_-_Childhood_%28cc-by%29_%28filmmusic%29.mp3"
+ },
+ {
+  "id": "heartland",
+  "category": "calme",
+  "title": "Heartland",
+  "artist": "Vindsvept",
+  "license": "CC BY 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Vindsvept_-_Heartland_%28Fantasy-Folk_Music%29.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/1/1a/Vindsvept_-_Heartland_%28Fantasy-Folk_Music%29.ogg"
+ },
+ {
+  "id": "born-of-the-sky",
+  "category": "epique",
+  "title": "Born Of The Sky",
+  "artist": "Scott Buckley",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Scott_Buckley_-_Born_Of_The_Sky.oga",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/c/cd/Scott_Buckley_-_Born_Of_The_Sky.oga"
+ },
+ {
+  "id": "chasing-daylight",
+  "category": "epique",
+  "title": "Chasing Daylight",
+  "artist": "Scott Buckley",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Scott_Buckley_-_Chasing_Daylight.oga",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/e/e5/Scott_Buckley_-_Chasing_Daylight.oga"
+ },
+ {
+  "id": "the-big-adventure",
+  "category": "epique",
+  "title": "The Big Adventure",
+  "artist": "Sascha Ende",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Sascha_Ende_-_The_Big_Adventure_%28cc-by%29_%28filmmusic%29.ogg",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/6/66/Sascha_Ende_-_The_Big_Adventure_%28cc-by%29_%28filmmusic%29.ogg"
+ },
+ {
+  "id": "epic-intro-2019",
+  "category": "epique",
+  "title": "Epic Intro 2019",
+  "artist": "Sascha Ende",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Sascha_ende_-_Epic_Intro_2019_%28cc_by%29_%28Filmmusic%29.oga",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/b/be/Sascha_ende_-_Epic_Intro_2019_%28cc_by%29_%28Filmmusic%29.oga"
+ },
+ {
+  "id": "intended-force",
+  "category": "epique",
+  "title": "Intended Force",
+  "artist": "Kevin MacLeod",
+  "license": "CC BY 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Intended_Force_%28ISRC_USUAN1100195%29.mp3",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/4/48/Intended_Force_%28ISRC_USUAN1100195%29.mp3"
+ },
+ {
+  "id": "breaking-news-1",
+  "category": "epique",
+  "title": "Breaking News 1",
+  "artist": "Sascha Ende",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Sascha_Ende_-_Breaking_News_1_%28cc-by%29.wav",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/f/ff/Sascha_Ende_-_Breaking_News_1_%28cc-by%29.wav"
+ },
+ {
+  "id": "applaudissements",
+  "category": "ambiance",
+  "title": "Applaudissements",
+  "artist": "Thomas Bresson",
+  "license": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Thomas_Bresson_-_Applaudissements.mp3",
+  "source": "https://upload.wikimedia.org/wikipedia/commons/1/19/Thomas_Bresson_-_Applaudissements.mp3"
+ }
+]

@@ -125,7 +125,7 @@ service cloud.firestore {
     function validStoryMusic(m) {
       return m is map
         && m.keys().hasOnly(['source', 'id', 'title', 'artist', 'url', 'link', 'cover', 'license'])
-        && m.source in ['deezer', 'openverse']
+        && m.source in ['deezer', 'openverse', 'selection']
         && m.title is string && m.title.size() > 0 && m.title.size() <= 120
         && m.artist is string && m.artist.size() <= 120
         && m.id is string && m.id.size() <= 80

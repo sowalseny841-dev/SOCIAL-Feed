@@ -49,16 +49,104 @@ object StoryMusic {
             "url" to url.take(500), "link" to link.take(500), "cover" to cover.take(500), "license" to license.take(60))
         /** Ligne affichée sur la story. */
         val label get() = "$title · $artist"
-        val credit get() = if (source == "deezer") "Extrait 30 s · Deezer" else "Son libre · $license"
+        val credit get() = when (source) {
+            "deezer" -> "Extrait 30 s · Deezer"
+            "selection" -> "Sélection SocialFeed · $license"
+            else -> "Son libre · $license"
+        }
 
         companion object {
             fun from(m: Any?): Track? {
                 val map = m as? Map<*, *> ?: return null
                 fun s(k: String) = map[k] as? String ?: ""
-                if (s("source") !in listOf("deezer", "openverse") || s("title").isBlank()) return null
+                if (s("source") !in listOf("deezer", "openverse", "selection") || s("title").isBlank()) return null
                 return Track(s("source"), s("id"), s("title"), s("artist"), s("url"), s("link"), s("cover"), s("license"))
             }
         }
+    }
+
+    // ── Sélection SocialFeed : 40 sons aux licences vérifiées, catalogue dans l'appli ──
+    data class LibTrack(val track: Track, val category: String, val file: String, val bytes: Int, val peaks: List<Int>)
+
+    val CATEGORIES = listOf("" to "Tout", "afro" to "🥁 Afro", "fete" to "🎉 Fête", "calme" to "🌙 Calme",
+        "epique" to "🎬 Épique", "ambiance" to "🌧️ Ambiance")
+    private var lib: List<LibTrack>? = null
+    private var bases: List<String> = emptyList()
+
+    fun library(ctx: Context): List<LibTrack> {
+        lib?.let { return it }
+        val j = JSONObject(ctx.assets.open("musique/catalogue.json").bufferedReader().use { it.readText() })
+        bases = (0 until j.getJSONArray("base").length()).map { j.getJSONArray("base").getString(it) }
+        val arr = j.getJSONArray("tracks")
+        return (0 until arr.length()).map { i ->
+            val t = arr.getJSONObject(i)
+            val pk = t.getJSONArray("peaks")
+            LibTrack(Track("selection", t.getString("id"), t.getString("title"), t.getString("artist"),
+                bases.first() + t.getString("file"), t.getString("page"), "", t.getString("license")),
+                t.getString("category"), t.getString("file"), t.optInt("bytes"), (0 until pk.length()).map { pk.getInt(it) })
+        }.also { lib = it }
+    }
+
+    fun selection(ctx: Context, q: String, category: String): List<Track> {
+        val words = q.lowercase().split(' ').filter { it.isNotBlank() }
+        return library(ctx).filter { (category.isEmpty() || it.category == category) &&
+            words.all { w -> "${it.track.title} ${it.track.artist}".lowercase().contains(w) } }.map { it.track }
+    }
+
+    /**
+     * Fichier de l'extrait sur le téléphone : téléchargé une seule fois (≈ 210 Ko),
+     * puis réécouté sans données. Plusieurs adresses de secours.
+     */
+    suspend fun localFile(ctx: Context, t: Track): String? = withContext(Dispatchers.IO) {
+        val item = library(ctx).firstOrNull { it.track.id == t.id } ?: return@withContext null
+        val dir = java.io.File(ctx.cacheDir, "musique").apply { mkdirs() }
+        val f = java.io.File(dir, item.file)
+        if (f.length() > 0) return@withContext f.absolutePath
+        for (b in bases) {
+            val ok = runCatching {
+                val c = URL(b + item.file).openConnection() as HttpURLConnection
+                c.connectTimeout = 15000; c.readTimeout = 30000
+                c.setRequestProperty("User-Agent", "SocialFeed-Android")
+                try {
+                    if (c.responseCode != 200) error("HTTP ${c.responseCode}")
+                    val tmp = java.io.File(dir, item.file + ".part")
+                    c.inputStream.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+                    tmp.renameTo(f)
+                } finally { c.disconnect() }
+            }.onFailure { android.util.Log.w(TAG, "extrait ${item.file} via $b : $it") }.getOrDefault(false)
+            if (ok && f.length() > 0) return@withContext f.absolutePath
+        }
+        null
+    }
+
+    /** Crédits de la sélection : titre, auteur, licence, lien vers la page de la licence. */
+    fun credits(activity: AppCompatActivity) {
+        val ctx: Context = activity
+        val d = { v: Int -> GroupUi.dp(ctx, v) }
+        val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(d(20), d(4), d(20), d(8)) }
+        list.addView(TextView(ctx).apply {
+            text = "Ces sons sont libres de droits ou sous licence Creative Commons. Merci à leurs auteurs. Touchez un titre pour voir sa licence."
+            textSize = 13f; setTextColor(ctx.getColor(R.color.text_secondary)); setPadding(0, 0, 0, d(8))
+        })
+        library(ctx).forEach { l ->
+            list.addView(TextView(ctx).apply {
+                text = "${l.track.title} — ${l.track.artist}\n${l.track.license} · Wikimedia Commons"
+                textSize = 14f; setTextColor(ctx.getColor(R.color.text_primary)); minHeight = d(48)
+                gravity = Gravity.CENTER_VERTICAL; setPadding(0, d(6), 0, d(6))
+                background = ctx.obtainStyledAttributes(intArrayOf(android.R.attr.selectableItemBackground)).let { a -> a.getDrawable(0).also { a.recycle() } }
+                setOnClickListener { openLink(ctx, l.track) }
+            })
+        }
+        AlertDialog.Builder(ctx).setTitle("Crédits musicaux")
+            .setView(ScrollView(ctx).apply { addView(list) })
+            .setPositiveButton("Fermer", null).show()
+    }
+
+    /** Licences libres acceptées pour « Plus de sons » (ni NC, ni ND). */
+    private fun allowedLicense(l: String): Boolean {
+        val u = l.uppercase()
+        if ("NC" in u || "ND" in u) return false
+        return u.startsWith("CC0") || u.startsWith("PDM") || u.contains("PUBLIC DOMAIN") || u.startsWith("CC BY")
     }
 
     private suspend fun getJson(url: String): JSONObject = withContext(Dispatchers.IO) {
@@ -89,8 +177,9 @@ object StoryMusic {
     /** Sons et musiques libres : Openverse, puis Wikimedia Commons si Openverse ne répond pas. */
     suspend fun free(q: String): List<Track> {
         val a = runCatching { openverse(q) }.onFailure { android.util.Log.w(TAG, "Openverse : $it") }.getOrNull()
-        if (!a.isNullOrEmpty()) return a
+        if (!a.isNullOrEmpty()) return a.filter { allowedLicense(it.license) }
         return runCatching { commons(q) }.onFailure { android.util.Log.w(TAG, "Commons : $it") }.getOrThrow()
+            .filter { allowedLicense(it.license) }
     }
 
     /** Wikimedia Commons : enregistrements audio libres (ogg, mp3, wav). */
@@ -117,7 +206,7 @@ object StoryMusic {
     /** Openverse : sons et musiques sous licence libre. */
     private suspend fun openverse(q: String): List<Track> {
         val query = q.ifBlank { "africa music" }
-        val j = getJson("https://api.openverse.org/v1/audio/?q=${enc(query)}&page_size=25&mature=false")
+        val j = getJson("https://api.openverse.org/v1/audio/?q=${enc(query)}&page_size=25&mature=false&license=cc0,pdm,by,by-sa")
         val arr = j.optJSONArray("results") ?: return emptyList()
         return (0 until arr.length()).mapNotNull { i ->
             val t = arr.getJSONObject(i)
@@ -132,8 +221,9 @@ object StoryMusic {
     }
 
     /** Les extraits Deezer expirent : on redemande l'adresse au moment d'écouter. */
-    suspend fun playableUrl(t: Track): String =
-        if (t.source != "deezer") t.url
+    suspend fun playableUrl(ctx: Context, t: Track): String =
+        if (t.source == "selection") localFile(ctx, t) ?: t.url
+        else if (t.source != "deezer") t.url
         else runCatching { getJson("https://api.deezer.com/track/${t.id}").optString("preview") }.getOrNull()
             ?.takeIf { it.isNotBlank() } ?: t.url
 
@@ -170,7 +260,8 @@ object StoryMusic {
     fun pick(activity: AppCompatActivity, onPicked: (Track) -> Unit) {
         val ctx: Context = activity
         val d = { v: Int -> GroupUi.dp(ctx, v) }
-        var source = "deezer"
+        var source = "selection"
+        var category = ""
         var job: Job? = null
         val search = EditText(ctx).apply {
             hint = "Titre, artiste, son…"
@@ -184,10 +275,20 @@ object StoryMusic {
             text = label; textSize = 14f; gravity = Gravity.CENTER; minHeight = d(40)
             setTypeface(typeface, Typeface.BOLD); setPadding(d(14), 0, d(14), 0)
         }
-        val tabDeezer = tab("🎵 Musique (Deezer)")
-        val tabFree = tab("🔊 Sons libres")
+        val tabSel = tab("⭐ Sélection")
+        val tabFree = tab("🔊 Plus de sons")
+        val tabDeezer = tab("🎵 Deezer")
+        val catRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, d(6), 0, 0) }
+        val catScroll = android.widget.HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(catRow) }
+        val creditsBtn = TextView(ctx).apply {
+            text = "ⓘ Crédits"; textSize = 13f; minHeight = d(40); gravity = Gravity.CENTER_VERTICAL
+            setTextColor(ctx.getColor(R.color.primary_text)); setPadding(d(8), 0, 0, 0)
+            contentDescription = "Crédits musicaux"
+            setOnClickListener { credits(activity) }
+        }
         fun styleTabs() {
-            listOf(tabDeezer to "deezer", tabFree to "openverse").forEach { (v, src) ->
+            catScroll.visibility = if (source == "selection") View.VISIBLE else View.GONE
+            listOf(tabSel to "selection", tabFree to "openverse", tabDeezer to "deezer").forEach { (v, src) ->
                 val on = src == source
                 v.background = GradientDrawable().apply { cornerRadius = d(20).toFloat(); setColor(ctx.getColor(if (on) R.color.primary_fill else R.color.chip)) }
                 v.setTextColor(if (on) 0xFFFFFFFF.toInt() else ctx.getColor(R.color.text_primary))
@@ -207,6 +308,7 @@ object StoryMusic {
             val cover = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(ctx.getColor(R.color.chip)); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
             r.addView(cover, LinearLayout.LayoutParams(d(48), d(48)))
             if (t.cover.isNotBlank() && !DataSaver.isOn(ctx)) Glide.with(activity).load(t.cover).into(cover)
+            else if (t.source == "selection") { cover.setImageResource(R.drawable.ic_l_volume); cover.setColorFilter(ctx.getColor(R.color.primary_text)); cover.scaleType = ImageView.ScaleType.CENTER }
             else cover.setImageResource(R.drawable.ic_l_volume)
             r.addView(LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(d(12), 0, d(8), 0)
@@ -223,7 +325,7 @@ object StoryMusic {
                 if (Player.playingId == t.source + t.id) { Player.stop(); playBtn.text = "▶"; return@setOnClickListener }
                 playBtn.text = "…"
                 activity.lifecycleScope.launch {
-                    val url = playableUrl(t)
+                    val url = playableUrl(ctx, t)
                     Player.play(url, t.source + t.id,
                         onStart = { playBtn.text = "■"; playBtn.contentDescription = "Arrêter" },
                         onError = { playBtn.text = "▶"; GroupUi.toast(activity, "Lecture impossible") })
@@ -238,20 +340,33 @@ object StoryMusic {
             status.text = "Recherche…"
             val q = search.text.toString().trim()
             job = activity.lifecycleScope.launch {
-                val res = runCatching { if (source == "deezer") deezer(q) else free(q) }
+                val res = runCatching { when (source) { "selection" -> selection(ctx, q, category); "deezer" -> deezer(q); else -> free(q) } }
                     .onFailure { if (it !is kotlinx.coroutines.CancellationException) android.util.Log.w(TAG, "recherche $source : $it") }
                 val tracks = res.getOrNull()
                 when {
                     tracks == null -> status.text = "Pas de réseau ou service indisponible. Réessayez."
                     tracks.isEmpty() -> status.text = "Aucun résultat pour « $q »."
                     else -> {
-                        status.text = if (q.isBlank()) (if (source == "deezer") "Titres du moment" else "Suggestions") else "${tracks.size} résultats"
+                        status.text = when {
+                            source == "selection" -> "${tracks.size} sons libres de droits · licences vérifiées"
+                            q.isBlank() -> if (source == "deezer") "Titres du moment" else "Suggestions"
+                            else -> "${tracks.size} résultats"
+                        }
                         tracks.forEach { list.addView(row(it)) }
                     }
                 }
             }
         }
+        tabSel.setOnClickListener { source = "selection"; styleTabs(); run() }
         tabDeezer.setOnClickListener { source = "deezer"; styleTabs(); run() }
+        val catViews = CATEGORIES.map { (id, label) ->
+            TextView(ctx).apply {
+                text = label; textSize = 13f; gravity = Gravity.CENTER; minHeight = d(36); setPadding(d(12), 0, d(12), 0)
+                setOnClickListener { category = id; catRow.children().forEach { v -> styleCat(v as TextView, v.tag == category, ctx, d) }; run() }
+                tag = id
+            }.also { catRow.addView(it, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = d(6) }) }
+        }
+        catViews.forEach { styleCat(it, it.tag == category, ctx, d) }
         tabFree.setOnClickListener { source = "openverse"; styleTabs(); run() }
         search.setOnEditorActionListener { _, a, e ->
             if (a == EditorInfo.IME_ACTION_SEARCH || e?.keyCode == KeyEvent.KEYCODE_ENTER) { run(); true } else false
@@ -259,11 +374,17 @@ object StoryMusic {
         styleTabs()
         val tabs = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL; setPadding(0, d(8), 0, 0)
-            addView(tabDeezer); addView(View(ctx), LinearLayout.LayoutParams(d(8), 1)); addView(tabFree)
+            addView(tabSel); addView(View(ctx), LinearLayout.LayoutParams(d(6), 1)); addView(tabFree)
+            addView(View(ctx), LinearLayout.LayoutParams(d(6), 1)); addView(tabDeezer)
         }
+        val tabsScroll = android.widget.HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(tabs) }
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL; setPadding(d(20), d(4), d(20), 0)
-            addView(search); addView(tabs); addView(status)
+            addView(search); addView(tabsScroll); addView(catScroll)
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(status, LinearLayout.LayoutParams(0, -2, 1f)); addView(creditsBtn)
+            })
             addView(ScrollView(ctx).apply { addView(list) }, LinearLayout.LayoutParams(-1, d(340)))
         }
         dialog = AlertDialog.Builder(ctx)
@@ -274,6 +395,17 @@ object StoryMusic {
             .create()
         dialog.show()
         run()
+    }
+
+    private fun LinearLayout.children() = (0 until childCount).map { getChildAt(it) }
+
+    private fun styleCat(v: TextView, on: Boolean, ctx: Context, d: (Int) -> Int) {
+        v.background = GradientDrawable().apply {
+            cornerRadius = d(18).toFloat()
+            if (on) setColor(ctx.getColor(R.color.primary_text)) else { setColor(0); setStroke(d(1), ctx.getColor(R.color.line)) }
+        }
+        v.setTextColor(if (on) 0xFFFFFFFF.toInt() else ctx.getColor(R.color.text_primary))
+        v.isSelected = on
     }
 
     /** Ouvrir le morceau en entier (Deezer) ou la page de la licence (son libre). */

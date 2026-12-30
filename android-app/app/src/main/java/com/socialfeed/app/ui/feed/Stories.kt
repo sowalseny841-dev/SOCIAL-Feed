@@ -518,7 +518,7 @@ object Stories {
                 musicTag.setOnClickListener { paused = true; StoryMusic.Player.pause(); StoryMusic.openLink(activity, m) }
                 fun startSound() {
                     activity.lifecycleScope.launch {
-                        val url = StoryMusic.playableUrl(m)
+                        val url = StoryMusic.playableUrl(activity, m)
                         if (dialog.isShowing && people[person].getOrNull(index)?.id == s.id && !muted)
                             StoryMusic.Player.play(url, s.id)
                     }

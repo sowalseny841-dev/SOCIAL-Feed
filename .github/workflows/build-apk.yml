@@ -9,14 +9,38 @@ on:
         description: "Captures d'écran des pages (mode démo, base de test locale)"
         required: false
         default: "false"
+      musique:
+        description: "Préparer seulement la bibliothèque musicale des stories (extraits + catalogue)"
+        required: false
+        default: "false"
 
 # Nécessaire pour créer la Release (étiquette + fichiers attachés)
 permissions:
   contents: write
 
 jobs:
+  musique:
+    name: Bibliothèque musicale
+    if: github.event.inputs.musique == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installer ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Préparer les extraits (licences vérifiées dans selection.json)
+        working-directory: android-app/tools/music-library
+        run: PAUSE=4 python3 build.py
+      - name: Enregistrer les extraits sur la branche
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add android-app/web-public/musique android-app/app/src/main/assets/musique
+          git commit -m "Bibliothèque musicale des stories (40 extraits)" || exit 0
+          git push origin HEAD:${{ github.ref_name }}
+
   build:
     name: Build APK and AAB
+    if: github.event.inputs.musique != 'true'
     runs-on: ubuntu-latest
 
     steps:
