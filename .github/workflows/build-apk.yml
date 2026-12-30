@@ -330,6 +330,7 @@ jobs:
       - name: Deuxième participant des appels (relais TURN + Mamadou robot)
         run: |
           sudo apt-get update -q >/dev/null 2>&1; sudo apt-get install -y -q coturn >/dev/null 2>&1; which turnserver
+          sudo systemctl stop coturn 2>/dev/null || true; sudo pkill turnserver || true; sleep 1  # le service installé occupe le port 3478
           nohup turnserver -n --listening-port=3478 --listening-ip=127.0.0.1 --relay-ip=127.0.0.1 --allow-loopback-peers \
             --lt-cred-mech --user=demo:demo1234 --realm=socialfeed --fingerprint --no-cli --no-tls --no-dtls > /tmp/turn.log 2>&1 &
           cd android-app/tools && npm install @roamhq/wrtc firebase@10 >/dev/null 2>&1
