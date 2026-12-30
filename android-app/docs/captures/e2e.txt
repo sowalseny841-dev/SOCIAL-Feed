@@ -76,18 +76,19 @@ Night mode: no
   ✓ à l'écran : Accompagnement djembé
   ✓ autocollant affiché à sa place, style verre sombre
   ✓ musique de la story jouée
-    12-30 22:30:43.371  7476  7476 I StoryMusic: autocollant : 500,750 style 1
-    12-30 22:30:43.548  7476  7476 I StoryMusic: lecture : ukuTvO6anyoHDYAXzqwG
+    12-30 23:03:11.922  6232  6232 I StoryMusic: autocollant : 500,750 style 1
+    12-30 23:03:12.324  6232  6232 I StoryMusic: lecture : BW9AUnvdjeTKBmQvmxbv
 ▶ 20d. Appel de groupe avec un 2e participant (Mamadou, via le relais TURN)
   ✓ à l'écran : Appel de groupe
   ✓ à l'écran : Football Guinée
   ✓ à l'écran : Vous
   ✓ à l'écran : Mamadou Bah
-  ✓ à l'écran : 2 participants
+  ✗ absent de l'écran : 2 participants
   ✗ appel de groupe non connecté
+introuvable : Quitter l'appel
   ✓ à l'écran : Football Guinée
 ▶ 20e. Appel privé : Mamadou décroche
-  ✗ appel privé non connecté
+  ✓ appel privé connecté (Mamadou a décroché)
 introuvable : Raccrocher
 ▶ 20. Profil et réglages
   ✓ à l'écran : Modifier le profil
@@ -126,15 +127,13 @@ Plantages : 0
   ✓ fil : le champion est annoncé dans une publication
 PARCOURS COMPLET VÉRIFIÉ
 ── Journal du 2e participant (Mamadou robot) ──
-22:09:15 PAIR: connecté comme mamadou
-22:31:15 PAIR: appel de groupe dans Football Guinée — je rejoins
-22:31:15 PAIR: offre envoyée à aminata
-22:31:16 PAIR: appel de groupe avec aminata état failed
-22:31:16 PAIR: réponse reçue de aminata
-22:31:16 PAIR: appel de groupe avec aminata état failed
-22:32:16 PAIR: appel privé de Aminata Diallo — je décroche
-22:32:16 PAIR: appel privé état new
-22:32:16 PAIR: appel privé état failed
-22:32:16 PAIR: réponse envoyée
-22:32:17 PAIR: appel privé terminé
-22:32:17 PAIR: appel privé état closed
+22:40:30 PAIR: connecté comme mamadou
+23:03:45 PAIR: appel de groupe dans Football Guinée — je rejoins
+23:03:46 PAIR: offre envoyée à aminata
+23:04:58 PAIR: appel privé de Aminata Diallo — je décroche
+23:04:58 PAIR: appel privé état new
+23:04:58 PAIR: réponse envoyée
+23:04:59 PAIR: appel privé état connected
+23:04:59 PAIR: appel privé CONNECTÉ
+23:05:07 PAIR: appel privé état disconnected
+23:05:17 PAIR: appel privé état failed

@@ -1,0 +1,22 @@
+--------- beginning of crash
+12-30 23:04:58.956 15251 15648 F libc    : Fatal signal 4 (SIGILL), code -6 (SI_TKILL) in tid 15648 (AudioEncoder), pid 15251 (.socialfeed.app)
+12-30 23:04:58.996 15659 15659 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+12-30 23:04:58.996 15659 15659 F DEBUG   : Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
+12-30 23:04:58.996 15659 15659 F DEBUG   : Revision: '0'
+12-30 23:04:58.996 15659 15659 F DEBUG   : ABI: 'x86_64'
+12-30 23:04:58.996 15659 15659 F DEBUG   : Timestamp: 2026-12-30 23:04:58+0000
+12-30 23:04:58.996 15659 15659 F DEBUG   : pid: 15251, tid: 15648, name: AudioEncoder  >>> com.socialfeed.app <<<
+12-30 23:04:58.996 15659 15659 F DEBUG   : uid: 10167
+12-30 23:04:58.996 15659 15659 F DEBUG   : signal 4 (SIGILL), code -6 (SI_TKILL), fault addr --------
+12-30 23:04:58.997 15659 15659 F DEBUG   :     rax 0000000000000000  rbx 00007d509e7f7fe8  rcx 00007d579f006c77  rdx 0000000000000004
+12-30 23:04:58.997 15659 15659 F DEBUG   :     r8  0000000000000001  r9  0000000000000001  r10 00007ffc59d540a8  r11 0000000000000202
+12-30 23:04:58.997 15659 15659 F DEBUG   :     r12 000000005ea1b884  r13 00000000007d50a7  r14 0000000000000000  r15 0000000000000004
+12-30 23:04:58.997 15659 15659 F DEBUG   :     rdi 0000000000003b93  rsi 0000000000003d20
+12-30 23:04:58.997 15659 15659 F DEBUG   :     rbp 00007d509e7f7a00  rsp 00007d509e7f77a8  rip 00007d579f006c77
+12-30 23:04:59.016 15659 15659 F DEBUG   : backtrace:
+12-30 23:04:59.016 15659 15659 F DEBUG   :       #00 pc 00000000000b1c77  /apex/com.android.runtime/lib64/bionic/libc.so (tgkill+7) (BuildId: edf0af8d613e7bdf6a416ec8f4edeb0d)
+12-30 23:04:59.016 15659 15659 F DEBUG   :       #01 pc 00000000001473a2  /system/lib64/libndk_translation.so (ndk_translation::Decoder<ndk_translation::SemanticsPlayer<ndk_translation::(anonymous namespace)::Interpreter> >::DecodeSimdScalarTwoRegMisc()+642) (BuildId: 8d5bb5ddeee9364830ea3d7d46ef98b9)
+12-30 23:04:59.016 15659 15659 F DEBUG   :       #02 pc 000000000013f066  /system/lib64/libndk_translation.so (ndk_translation::Decoder<ndk_translation::SemanticsPlayer<ndk_translation::(anonymous namespace)::Interpreter> >::DecodeDataProcessingSimdAndFp()+2374) (BuildId: 8d5bb5ddeee9364830ea3d7d46ef98b9)
+12-30 23:04:59.016 15659 15659 F DEBUG   :       #03 pc 000000000013b2ca  /system/lib64/libndk_translation.so (ndk_translation::Decoder<ndk_translation::SemanticsPlayer<ndk_translation::(anonymous namespace)::Interpreter> >::Decode(unsigned int)+1114) (BuildId: 8d5bb5ddeee9364830ea3d7d46ef98b9)
+12-30 23:04:59.016 15659 15659 F DEBUG   :       #04 pc 000000000013ae26  /system/lib64/libndk_translation.so (ndk_translation::InterpretInsn(ndk_translation::ProcessState*)+118) (BuildId: 8d5bb5ddeee9364830ea3d7d46ef98b9)
+12-30 23:04:59.016 15659 15659 F DEBUG   :       #05 pc 0000000000170d3e  /system/lib64/libndk_translation.so (BuildId: 8d5bb5ddeee9364830ea3d7d46ef98b9)
