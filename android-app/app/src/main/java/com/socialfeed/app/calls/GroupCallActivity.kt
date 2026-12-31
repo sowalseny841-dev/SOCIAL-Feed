@@ -84,7 +84,12 @@ class GroupCallActivity : AppCompatActivity() {
         var state: TextView? = null
         var track: VideoTrack? = null
         var linkReg: ListenerRegistration? = null
+        /** Liaison fermée : plus aucun appel natif dessus (sinon plantage de WebRTC). */
+        @Volatile var disposed = false
     }
+
+    /** Offres déjà traitées (une même offre peut être signalée deux fois). */
+    private val answered = HashSet<String>()
 
     private val me get() = GroupRepository.uid
     private var gid = ""
@@ -359,8 +364,11 @@ class GroupCallActivity : AppCompatActivity() {
     private suspend fun offerTo(other: String) {
         val p = newPeer(other)
         val offer = p.pc.awaitCreate(true)
+        if (p.disposed) return
         p.pc.awaitSet(true, offer)
+        if (p.disposed) return
         gather(p)
+        if (p.disposed) return
         val sdp = p.pc.localDescription?.description ?: offer.description
         val link = GroupCalls.links(gid).document("${me}_${other}_$session")
         link.set(mapOf("from" to me, "to" to other, "session" to session,
@@ -369,8 +377,8 @@ class GroupCallActivity : AppCompatActivity() {
         p.linkReg = link.addSnapshotListener { snap, _ ->
             @Suppress("UNCHECKED_CAST")
             val ans = (snap?.get("answer") as? Map<String, Any?>)?.get("sdp") as? String ?: return@addSnapshotListener
-            if (peers[other] !== p || p.pc.remoteDescription != null) return@addSnapshotListener
-            lifecycleScope.launch { runCatching { p.pc.awaitSet(false, SessionDescription(SessionDescription.Type.ANSWER, ans)) } }
+            if (p.disposed || peers[other] !== p || p.pc.remoteDescription != null) return@addSnapshotListener
+            lifecycleScope.launch { runCatching { if (!p.disposed) p.pc.awaitSet(false, SessionDescription(SessionDescription.Type.ANSWER, ans)) } }
         }
     }
 
@@ -382,19 +390,25 @@ class GroupCallActivity : AppCompatActivity() {
                 val d = ch.document
                 if (d.getString("session") != session || d.get("answer") != null) return@forEach
                 val from = d.getString("from") ?: return@forEach
+                if (!answered.add(d.id)) return@forEach
                 // Deux arrivées en même temps : chacun a proposé à l'autre ; on garde une seule liaison
                 val pending = peers[from]
-                if (pending != null && pending.pc.remoteDescription == null && pending.linkReg != null && from > me) return@forEach
+                if (pending != null && !pending.disposed && pending.pc.remoteDescription == null && pending.linkReg != null && from > me) return@forEach
                 @Suppress("UNCHECKED_CAST")
                 val sdp = (d.get("offer") as? Map<String, Any?>)?.get("sdp") as? String ?: return@forEach
                 android.util.Log.i("Calls", "offre reçue de $from")
                 lifecycleScope.launch {
                     runCatching {
+                        if (finished) return@runCatching
                         val p = newPeer(from)
                         p.pc.awaitSet(false, SessionDescription(SessionDescription.Type.OFFER, sdp))
+                        if (p.disposed) return@runCatching
                         val ans = p.pc.awaitCreate(false)
+                        if (p.disposed) return@runCatching
                         p.pc.awaitSet(true, ans)
+                        if (p.disposed) return@runCatching
                         gather(p)
+                        if (p.disposed) return@runCatching
                         d.reference.update("answer", mapOf("type" to "answer",
                             "sdp" to (p.pc.localDescription?.description ?: ans.description))).await()
                         android.util.Log.i("Calls", "réponse envoyée à $from")
@@ -467,6 +481,9 @@ class GroupCallActivity : AppCompatActivity() {
     }
 
     private fun dispose(p: Peer) {
+        if (p.disposed) return
+        p.disposed = true
+        p.gathered.complete(Unit)
         p.linkReg?.remove()
         p.track?.let { t -> p.renderer?.let { runCatching { t.removeSink(it) } } }
         runCatching { p.pc.dispose() }
