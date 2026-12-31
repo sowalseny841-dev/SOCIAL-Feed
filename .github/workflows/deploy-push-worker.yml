@@ -26,6 +26,18 @@ jobs:
           [ -n "$CF" ] || { echo "::error::Secret CLOUDFLARE_API_TOKEN manquant"; exit 1; }
           [ -n "$ACC" ] || { echo "::error::Secret CLOUDFLARE_ACCOUNT_ID manquant"; exit 1; }
           [ -n "$SA" ] || { echo "::error::Secret FIREBASE_SERVICE_ACCOUNT manquant"; exit 1; }
+      - name: Diagnostic du jeton Cloudflare (aucun secret affiché)
+        env:
+          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          echo "Longueur de l'identifiant du compte : ${#ACC} caractères (attendu : 32)"
+          curl -s -H "Authorization: Bearer $CF" https://api.cloudflare.com/client/v4/user/tokens/verify \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); print('Jeton valide :', d.get('success'), (d.get('result') or {}).get('status'), [e.get('message') for e in d.get('errors',[])])"
+          curl -s -H "Authorization: Bearer $CF" "https://api.cloudflare.com/client/v4/accounts?per_page=50" \
+            | ACC="$ACC" python3 -c "import json,sys,os; d=json.load(sys.stdin); ids=[a['id'] for a in d.get('result') or []]; print('Comptes visibles par le jeton :', len(ids)); print('Identifiant du secret parmi eux :', os.environ['ACC'].strip() in ids)"
+          curl -s -H "Authorization: Bearer $CF" "https://api.cloudflare.com/client/v4/accounts/$ACC/workers/subdomain" \
+            | python3 -c "import json,sys; d=json.load(sys.stdin); print('Sous-domaine workers.dev :', 'oui' if (d.get('result') or {}).get('subdomain') else 'non', [e.get('message') for e in d.get('errors',[])])"
       - name: Publier le serveur
         working-directory: android-app/push-worker
         env:
