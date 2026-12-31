@@ -33,8 +33,9 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
-          npx -y wrangler@4 deploy 2>&1 | tee /tmp/deploy.log
-          printf '%s' "$SA" | npx -y wrangler@4 secret put SERVICE_ACCOUNT
+          set -o pipefail
+          npx -y wrangler@4 deploy --config wrangler.toml 2>&1 | tee /tmp/deploy.log
+          printf '%s' "$SA" | npx -y wrangler@4 secret put SERVICE_ACCOUNT --config wrangler.toml
           URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
           [ -n "$URL" ] || { echo "::error::Adresse du serveur introuvable"; exit 1; }
           echo "URL=$URL" >> "$GITHUB_ENV"
