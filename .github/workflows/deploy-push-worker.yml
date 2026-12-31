@@ -47,7 +47,9 @@ jobs:
         run: |
           set -o pipefail
           npx -y wrangler@4 deploy --config wrangler.toml 2>&1 | tee /tmp/deploy.log
-          printf '%s' "$SA" | npx -y wrangler@4 secret put SERVICE_ACCOUNT --config wrangler.toml
+          # Remet le JSON du compte de service sur une ligne (retours à la ligne de la clé échappés)
+          printf '%s' "$SA" | python3 -c "import json,sys; print(json.dumps(json.loads(sys.stdin.read(), strict=False)))" \
+            | npx -y wrangler@4 secret put SERVICE_ACCOUNT --config wrangler.toml
           URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
           [ -n "$URL" ] || { echo "::error::Adresse du serveur introuvable"; exit 1; }
           echo "URL=$URL" >> "$GITHUB_ENV"
@@ -57,6 +59,7 @@ jobs:
           SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           cd android-app/tools && npm init -y >/dev/null && npm install firebase-admin@12 >/dev/null 2>&1
+          SA=$(printf '%s' "$SA" | python3 -c "import json,sys; print(json.dumps(json.loads(sys.stdin.read(), strict=False)))"); export SA
           node -e "
             const { initializeApp, cert } = require('firebase-admin/app');
             const { getFirestore } = require('firebase-admin/firestore');
