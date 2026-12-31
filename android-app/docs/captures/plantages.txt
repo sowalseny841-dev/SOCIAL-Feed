@@ -1,0 +1,58 @@
+--------- beginning of crash
+12-31 10:27:44.387   444   487 F libc    : Fatal signal 6 (SIGABRT), code -1 (SI_QUEUE) in tid 487 (libgoldfish-ril), pid 444 (libgoldfish-ril)
+12-31 10:27:44.439  3124  3124 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+12-31 10:27:44.439  3124  3124 F DEBUG   : Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
+12-31 10:27:44.439  3124  3124 F DEBUG   : Revision: '0'
+12-31 10:27:44.439  3124  3124 F DEBUG   : ABI: 'x86_64'
+12-31 10:27:44.449  3124  3124 F DEBUG   : Timestamp: 2026-12-31 10:27:44+0000
+12-31 10:27:44.449  3124  3124 F DEBUG   : pid: 444, tid: 487, name: libgoldfish-ril  >>> /vendor/bin/hw/libgoldfish-rild <<<
+12-31 10:27:44.449  3124  3124 F DEBUG   : uid: 1001
+12-31 10:27:44.449  3124  3124 F DEBUG   : signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------
+12-31 10:27:44.449  3124  3124 F DEBUG   : Abort message: 'Failed HIDL return status not checked. Usually this happens because of a transport error (error parceling, binder driver, or from unparceling). If you see this in code calling into "Bn" classes in for a HAL server process, then it is likely that the code there is returning transport errors there (as opposed to errors defined within its protocol). Error is: Status(EX_TRANSACTION_FAILED): 'DEAD_OBJECT: ''
+12-31 10:27:44.449  3124  3124 F DEBUG   :     rax 0000000000000000  rbx 00000000000001bc  rcx 0000755c2e6e1298  rdx 0000000000000006
+12-31 10:27:44.449  3124  3124 F DEBUG   :     r8  0000755c2e83fb60  r9  0000755c2e83fb60  r10 000075599d0ff9a0  r11 0000000000000246
+12-31 10:27:44.449  3124  3124 F DEBUG   :     r12 000075599d0ffac8  r13 0000000000000000  r14 000075599d0ff998  r15 00000000000001e7
+12-31 10:27:44.449  3124  3124 F DEBUG   :     rdi 00000000000001bc  rsi 00000000000001e7
+12-31 10:27:44.449  3124  3124 F DEBUG   :     rbp 0000000000000009  rsp 000075599d0ff988  rip 0000755c2e6e1298
+12-31 10:27:44.465  3124  3124 F DEBUG   : backtrace:
+12-31 10:27:44.465  3124  3124 F DEBUG   :       #00 pc 000000000005a298  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+24) (BuildId: edf0af8d613e7bdf6a416ec8f4edeb0d)
+12-31 10:27:44.465  3124  3124 F DEBUG   :       #01 pc 000000000005d202  /apex/com.android.runtime/lib64/bionic/libc.so (abort+194) (BuildId: edf0af8d613e7bdf6a416ec8f4edeb0d)
+12-31 10:27:44.465  3124  3124 F DEBUG   :       #02 pc 00000000000071fa  /system/lib64/liblog.so (__android_log_default_aborter+10) (BuildId: fe04dbc8d214fc65da81cacaf867b284)
+12-31 10:27:44.465  3124  3124 F DEBUG   :       #03 pc 00000000000192a0  /apex/com.android.vndk.v30/lib64/libbase.so (android::base::LogMessage::~LogMessage()+368) (BuildId: 337b8203f527bb3e912b6669fa7da0d9)
+12-31 10:27:44.465  3124  3124 F DEBUG   :       #04 pc 0000000000062955  /apex/com.android.vndk.v30/lib64/libhidlbase.so (android::hardware::details::return_status::assertOk() const+229) (BuildId: da71cc194b7dcada6764026e86ba76bd)
+12-31 10:27:44.465  3124  3124 F DEBUG   :       #05 pc 0000000000062989  /apex/com.android.vndk.v30/lib64/libhidlbase.so (android::hardware::details::return_status::~return_status()+25) (BuildId: da71cc194b7dcada6764026e86ba76bd)
+12-31 10:27:44.466  3124  3124 F DEBUG   :       #06 pc 000000000004279c  /vendor/lib64/libril-goldfish-fork.so (radio::reportPhysicalChannelConfigs(int, int, int, RIL_Errno, void*, unsigned long)+332) (BuildId: 14239d8d51dad654f5eee98d13a02890)
+12-31 10:27:44.466  3124  3124 F DEBUG   :       #07 pc 000000000002983f  /vendor/lib64/libril-goldfish-fork.so (RIL_onUnsolicitedResponse+287) (BuildId: 14239d8d51dad654f5eee98d13a02890)
+12-31 10:27:44.466  3124  3124 F DEBUG   :       #08 pc 000000000000c2d1  /vendor/lib64/libgoldfish-ril.so (onUnsolicited+737) (BuildId: 9cdd1749ded8834d965567db8e866a29)
+12-31 10:27:44.466  3124  3124 F DEBUG   :       #09 pc 000000000001218d  /vendor/lib64/libgoldfish-ril.so (readerLoop+893) (BuildId: 9cdd1749ded8834d965567db8e866a29)
+12-31 10:27:44.466  3124  3124 F DEBUG   :       #10 pc 00000000000c7d1a  /apex/com.android.runtime/lib64/bionic/libc.so (__pthread_start(void*)+58) (BuildId: edf0af8d613e7bdf6a416ec8f4edeb0d)
+12-31 10:27:44.466  3124  3124 F DEBUG   :       #11 pc 000000000005f0b7  /apex/com.android.runtime/lib64/bionic/libc.so (__start_thread+55) (BuildId: edf0af8d613e7bdf6a416ec8f4edeb0d)
+12-31 10:27:45.171   936  1027 F libc    : Fatal signal 6 (SIGABRT), code -1 (SI_QUEUE) in tid 1027 (gnss@2.0-servic), pid 936 (gnss@2.0-servic)
+12-31 10:27:45.229  3169  3169 F DEBUG   : *** *** *** *** *** *** *** *** *** *** *** *** *** *** *** ***
+12-31 10:27:45.229  3169  3169 F DEBUG   : Build fingerprint: 'google/sdk_gphone_x86_64/generic_x86_64_arm64:11/RSR1.240422.006/12134477:userdebug/dev-keys'
+12-31 10:27:45.229  3169  3169 F DEBUG   : Revision: '0'
+12-31 10:27:45.229  3169  3169 F DEBUG   : ABI: 'x86_64'
+12-31 10:27:45.230  3169  3169 F DEBUG   : Timestamp: 2026-12-31 10:27:45+0000
+12-31 10:27:45.230  3169  3169 F DEBUG   : pid: 936, tid: 1027, name: gnss@2.0-servic  >>> /vendor/bin/hw/android.hardware.gnss@2.0-service.ranchu <<<
+12-31 10:27:45.230  3169  3169 F DEBUG   : uid: 1021
+12-31 10:27:45.230  3169  3169 F DEBUG   : signal 6 (SIGABRT), code -1 (SI_QUEUE), fault addr --------
+12-31 10:27:45.230  3169  3169 F DEBUG   : Abort message: 'Failed HIDL return status not checked. Usually this happens because of a transport error (error parceling, binder driver, or from unparceling). If you see this in code calling into "Bn" classes in for a HAL server process, then it is likely that the code there is returning transport errors there (as opposed to errors defined within its protocol). Error is: Status(EX_TRANSACTION_FAILED): 'DEAD_OBJECT: ''
+12-31 10:27:45.230  3169  3169 F DEBUG   :     rax 0000000000000000  rbx 00000000000003a8  rcx 000070a78d1e8298  rdx 0000000000000006
+12-31 10:27:45.230  3169  3169 F DEBUG   :     r8  000070a78d53fb60  r9  000070a78d53fb60  r10 000070a4fcfed8d0  r11 0000000000000246
+12-31 10:27:45.230  3169  3169 F DEBUG   :     r12 000070a4fcfed9f8  r13 000070a4fcfedac6  r14 000070a4fcfed8c8  r15 0000000000000403
+12-31 10:27:45.230  3169  3169 F DEBUG   :     rdi 00000000000003a8  rsi 0000000000000403
+12-31 10:27:45.230  3169  3169 F DEBUG   :     rbp 000000000000000b  rsp 000070a4fcfed8b8  rip 000070a78d1e8298
+12-31 10:27:45.232  3169  3169 F DEBUG   : backtrace:
+12-31 10:27:45.232  3169  3169 F DEBUG   :       #00 pc 000000000005a298  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+24) (BuildId: edf0af8d613e7bdf6a416ec8f4edeb0d)
+12-31 10:27:45.232  3169  3169 F DEBUG   :       #01 pc 000000000005d202  /apex/com.android.runtime/lib64/bionic/libc.so (abort+194) (BuildId: edf0af8d613e7bdf6a416ec8f4edeb0d)
+12-31 10:27:45.232  3169  3169 F DEBUG   :       #02 pc 00000000000071fa  /system/lib64/liblog.so (__android_log_default_aborter+10) (BuildId: fe04dbc8d214fc65da81cacaf867b284)
+12-31 10:27:45.232  3169  3169 F DEBUG   :       #03 pc 00000000000192a0  /apex/com.android.vndk.v30/lib64/libbase.so (android::base::LogMessage::~LogMessage()+368) (BuildId: 337b8203f527bb3e912b6669fa7da0d9)
+12-31 10:27:45.232  3169  3169 F DEBUG   :       #04 pc 0000000000062955  /apex/com.android.vndk.v30/lib64/libhidlbase.so (android::hardware::details::return_status::assertOk() const+229) (BuildId: da71cc194b7dcada6764026e86ba76bd)
+12-31 10:27:45.232  3169  3169 F DEBUG   :       #05 pc 0000000000062989  /apex/com.android.vndk.v30/lib64/libhidlbase.so (android::hardware::details::return_status::~return_status()+25) (BuildId: da71cc194b7dcada6764026e86ba76bd)
+12-31 10:27:45.232  3169  3169 F DEBUG   :       #06 pc 000000000000beda  /vendor/bin/hw/android.hardware.gnss@2.0-service.ranchu (goldfish::DataSink::gnssSvStatus(android::hardware::hidl_vec<android::hardware::gnss::V2_0::IGnssCallback::GnssSvInfo> const&) const+74) (BuildId: 78d5859ec0edc4f72807d4bd05d77859)
+12-31 10:27:45.232  3169  3169 F DEBUG   :       #07 pc 000000000000bbbe  /vendor/bin/hw/android.hardware.gnss@2.0-service.ranchu (goldfish::GnssHwListener::parseGPGGA(char const*, char const*, android::hardware::gnss::V2_0::ElapsedRealtime const&)+478) (BuildId: 78d5859ec0edc4f72807d4bd05d77859)
+12-31 10:27:45.232  3169  3169 F DEBUG   :       #08 pc 000000000000b3e0  /vendor/bin/hw/android.hardware.gnss@2.0-service.ranchu (goldfish::GnssHwListener::consume(char)+448) (BuildId: 78d5859ec0edc4f72807d4bd05d77859)
+12-31 10:27:45.232  3169  3169 F DEBUG   :       #09 pc 000000000000adcd  /vendor/bin/hw/android.hardware.gnss@2.0-service.ranchu (goldfish::GnssHwConn::workerThread(int, int, goldfish::DataSink const*)+525) (BuildId: 78d5859ec0edc4f72807d4bd05d77859)
+12-31 10:27:45.232  3169  3169 F DEBUG   :       #10 pc 000000000000b18e  /vendor/bin/hw/android.hardware.gnss@2.0-service.ranchu (void* std::__1::__thread_proxy<std::__1::tuple<std::__1::unique_ptr<std::__1::__thread_struct, std::__1::default_delete<std::__1::__thread_struct> >, goldfish::GnssHwConn::GnssHwConn(goldfish::DataSink const*)::$_0> >(void*)+62) (BuildId: 78d5859ec0edc4f72807d4bd05d77859)
+12-31 10:27:45.233  3169  3169 F DEBUG   :       #11 pc 00000000000c7d1a  /apex/com.android.runtime/lib64/bionic/libc.so (__pthread_start(void*)+58) (BuildId: edf0af8d613e7bdf6a416ec8f4edeb0d)
+12-31 10:27:45.233  3169  3169 F DEBUG   :       #12 pc 000000000005f0b7  /apex/com.android.runtime/lib64/bionic/libc.so (__start_thread+55) (BuildId: edf0af8d613e7bdf6a416ec8f4edeb0d)
