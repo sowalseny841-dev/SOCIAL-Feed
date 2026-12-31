@@ -76,8 +76,8 @@ Night mode: no
   ✓ à l'écran : Accompagnement djembé
   ✓ autocollant affiché à sa place, style verre sombre
   ✓ musique de la story jouée
-    12-31 10:47:45.057  7207  7207 I StoryMusic: autocollant : 500,750 style 1
-    12-31 10:47:45.139  7207  7207 I StoryMusic: lecture : iNxbjas6oN8PJOa5VPDi
+    12-31 11:50:30.704  5897  5897 I StoryMusic: autocollant : 500,750 style 1
+    12-31 11:50:30.898  5897  5897 I StoryMusic: lecture : MDyqGROm59WCxlPV8eOI
 ▶ 20d. Appel de groupe avec un 2e participant (Mamadou, via le relais TURN)
   ✓ à l'écran : Appel de groupe
   ✓ à l'écran : Football Guinée
@@ -89,16 +89,19 @@ Night mode: no
     --------- beginning of main
     --------- beginning of system
     --------- beginning of kernel
-    12-31 10:48:17.133  7207  7207 I Calls   : appel de groupe : active, participants [aminata, mamadou]
-    12-31 10:48:17.218  7207  7207 I Calls   : offre reçue de mamadou
-    12-31 10:48:17.389  7207  7207 I Calls   : réponse envoyée à mamadou
-    12-31 10:48:17.423  7207 14971 I Calls   : appel de groupe connecté avec mamadou
-    12-31 10:48:45.664  7207  7207 I Calls   : fin de l'appel de groupe : quitté
+    12-31 11:51:03.396  5897  5897 I Calls   : appel de groupe : active, participants [aminata, mamadou]
+    12-31 11:51:03.515  5897  5897 I Calls   : offre reçue de mamadou
+    12-31 11:51:03.743  5897  5897 I Calls   : réponse envoyée à mamadou
+    12-31 11:51:03.773  5897 14090 I Calls   : appel de groupe connecté avec mamadou
+    12-31 11:51:31.932  5897  5897 I Calls   : fin de l'appel de groupe : quitté
 ▶ 20e. Appel privé : Mamadou décroche
   ✓ appel privé connecté (Mamadou a décroché)
 ▶ 20f. Économies : photos gardées sur le téléphone après redémarrage
   ✓ à l'écran : Photo 2 sur 4
   ✓ photos relues depuis le téléphone (aucune lecture Firestore, aucune donnée mobile)
+▶ 20g. Économies : onglet revu sans relecture, discussion limitée aux derniers messages
+  ✓ onglet « Pour vous » repris de la mémoire (aucune lecture)
+  ✓ à l'écran : Pour vous
 ▶ 20. Profil et réglages
   ✓ à l'écran : Modifier le profil
   ✓ à l'écran : Voir les abonnés
@@ -136,22 +139,22 @@ Plantages : 0
   ✓ fil : le champion est annoncé dans une publication
 PARCOURS COMPLET VÉRIFIÉ
 ── Journal du 2e participant (Mamadou robot) ──
-10:25:33 PAIR: connecté comme mamadou
-10:48:17 PAIR: appel de groupe dans Football Guinée — je rejoins
-10:48:17 PAIR: offre envoyée à aminata
-10:48:17 PAIR: appel de groupe avec aminata état connecting
-10:48:17 PAIR: réponse reçue de aminata
-10:48:17 PAIR: appel de groupe avec aminata état connected
-10:48:17 PAIR: appel de groupe avec aminata CONNECTÉ
-10:48:17 PAIR: appel de groupe avec aminata état connected
-10:48:17 PAIR: appel de groupe avec aminata CONNECTÉ
-10:48:45 PAIR: appel de groupe avec aminata état connected
-10:48:45 PAIR: appel de groupe avec aminata CONNECTÉ
-10:49:03 PAIR: appel de groupe avec aminata état failed
-10:49:18 PAIR: appel privé de Aminata Diallo — je décroche
-10:49:18 PAIR: appel privé état new
-10:49:18 PAIR: réponse envoyée
-10:49:18 PAIR: appel privé état connected
-10:49:18 PAIR: appel privé CONNECTÉ
-10:49:39 PAIR: appel privé terminé
-10:49:39 PAIR: appel privé état closed
+11:28:43 PAIR: connecté comme mamadou
+11:51:04 PAIR: appel de groupe dans Football Guinée — je rejoins
+11:51:04 PAIR: offre envoyée à aminata
+11:51:04 PAIR: appel de groupe avec aminata état connecting
+11:51:04 PAIR: réponse reçue de aminata
+11:51:04 PAIR: appel de groupe avec aminata état connected
+11:51:04 PAIR: appel de groupe avec aminata CONNECTÉ
+11:51:04 PAIR: appel de groupe avec aminata état connected
+11:51:04 PAIR: appel de groupe avec aminata CONNECTÉ
+11:51:32 PAIR: appel de groupe avec aminata état connected
+11:51:32 PAIR: appel de groupe avec aminata CONNECTÉ
+11:51:50 PAIR: appel de groupe avec aminata état failed
+11:52:05 PAIR: appel privé de Aminata Diallo — je décroche
+11:52:05 PAIR: appel privé état new
+11:52:05 PAIR: réponse envoyée
+11:52:05 PAIR: appel privé état connected
+11:52:05 PAIR: appel privé CONNECTÉ
+11:52:26 PAIR: appel privé terminé
+11:52:26 PAIR: appel privé état closed
