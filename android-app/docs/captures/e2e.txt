@@ -76,42 +76,25 @@ Night mode: no
   ✓ à l'écran : Accompagnement djembé
   ✓ autocollant affiché à sa place, style verre sombre
   ✓ musique de la story jouée
-    12-30 23:39:30.857  6120  6120 I StoryMusic: autocollant : 500,750 style 1
-    12-30 23:39:31.030  6120  6120 I StoryMusic: lecture : pL5CG8AFsSne32XeRoSy
+    12-31 00:11:35.425  6772  6772 I StoryMusic: autocollant : 500,750 style 1
+    12-31 00:11:35.522  6772  6772 I StoryMusic: lecture : 8Krdz3NEkYG5fmivyV8S
 ▶ 20d. Appel de groupe avec un 2e participant (Mamadou, via le relais TURN)
   ✓ à l'écran : Appel de groupe
   ✓ à l'écran : Football Guinée
   ✓ à l'écran : Vous
   ✓ à l'écran : Mamadou Bah
-  ✗ absent de l'écran : 2 participants
+  ✓ à l'écran : 2 participants
   ✓ appel de groupe connecté à Mamadou (son direct par le relais)
-introuvable : Quitter l'appel
   ✓ à l'écran : Football Guinée
-    12-30 23:40:06.766 14432 14432 F DEBUG   :       #75 pc 000000000018424c  /apex/com.android.art/lib64/libart.so (art_quick_to_interpreter_bridge+140) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.766 14432 14432 F DEBUG   :       #76 pc 0000000000179016  /apex/com.android.art/lib64/libart.so (art_quick_invoke_static_stub+806) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.766 14432 14432 F DEBUG   :       #77 pc 000000000020baa1  /apex/com.android.art/lib64/libart.so (art::ArtMethod::Invoke(art::Thread*, unsigned int*, unsigned int, art::JValue*, char const*)+257) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.766 14432 14432 F DEBUG   :       #78 pc 000000000062bdb6  /apex/com.android.art/lib64/libart.so (art::InvokeMethod(art::ScopedObjectAccessAlreadyRunnable const&, _jobject*, _jobject*, _jobject*, unsigned long)+5494) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.766 14432 14432 F DEBUG   :       #79 pc 000000000058a298  /apex/com.android.art/lib64/libart.so (art::Method_invoke(_JNIEnv*, _jobject*, _jobject*, _jobjectArray*)+56) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.766 14432 14432 F DEBUG   :       #80 pc 000000000008cffe  /apex/com.android.art/javalib/x86_64/boot.oat (art_jni_trampoline+222) (BuildId: 063a75624879be7d4274ea340748b04abbd86b8d)
-    12-30 23:40:06.766 14432 14432 F DEBUG   :       #81 pc 0000000000178cb4  /apex/com.android.art/lib64/libart.so (art_quick_invoke_stub+756) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.766 14432 14432 F DEBUG   :       #82 pc 000000000020ba92  /apex/com.android.art/lib64/libart.so (art::ArtMethod::Invoke(art::Thread*, unsigned int*, unsigned int, art::JValue*, char const*)+242) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.766 14432 14432 F DEBUG   :       #83 pc 00000000003a7ad5  /apex/com.android.art/lib64/libart.so (art::interpreter::ArtInterpreterToCompiledCodeBridge(art::Thread*, art::ArtMethod*, art::ShadowFrame*, unsigned short, art::JValue*)+357) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.766 14432 14432 F DEBUG   :       #84 pc 000000000039c414  /apex/com.android.art/lib64/libart.so (bool art::interpreter::DoCall<false, false>(art::ArtMethod*, art::Thread*, art::ShadowFrame&, art::Instruction const*, unsigned short, art::JValue*)+1252) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.766 14432 14432 F DEBUG   :       #85 pc 000000000078a882  /apex/com.android.art/lib64/libart.so (MterpInvokeVirtual+1026) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.766 14432 14432 F DEBUG   :       #86 pc 0000000000162f99  /apex/com.android.art/lib64/libart.so (mterp_op_invoke_virtual+25) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.767 14432 14432 F DEBUG   :       #87 pc 0000000000449626  /system/framework/framework.jar (offset 0x125d000) (com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run+22)
-    12-30 23:40:06.767 14432 14432 F DEBUG   :       #88 pc 0000000000392b7f  /apex/com.android.art/lib64/libart.so (art::interpreter::Execute(art::Thread*, art::CodeItemDataAccessor const&, art::ShadowFrame&, art::JValue, bool, bool) (.llvm.17093650825981166841)+335) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.767 14432 14432 F DEBUG   :       #89 pc 00000000007765af  /apex/com.android.art/lib64/libart.so (artQuickToInterpreterBridge+1103) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.767 14432 14432 F DEBUG   :       #90 pc 000000000018424c  /apex/com.android.art/lib64/libart.so (art_quick_to_interpreter_bridge+140) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.767 14432 14432 F DEBUG   :       #91 pc 00000000008e6dd7  /system/framework/x86_64/boot-framework.oat (com.android.internal.os.ZygoteInit.main+2039) (BuildId: 9ae0dca73129fa9275af95cba6a7cdde25868e76)
-    12-30 23:40:06.767 14432 14432 F DEBUG   :       #92 pc 0000000000179016  /apex/com.android.art/lib64/libart.so (art_quick_invoke_static_stub+806) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.767 14432 14432 F DEBUG   :       #93 pc 000000000020baa1  /apex/com.android.art/lib64/libart.so (art::ArtMethod::Invoke(art::Thread*, unsigned int*, unsigned int, art::JValue*, char const*)+257) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.767 14432 14432 F DEBUG   :       #94 pc 0000000000629591  /apex/com.android.art/lib64/libart.so (art::JValue art::InvokeWithVarArgs<art::ArtMethod*>(art::ScopedObjectAccessAlreadyRunnable const&, _jobject*, art::ArtMethod*, __va_list_tag*)+465) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.767 14432 14432 F DEBUG   :       #95 pc 00000000004deb49  /apex/com.android.art/lib64/libart.so (art::JNI<true>::CallStaticVoidMethodV(_JNIEnv*, _jclass*, _jmethodID*, __va_list_tag*)+665) (BuildId: 7fbaf2a1a3317bd634b00eb90e32291e)
-    12-30 23:40:06.767 14432 14432 F DEBUG   :       #96 pc 00000000000ad0e4  /system/lib64/libandroid_runtime.so (_JNIEnv::CallStaticVoidMethod(_jclass*, _jmethodID*, ...)+164) (BuildId: 84eb9c8bad06a5ac4720d16d40f66380)
-    12-30 23:40:06.767 14432 14432 F DEBUG   :       #97 pc 00000000000b5591  /system/lib64/libandroid_runtime.so (android::AndroidRuntime::start(char const*, android::Vector<android::String8> const&, bool)+865) (BuildId: 84eb9c8bad06a5ac4720d16d40f66380)
-    12-30 23:40:06.767 14432 14432 F DEBUG   :       #98 pc 0000000000004160  /system/bin/app_process64 (main+1616) (BuildId: ce3cc65283f87cf0181925988a809dbd)
-    12-30 23:40:06.767 14432 14432 F DEBUG   :       #99 pc 00000000000507c8  /apex/com.android.runtime/lib64/bionic/libc.so (__libc_init+104) (BuildId: edf0af8d613e7bdf6a416ec8f4edeb0d)
+    --------- beginning of kernel
+    --------- beginning of main
+    --------- beginning of system
+    12-31 00:12:07.783  6772  6772 I Calls   : appel de groupe : active, participants [aminata]
+    12-31 00:12:07.843  6772  6772 I Calls   : appel de groupe : active, participants [aminata, mamadou]
+    12-31 00:12:07.923  6772  6772 I Calls   : offre reçue de mamadou
+    12-31 00:12:08.107  6772  6772 I Calls   : réponse envoyée à mamadou
+    12-31 00:12:08.138  6772 14733 I Calls   : appel de groupe connecté avec mamadou
+    12-31 00:12:36.354  6772  6772 I Calls   : fin de l'appel de groupe : quitté
 ▶ 20e. Appel privé : Mamadou décroche
   ✓ appel privé connecté (Mamadou a décroché)
 ▶ 20. Profil et réglages
@@ -151,21 +134,22 @@ Plantages : 0
   ✓ fil : le champion est annoncé dans une publication
 PARCOURS COMPLET VÉRIFIÉ
 ── Journal du 2e participant (Mamadou robot) ──
-23:17:38 PAIR: connecté comme mamadou
-23:40:04 PAIR: appel de groupe dans Football Guinée — je rejoins
-23:40:04 PAIR: offre envoyée à aminata
-23:40:04 PAIR: appel de groupe avec aminata état connecting
-23:40:04 PAIR: réponse reçue de aminata
-23:40:04 PAIR: appel de groupe avec aminata état connected
-23:40:04 PAIR: appel de groupe avec aminata CONNECTÉ
-23:40:04 PAIR: appel de groupe avec aminata état connected
-23:40:04 PAIR: appel de groupe avec aminata CONNECTÉ
-23:40:15 PAIR: appel de groupe avec aminata état disconnected
-23:40:25 PAIR: appel de groupe avec aminata état failed
-23:41:15 PAIR: appel privé de Aminata Diallo — je décroche
-23:41:15 PAIR: appel privé état new
-23:41:16 PAIR: réponse envoyée
-23:41:16 PAIR: appel privé état connected
-23:41:16 PAIR: appel privé CONNECTÉ
-23:41:36 PAIR: appel privé terminé
-23:41:36 PAIR: appel privé état closed
+23:49:46 PAIR: connecté comme mamadou
+00:12:08 PAIR: appel de groupe dans Football Guinée — je rejoins
+00:12:08 PAIR: offre envoyée à aminata
+00:12:08 PAIR: appel de groupe avec aminata état connecting
+00:12:08 PAIR: réponse reçue de aminata
+00:12:08 PAIR: appel de groupe avec aminata état connected
+00:12:08 PAIR: appel de groupe avec aminata CONNECTÉ
+00:12:08 PAIR: appel de groupe avec aminata état connected
+00:12:08 PAIR: appel de groupe avec aminata CONNECTÉ
+00:12:37 PAIR: appel de groupe avec aminata état connected
+00:12:37 PAIR: appel de groupe avec aminata CONNECTÉ
+00:12:54 PAIR: appel de groupe avec aminata état failed
+00:13:09 PAIR: appel privé de Aminata Diallo — je décroche
+00:13:09 PAIR: appel privé état new
+00:13:10 PAIR: réponse envoyée
+00:13:10 PAIR: appel privé état connected
+00:13:10 PAIR: appel privé CONNECTÉ
+00:13:30 PAIR: appel privé terminé
+00:13:30 PAIR: appel privé état closed
