@@ -68,7 +68,7 @@ object Avatars {
     }
 
     /** Affiche la photo [url] de [uid] (repère « fs: » ou adresse web) en rond dans [view]. */
-    fun load(view: ImageView, uid: String, url: String, placeholder: Int, onMissing: (() -> Unit)? = null, saver: Boolean = false) {
+    fun load(view: ImageView, uid: String, url: String, placeholder: Int, saver: Boolean = false, onMissing: (() -> Unit)? = null) {
         if (!url.startsWith(PREFIX)) {
             view.tag = "$uid/$url"
             Glide.with(view).load(url).diskCacheStrategy(DiskCacheStrategy.ALL).circleCrop()
