@@ -110,9 +110,16 @@ object Social {
     suspend fun isFollowing(other: String): Boolean =
         uid.isNotEmpty() && user(uid).collection("following").document(other).get().await().exists()
 
-    suspend fun followingIds(): List<String> =
-        if (uid.isEmpty()) emptyList()
-        else user(uid).collection("following").limit(1000).get().await().documents.map { it.id }
+    // Liste gardée 5 min (fil, stories, suggestions la demandent souvent : jusqu'à 1000 lectures chaque fois)
+    private var followingCache: Triple<String, Long, List<String>>? = null
+
+    suspend fun followingIds(): List<String> {
+        if (uid.isEmpty()) return emptyList()
+        followingCache?.let { (who, at, ids) -> if (who == uid && System.currentTimeMillis() - at < 300_000) return ids }
+        val ids = user(uid).collection("following").limit(1000).get().await().documents.map { it.id }
+        followingCache = Triple(uid, System.currentTimeMillis(), ids)
+        return ids
+    }
 
     /** Les deux documents sont écrits ensemble : les règles Firestore l'exigent. */
     suspend fun follow(other: Person) {
@@ -125,6 +132,7 @@ object Social {
             .set(user(other.uid).collection("followers").document(uid), mapOf(
                 "userId" to uid, "username" to me.username, "displayName" to me.displayName, "createdAt" to now))
             .commit().await()
+        followingCache = null
     }
 
     suspend fun unfollow(other: String) {
@@ -132,6 +140,7 @@ object Social {
             .delete(user(uid).collection("following").document(other))
             .delete(user(other).collection("followers").document(uid))
             .commit().await()
+        followingCache = null
     }
 
     /** @param sub "followers" ou "following" */

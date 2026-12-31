@@ -169,11 +169,14 @@ class FeedViewModel : ViewModel() {
         )
     } catch (e: Exception) { null }
 
-    private suspend fun fetchLikes(source: Source): Set<String> {
+    /** Parmi [ids], les publications que j'aime (au plus 20 lectures par page, au lieu de tous mes j'aime). */
+    private suspend fun fetchLikes(ids: List<String>, source: Source): Set<String> {
         val uid = currentUserId
-        if (uid.isEmpty()) return emptySet()
-        return db.collection("userLikes").document(uid).collection("likedPosts")
-            .get(source).await().documents.map { it.id }.toSet()
+        if (uid.isEmpty() || ids.isEmpty()) return emptySet()
+        val col = db.collection("userLikes").document(uid).collection("likedPosts")
+        return ids.distinct().chunked(30).flatMap { chunk ->
+            col.whereIn(com.google.firebase.firestore.FieldPath.documentId(), chunk).get(source).await().documents.map { it.id }
+        }.toSet()
     }
 
     /**
@@ -187,12 +190,13 @@ class FeedViewModel : ViewModel() {
             _loading.value = true
             try {
                 if (_posts.value.isEmpty()) runCatching {
-                    likedIds = fetchLikes(Source.CACHE)
-                    val cached = fetchDocs(null, Source.CACHE).mapNotNull(::toPost)
+                    val cachedDocs = fetchDocs(null, Source.CACHE)
+                    likedIds = runCatching { fetchLikes(cachedDocs.map { it.id }, Source.CACHE) }.getOrDefault(emptySet())
+                    val cached = cachedDocs.mapNotNull(::toPost)
                     if (cached.isNotEmpty() && requested == mode to profileId && _posts.value.isEmpty()) _posts.value = cached
                 }
-                likedIds = runCatching { fetchLikes(Source.DEFAULT) }.getOrDefault(likedIds)
                 val docs = fetchDocs(null, Source.DEFAULT)
+                likedIds = runCatching { fetchLikes(docs.map { it.id }, Source.DEFAULT) }.getOrDefault(likedIds)
                 // Ignorer une réponse arrivée après un changement d'onglet
                 if (requested == mode to profileId) {
                     _posts.value = docs.mapNotNull(::toPost)
@@ -218,6 +222,7 @@ class FeedViewModel : ViewModel() {
             try {
                 val docs = fetchDocs(before, Source.DEFAULT)
                 if (requested != mode to profileId) return@launch
+                likedIds = likedIds + runCatching { fetchLikes(docs.map { it.id }, Source.DEFAULT) }.getOrDefault(emptySet())
                 val known = _posts.value.map { it.id }.toSet()
                 _posts.value = _posts.value + docs.mapNotNull(::toPost).filter { it.id !in known }
                 cursor = docs.lastOrNull()?.getTimestamp("createdAt") ?: cursor
@@ -547,8 +552,12 @@ class MainActivity : AppCompatActivity() {
         }
         lifecycleScope.launch { Social.recordActive() }
         lifecycleScope.launch { runCatching { SearchKeys.backfill(this@MainActivity) } }
-        refreshStories()
-        refreshNotifBadge()
+        val now = System.currentTimeMillis()
+        if (now - lastTopRefresh > 180_000) {
+            lastTopRefresh = now
+            refreshStories()
+        }
+        refreshNotifBadge() // 3 comptages seulement : la pastille reste juste au retour des notifications
         showMyAvatar()
     }
 
@@ -649,6 +658,9 @@ class MainActivity : AppCompatActivity() {
         binding.rvFeed.recycledViewPool.setMaxRecycledViews(0, 10)
 
         binding.swipeRefresh.setOnRefreshListener {
+            lastTopRefresh = System.currentTimeMillis()
+            refreshStories()
+            refreshNotifBadge()
             viewModel.loadPosts()
         }
         // Fil par pages : on charge la suite à 5 publications de la fin
@@ -763,6 +775,8 @@ class MainActivity : AppCompatActivity() {
         runCatching { takeStoryPicture.launch(uri) }
             .onFailure { com.socialfeed.app.groups.GroupUi.toast(this, "Aucun appareil photo disponible") }
     }
+
+    private var lastTopRefresh = 0L
 
     /** Barre des stories (photo choisie avec le même sélecteur que les publications). */
     private fun refreshStories() = Stories.bindBar(this, header.storyBar) { cb ->

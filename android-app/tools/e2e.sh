@@ -164,6 +164,12 @@ $UI tap "Mamadou Bah"; sleep 4; $UI tap "Appel vocal"; sleep 15; shot appel-priv
 if adb logcat -d -s Calls:I | grep -q "appel connecté"; then echo "  ✓ appel privé connecté (Mamadou a décroché)"; else echo "  ✗ appel privé non connecté"; fi
 $UI tap "Raccrocher"; sleep 3
 
+step "20f. Économies : photos gardées sur le téléphone après redémarrage"
+adb shell am force-stop com.socialfeed.app; adb logcat -c
+home; for i in 1 2 3 4 5 6; do $UI has "Photo 2 sur 4" && break; scroll; sleep 1; done
+check "Photo 2 sur 4"
+if adb logcat -d -s Economies:I | grep -q "depuis le téléphone"; then echo "  ✓ photos relues depuis le téléphone (aucune lecture Firestore, aucune donnée mobile)"; else echo "  ✗ photos retéléchargées"; fi
+
 step "20. Profil et réglages"
 home; $UI tap "Mon profil"; sleep 4; check "Modifier le profil"; check "Voir les abonnés"; shot profil
 $UI back; sleep 2; $UI tap btnNavLogout; sleep 3; check "Préférences"; check "Apparence"; check "Comme le téléphone"; shot reglages

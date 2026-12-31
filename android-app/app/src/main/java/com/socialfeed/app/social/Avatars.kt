@@ -76,11 +76,13 @@ object Avatars {
         val key = "$uid/$url"
         view.tag = key
         cache.get(key)?.let { show(view, it, placeholder); return }
+        com.socialfeed.app.services.DiskCache.get("avatar_$key")?.let { cache.put(key, it); show(view, it, placeholder); return }
         view.setImageResource(placeholder)
         doc(uid).get().addOnSuccessListener { d ->
             val bytes = d.getBlob("data")?.toBytes()
             if (bytes == null) { if (view.tag == key) onMissing?.invoke(); return@addOnSuccessListener }
             cache.put(key, bytes)
+            com.socialfeed.app.services.DiskCache.put("avatar_$key", bytes)
             if (view.tag == key) show(view, bytes, placeholder)
         }.addOnFailureListener { if (view.tag == key) onMissing?.invoke() }
     }

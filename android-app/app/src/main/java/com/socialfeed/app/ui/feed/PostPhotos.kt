@@ -41,12 +41,22 @@ object PostPhotos {
     /** Octets de la photo n° [i] (mémoire, sinon Firestore). */
     suspend fun fetch(postId: String, i: Int): ByteArray? {
         cache.get(key(postId, i))?.let { return it }
+        disk(key(postId, i))?.let { android.util.Log.i("Economies", "photo lue depuis le téléphone"); cache.put(key(postId, i), it); return it }
         val bytes = runCatching {
             val data = doc(postId, i).get().await().getString("data").orEmpty()
             android.util.Base64.decode(data.substringAfter("base64,"), android.util.Base64.DEFAULT)
         }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return null
         cache.put(key(postId, i), bytes)
+        saveDisk(key(postId, i), bytes)
         return bytes
+    }
+
+    // Disque : lecture et écriture hors du fil principal
+    private suspend fun disk(k: String) = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        com.socialfeed.app.services.DiskCache.get("post_$k")
+    }
+    private fun saveDisk(k: String, bytes: ByteArray) {
+        scope.launch(Dispatchers.IO) { com.socialfeed.app.services.DiskCache.put("post_$k", bytes) }
     }
 
     /**
@@ -221,15 +231,11 @@ object PostPhotos {
         view.setImageDrawable(null)
         view.setBackgroundColor(view.context.getColor(R.color.line))
         scope.launch {
-            val bytes = runCatching {
-                val data = doc(postId).get().await().getString("data").orEmpty()
-                android.util.Base64.decode(data.substringAfter("base64,"), android.util.Base64.DEFAULT)
-            }.getOrNull()
-            if (bytes == null || bytes.isEmpty()) {
+            val bytes = fetch(postId, 0)
+            if (bytes == null) {
                 if (view.tag == postId) view.visibility = View.GONE
                 return@launch
             }
-            cache.put(postId, bytes)
             if (view.tag == postId) show(view, bytes)
         }
     }
