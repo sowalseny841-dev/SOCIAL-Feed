@@ -183,19 +183,20 @@ object Social {
     )
 
     suspend fun notifications(): List<Notif> = coroutineScope {
+        // 10 par type, les 30 plus récentes affichées (avant : jusqu'à 90 lectures à chaque ouverture)
         val me = uid
         val likes = async {
             db.collectionGroup("likes").whereEqualTo("postOwnerId", me)
-                .orderBy("createdAt", Query.Direction.DESCENDING).limit(30).get().await().documents
+                .orderBy("createdAt", Query.Direction.DESCENDING).limit(10).get().await().documents
                 .map { Notif("like", it.getString("userId").orEmpty(), it.getString("displayName").orEmpty(), it.getString("username").orEmpty(), it.reference.parent.parent?.id.orEmpty(), "", it.getTimestamp("createdAt")) }
         }
         val comments = async {
             db.collectionGroup("comments").whereEqualTo("postOwnerId", me)
-                .orderBy("createdAt", Query.Direction.DESCENDING).limit(30).get().await().documents
+                .orderBy("createdAt", Query.Direction.DESCENDING).limit(10).get().await().documents
                 .map { Notif("comment", it.getString("userId").orEmpty(), it.getString("displayName").orEmpty(), it.getString("username").orEmpty(), it.reference.parent.parent?.id.orEmpty(), it.getString("content").orEmpty(), it.getTimestamp("createdAt")) }
         }
         val follows = async {
-            user(me).collection("followers").orderBy("createdAt", Query.Direction.DESCENDING).limit(30).get().await().documents
+            user(me).collection("followers").orderBy("createdAt", Query.Direction.DESCENDING).limit(10).get().await().documents
                 .map { Notif("follow", it.id, it.getString("displayName").orEmpty(), it.getString("username").orEmpty(), "", "", it.getTimestamp("createdAt")) }
         }
         (runCatching { likes.await() }.getOrDefault(emptyList()) +

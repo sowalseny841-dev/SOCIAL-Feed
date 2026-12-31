@@ -311,6 +311,12 @@ class TournamentActivity : TournamentBase() {
             setImageResource(R.drawable.ic_l_more); setColorFilter(getColor(R.color.white)); background = null
             contentDescription = "Plus d'actions"; setOnClickListener { v -> actionsMenu(v) }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
+    }
+
+    // Écoute seulement quand l'écran est visible (avant : jusqu'à sa fermeture, même appli en arrière-plan)
+    override fun onStart() {
+        super.onStart()
+        if (subs.isNotEmpty() || !::tid.isInitialized) return
         subs += TournamentRepository.ref(tid).addSnapshotListener { s, _ -> if (s != null && s.exists()) { t = Tournament.from(s); render() } }
         subs += TournamentRepository.teams(tid).addSnapshotListener { s, _ ->
             if (s != null) { teams = s.documents.map { Team.from(it) }.sortedBy { it.name.lowercase() }; render() }
@@ -324,7 +330,7 @@ class TournamentActivity : TournamentBase() {
         }
     }
 
-    override fun onDestroy() { subs.forEach { it.remove() }; super.onDestroy() }
+    override fun onStop() { subs.forEach { it.remove() }; subs.clear(); super.onStop() }
 
     private fun render() {
         val t = t ?: return

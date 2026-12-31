@@ -68,7 +68,7 @@ object Stories {
     suspend fun load(): List<List<Story>> {
         val now = Timestamp.now()
         val docs = col().whereGreaterThan("expiresAt", now).orderBy("expiresAt", Query.Direction.ASCENDING)
-            .limit(150).get().await().documents
+            .limit(60).get().await().documents   // informations seulement (avant 150) ; la photo à l'ouverture
         val blocked = runCatching { com.socialfeed.app.safety.Safety.blocked().first().map { it.uid } }
             .getOrDefault(emptyList()).toSet()
         val following = runCatching { Social.followingIds() }.getOrDefault(emptyList()).toSet()
@@ -194,21 +194,10 @@ object Stories {
         if (s.kind == "photo") {
             val img = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
             card.addView(img, FrameLayout.LayoutParams(-1, -1))
-            // Économie de données : pas d'aperçu, la photo ne se charge qu'à l'ouverture
-            if (!DataSaver.isOn(ctx)) {
-                val cached = previews.get(s.id)
-                if (cached != null) Glide.with(activity).load(cached).centerCrop().into(img)
-                else activity.lifecycleScope.launch {
-                    val bytes = runCatching {
-                        val data = col().document(s.id).collection("media").document("photo").get().await().getString("data").orEmpty()
-                        android.util.Base64.decode(data.substringAfter("base64,"), android.util.Base64.DEFAULT)
-                    }.getOrNull()
-                    if (bytes != null && bytes.isNotEmpty()) {
-                        previews.put(s.id, bytes)
-                        if (!activity.isDestroyed) Glide.with(activity).load(bytes).centerCrop().into(img)
-                    }
-                }
-            }
+            // La photo ne se télécharge qu'à l'ouverture : la barre montre l'aperçu seulement s'il est déjà sur le téléphone
+            val cached = previews.get(s.id) ?: com.socialfeed.app.services.DiskCache.get("story_${s.id}")
+            if (cached != null) Glide.with(activity).load(cached).centerCrop().into(img)
+            else { img.scaleType = ImageView.ScaleType.CENTER; img.setImageResource(R.drawable.ic_l_image); img.setColorFilter(0xCCFFFFFF.toInt()) }
         } else if (s.text.isNotBlank()) {
             card.addView(TextView(ctx).apply {
                 text = s.text
@@ -461,6 +450,9 @@ object Stories {
     /** Mes stories expirées : supprimées (et leur photo). */
     private suspend fun cleanupMine() {
         if (me.isEmpty()) return
+        // Au plus une fois par jour (avant : à chaque affichage de la barre, jusqu'à 50 lectures)
+        if (com.socialfeed.app.services.DiskCache.getText("stories_cleanup_$me", 86_400_000L) != null) return
+        com.socialfeed.app.services.DiskCache.putText("stories_cleanup_$me", "ok")
         col().whereEqualTo("userId", me).limit(50).get().await().documents
             .filter { (it.getTimestamp("expiresAt")?.toDate()?.time ?: 0) < System.currentTimeMillis() }
             .forEach { delete(it.id) }
@@ -637,10 +629,13 @@ object Stories {
                 caption.text = s.text
                 caption.visibility = if (s.text.isNotEmpty()) View.VISIBLE else View.GONE
                 activity.lifecycleScope.launch {
-                    val bytes = runCatching {
+                    val bytes = previews.get(s.id) ?: com.socialfeed.app.services.DiskCache.get("story_${s.id}") ?: runCatching {
                         val data = col().document(s.id).collection("media").document("photo").get().await().getString("data").orEmpty()
                         android.util.Base64.decode(data.substringAfter("base64,"), android.util.Base64.DEFAULT)
-                    }.getOrNull()
+                    }.getOrNull()?.takeIf { it.isNotEmpty() }?.also {
+                        previews.put(s.id, it)
+                        com.socialfeed.app.services.DiskCache.put("story_${s.id}", it)   // revue : plus de téléchargement
+                    }
                     if (bytes != null && people[person].getOrNull(index)?.id == s.id) Glide.with(activity).load(bytes).into(photo)
                 }
             } else {

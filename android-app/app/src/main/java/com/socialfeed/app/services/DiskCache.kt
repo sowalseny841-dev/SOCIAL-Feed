@@ -35,6 +35,19 @@ object DiskCache {
         }
     }
 
+    /** Petit texte avec sa date : null s'il a plus de [maxAgeMs]. */
+    fun getText(key: String, maxAgeMs: Long): String? = runCatching {
+        val raw = file("t_$key")?.takeIf { it.isFile }?.readText() ?: return null
+        val at = raw.substringBefore('\n').toLong()
+        if (System.currentTimeMillis() - at > maxAgeMs) null else raw.substringAfter('\n')
+    }.getOrNull()
+
+    fun putText(key: String, value: String) {
+        runCatching { file("t_$key")?.writeText("${System.currentTimeMillis()}\n$value") }
+    }
+
+    fun removeText(key: String) { runCatching { file("t_$key")?.delete() } }
+
     private fun trim() {
         val files = dir?.listFiles()?.sortedBy { it.lastModified() } ?: return
         var total = files.sumOf { it.length() }

@@ -32,19 +32,21 @@ object Avatars {
     fun currentUrl(uid: String, cb: (String) -> Unit) {
         if (uid.isBlank()) return cb("")
         current[uid]?.let { return cb(it) }
+        // Gardée 24 h sur le téléphone : pas de relecture du profil de chaque auteur à chaque démarrage
+        com.socialfeed.app.services.DiskCache.getText("avatar_url_$uid", 86_400_000L)?.let { current[uid] = it; return cb(it) }
         val list = waiting[uid]
         if (list != null) { list += cb; return }
         waiting[uid] = mutableListOf(cb)
         FirebaseFirestore.getInstance().collection("users").document(uid).get()
             .addOnCompleteListener { t ->
                 val url = if (t.isSuccessful) t.result?.getString("avatarUrl").orEmpty() else null
-                if (url != null) current[uid] = url
+                if (url != null) { current[uid] = url; com.socialfeed.app.services.DiskCache.putText("avatar_url_$uid", url) }
                 waiting.remove(uid)?.forEach { it(url.orEmpty()) }
             }
     }
 
     /** Oublie la photo connue de [uid] (après un changement de photo). */
-    fun forget(uid: String) { current.remove(uid) }
+    fun forget(uid: String) { current.remove(uid); com.socialfeed.app.services.DiskCache.removeText("avatar_url_$uid") }
 
     /**
      * Photo actuelle de [uid] dans [view] ; en attendant (ou sans photo), [fallback] reste affiché
@@ -55,18 +57,18 @@ object Avatars {
         view.tag = want
         val known = current[uid] ?: hint
         if (known.isEmpty()) { Glide.with(view).clear(view); view.setImageDrawable(fallback) }
-        else load(view, uid, known, com.socialfeed.app.R.drawable.ic_default_avatar).also { view.tag = view.tag ?: want }
+        else load(view, uid, known, com.socialfeed.app.R.drawable.ic_default_avatar, saver = true).also { view.tag = view.tag ?: want }
         if (current.containsKey(uid)) return
         currentUrl(uid) { url ->
             if (url == known) return@currentUrl
             if (view.tag != want && !(view.tag as? String).orEmpty().startsWith("$uid/")) return@currentUrl
             if (url.isEmpty()) { Glide.with(view).clear(view); view.setImageDrawable(fallback) }
-            else load(view, uid, url, com.socialfeed.app.R.drawable.ic_default_avatar)
+            else load(view, uid, url, com.socialfeed.app.R.drawable.ic_default_avatar, saver = true)
         }
     }
 
     /** Affiche la photo [url] de [uid] (repère « fs: » ou adresse web) en rond dans [view]. */
-    fun load(view: ImageView, uid: String, url: String, placeholder: Int, onMissing: (() -> Unit)? = null) {
+    fun load(view: ImageView, uid: String, url: String, placeholder: Int, onMissing: (() -> Unit)? = null, saver: Boolean = false) {
         if (!url.startsWith(PREFIX)) {
             view.tag = "$uid/$url"
             Glide.with(view).load(url).diskCacheStrategy(DiskCacheStrategy.ALL).circleCrop()
@@ -78,6 +80,8 @@ object Avatars {
         cache.get(key)?.let { show(view, it, placeholder); return }
         com.socialfeed.app.services.DiskCache.get("avatar_$key")?.let { cache.put(key, it); show(view, it, placeholder); return }
         view.setImageResource(placeholder)
+        // Économie de données (fil, stories) : photo affichée seulement si elle est déjà sur le téléphone
+        if (saver && com.socialfeed.app.ui.feed.DataSaver.isOn(view.context)) return
         doc(uid).get().addOnSuccessListener { d ->
             val bytes = d.getBlob("data")?.toBytes()
             if (bytes == null) { if (view.tag == key) onMissing?.invoke(); return@addOnSuccessListener }

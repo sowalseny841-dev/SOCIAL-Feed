@@ -47,6 +47,7 @@ import com.socialfeed.app.R
 import com.socialfeed.app.databinding.ActivityGroupChatBinding
 import com.socialfeed.app.databinding.ItemMessageBinding
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.flatMapLatest
 import com.socialfeed.app.safety.Safety
 import com.socialfeed.app.safety.SafetyUi
 
@@ -262,6 +263,9 @@ class GroupChatActivity : AppCompatActivity() {
     private var group: Group? = null
     private var replyTo: GroupMessage? = null
     private var firstLoad = true
+    /** Les 40 derniers messages (avant : 300 à chaque ouverture) ; les précédents en remontant tout en haut. */
+    private val msgLimit = kotlinx.coroutines.flow.MutableStateFlow(40L)
+    private var loadingOlder = false
     private var sending = false
 
     // Photos et messages vocaux
@@ -341,6 +345,11 @@ class GroupChatActivity : AppCompatActivity() {
         binding.rvMessages.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 if (isNearBottom()) binding.btnNewMessages.visibility = View.GONE
+                if (dy < 0 && !rv.canScrollVertically(-1) && !loadingOlder && adapter.itemCount >= msgLimit.value) {
+                    loadingOlder = true
+                    android.util.Log.i("Economies", "messages précédents demandés")
+                    msgLimit.value += 40
+                }
             }
         })
         attachSwipeToReply()
@@ -367,10 +376,13 @@ class GroupChatActivity : AppCompatActivity() {
                 launch { Safety.blocked().collect { list -> adapter.blocked = list.map { it.uid }.toSet() } }
                 launch { GroupRepository.typing(groupId).collect { onTypingSignals(it) } }
                 launch {
-                    GroupRepository.messages(groupId).collect { list ->
-                        val stick = firstLoad || isNearBottom()
-                        val lastIsMine = list.lastOrNull()?.senderId == me
-                        val grew = list.size > adapter.itemCount
+                    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+                    msgLimit.flatMapLatest { GroupRepository.messages(groupId, it) }.collect { list ->
+                        val older = loadingOlder && list.size > adapter.itemCount
+                        loadingOlder = false
+                        val stick = !older && (firstLoad || isNearBottom())
+                        val lastIsMine = !older && list.lastOrNull()?.senderId == me
+                        val grew = !older && list.size > adapter.itemCount
                         adapter.submitList(list) {
                             if (stick || lastIsMine) scrollToBottom(smooth = !firstLoad)
                             else if (grew) binding.btnNewMessages.visibility = View.VISIBLE

@@ -118,6 +118,10 @@ object Comments {
 
         val expanded = mutableSetOf<String>()
         var items = emptyList<Item>()
+        // Les 50 derniers seulement (avant : jusqu'à 500 lectures par ouverture) ; « plus anciens » sur demande
+        var limit = 50L
+        var loadOlder: () -> Unit = {}
+        fun partial() = items.size >= limit
 
         fun delete(c: Item) {
             AlertDialog.Builder(ctx)
@@ -153,7 +157,7 @@ object Comments {
             box.addView(body, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             if (c == null) {
                 body.addView(TextView(ctx).apply {
-                    text = "Commentaire supprimé"
+                    text = if (partial()) "Réponse à un commentaire plus ancien" else "Commentaire supprimé"
                     setTypeface(typeface, Typeface.ITALIC)
                     setTextColor(ctx.getColor(R.color.text_hint))
                 })
@@ -193,6 +197,16 @@ object Comments {
 
         fun render() {
             list.removeAllViews()
+            if (partial()) list.addView(TextView(ctx).apply {
+                text = "Voir les commentaires précédents"
+                textSize = 13.5f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(ctx.getColor(R.color.primary))
+                gravity = Gravity.CENTER
+                minHeight = dp(44)
+                setPadding(0, dp(10), 0, dp(10))
+                setOnClickListener { loadOlder() }
+            })
             val byId = items.associateBy { it.id }
             val replies = items.filter { it.parentId.isNotEmpty() }.groupBy { it.parentId }
             // Fils : commentaires racine, plus les fils dont le commentaire a été supprimé
@@ -222,10 +236,14 @@ object Comments {
                     setOnClickListener { expanded += id; render() }
                 })
             }
-            title.text = if (items.isEmpty()) "Commentaires" else "${items.size} commentaire${if (items.size > 1) "s" else ""}"
+            val shown = if (partial()) maxOf(items.size, post.commentsCount) else items.size
+            title.text = if (items.isEmpty()) "Commentaires" else "$shown commentaire${if (shown > 1) "s" else ""}"
         }
 
-        val reg: ListenerRegistration = col.orderBy("createdAt", Query.Direction.ASCENDING).limit(500)
+        var reg: ListenerRegistration? = null
+        fun listen() {
+            reg?.remove()
+            reg = col.orderBy("createdAt", Query.Direction.ASCENDING).limitToLast(limit)
             .addSnapshotListener { snap, err ->
                 if (err != null || snap == null) return@addSnapshotListener
                 val atBottom = !scroll.canScrollVertically(1)
@@ -238,7 +256,16 @@ object Comments {
                 render()
                 if (atBottom && !snap.metadata.hasPendingWrites()) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
             }
-        sheet.setOnDismissListener { reg.remove() }
+        }
+        loadOlder = { limit += 50; listen() }
+        listen()
+        // Appli en arrière-plan : plus d'écoute (reprise au retour)
+        val watcher = object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onStop(owner: androidx.lifecycle.LifecycleOwner) { reg?.remove(); reg = null }
+            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) { if (reg == null && sheet.isShowing) listen() }
+        }
+        activity.lifecycle.addObserver(watcher)
+        sheet.setOnDismissListener { reg?.remove(); reg = null; activity.lifecycle.removeObserver(watcher) }
 
         send.setOnClickListener {
             val text = input.text.toString().trim()

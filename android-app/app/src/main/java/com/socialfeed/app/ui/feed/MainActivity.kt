@@ -101,7 +101,9 @@ class FeedViewModel : ViewModel() {
         const val MODE_ALL = "all"            // « Pour vous » : toutes les publications récentes
         const val MODE_FOLLOWING = "following" // « Abonnements » : personnes suivies
         const val MODE_PROFILE = "profile"     // publications d'un membre
-        private const val PAGE = 20L
+        private const val PAGE = 12L        // pages de 12 (avant 20)
+        private const val CHUNK_PAGE = 6L   // onglet Abonnements : par paquet de 30 personnes
+        private const val TTL_MS = 180_000L // un onglet déjà chargé reste valable 3 min
     }
 
     var mode = MODE_ALL
@@ -112,13 +114,28 @@ class FeedViewModel : ViewModel() {
     /** Choisit le fil à afficher (recharge seulement s'il change). */
     fun show(newMode: String, newProfileId: String = "") {
         if (started && newMode == mode && newProfileId == profileId) return
+        if (started) remember()
         started = true
         mode = newMode
         profileId = newProfileId
+        // Onglet revu dans les 3 min : affiché tel quel, sans lecture (tirer vers le bas recharge)
+        val kept = tabs[mode to profileId]
+        if (kept != null && System.currentTimeMillis() - kept.at < TTL_MS) {
+            _posts.value = kept.posts; cursor = kept.cursor; endReached = kept.end; likedIds = kept.liked
+            android.util.Log.i("Economies", "onglet $mode repris de la mémoire")
+            return
+        }
         _posts.value = emptyList()
         cursor = null
         endReached = false
         loadPosts()
+    }
+
+    private class Tab(val at: Long, val posts: List<Post>, val cursor: com.google.firebase.Timestamp?, val end: Boolean, val liked: Set<String>)
+    private val tabs = HashMap<Pair<String, String>, Tab>()
+    private var loadedAt = 0L
+    private fun remember() {
+        if (_posts.value.isNotEmpty()) tabs[mode to profileId] = Tab(loadedAt, _posts.value, cursor, endReached, likedIds)
     }
 
     // ── Pages de publications : 20 à la fois, la suite quand on arrive en bas du fil ──
@@ -138,7 +155,7 @@ class FeedViewModel : ViewModel() {
                 // Requêtes « in » par paquets de 30 (limite Firestore), fusionnées par date
                 val ids = com.socialfeed.app.social.Social.followingIds()
                 ids.chunked(30).take(10).flatMap { chunk ->
-                    posts.whereIn("userId", chunk).page(PAGE).get(source).await().documents
+                    posts.whereIn("userId", chunk).page(if (ids.size > 30) CHUNK_PAGE else PAGE).get(source).await().documents
                 }.sortedByDescending { it.getTimestamp("createdAt")?.seconds ?: 0L }.take(PAGE.toInt())
             }
             else -> posts.page(PAGE).get(source).await().documents
@@ -199,6 +216,7 @@ class FeedViewModel : ViewModel() {
                 likedIds = runCatching { fetchLikes(docs.map { it.id }, Source.DEFAULT) }.getOrDefault(likedIds)
                 // Ignorer une réponse arrivée après un changement d'onglet
                 if (requested == mode to profileId) {
+                    loadedAt = System.currentTimeMillis()
                     _posts.value = docs.mapNotNull(::toPost)
                     cursor = docs.lastOrNull()?.getTimestamp("createdAt")
                     endReached = docs.size < PAGE
@@ -238,6 +256,7 @@ class FeedViewModel : ViewModel() {
     /** Publication, avec photo facultative (JPEG déjà réduit) : posts/{uid}/{id}.jpg dans Storage. */
     fun createPost(content: String, image: ByteArray? = null, extra: Map<String, Any> = emptyMap(),
                    images: List<ByteArray> = listOfNotNull(image), onDone: (Boolean) -> Unit) {
+        tabs.clear() // les autres onglets gardés en mémoire seraient périmés
         // Sans réseau, la publication attendrait indéfiniment : on le dit tout de suite
         if (!com.socialfeed.app.services.Net.isOnline) { onDone(false); return }
         viewModelScope.launch {
@@ -289,6 +308,7 @@ class FeedViewModel : ViewModel() {
     }
 
     fun toggleLike(post: Post) {
+        tabs.clear() // les autres onglets gardés en mémoire seraient périmés
         viewModelScope.launch {
             val uid = currentUserId
             if (uid.isEmpty()) return@launch
@@ -335,6 +355,7 @@ class FeedViewModel : ViewModel() {
 
     /** Modifier le texte de sa publication (marquée « modifiée »). */
     fun editPost(postId: String, content: String, onDone: (Boolean) -> Unit) {
+        tabs.clear() // les autres onglets gardés en mémoire seraient périmés
         viewModelScope.launch {
             val ok = runCatching {
                 db.collection("posts").document(postId)
@@ -347,6 +368,7 @@ class FeedViewModel : ViewModel() {
     }
 
     fun deletePost(postId: String, onDone: () -> Unit) {
+        tabs.clear() // les autres onglets gardés en mémoire seraient périmés
         viewModelScope.launch {
             try {
                 for (i in 0 until PostPhotos.MAX) runCatching { PostPhotos.doc(postId, i).delete().await() }
@@ -361,6 +383,7 @@ class FeedViewModel : ViewModel() {
 
     /** Compteur local de commentaires (après une suppression dans l'écran des commentaires). */
     fun adjustComments(postId: String, delta: Int) {
+        tabs.clear() // les autres onglets gardés en mémoire seraient périmés
         _posts.value = _posts.value.map { if (it.id == postId) it.copy(commentsCount = (it.commentsCount + delta).coerceAtLeast(0)) else it }
     }
 

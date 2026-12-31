@@ -170,6 +170,12 @@ home; for i in 1 2 3 4 5 6; do $UI has "Photo 2 sur 4" && break; scroll; sleep 1
 check "Photo 2 sur 4"
 if adb logcat -d -s Economies:I | grep -q "depuis le téléphone"; then echo "  ✓ photos relues depuis le téléphone (aucune lecture Firestore, aucune donnée mobile)"; else echo "  ✗ photos retéléchargées"; fi
 
+step "20g. Économies : onglet revu sans relecture, discussion limitée aux derniers messages"
+adb logcat -c
+home; $UI tap "Abonnements"; sleep 4; $UI tap "Pour vous"; sleep 3
+if adb logcat -d -s Economies:I | grep -q "repris de la mémoire"; then echo "  ✓ onglet « Pour vous » repris de la mémoire (aucune lecture)"; else echo "  ✗ onglet rechargé"; fi
+check "Pour vous"
+
 step "20. Profil et réglages"
 home; $UI tap "Mon profil"; sleep 4; check "Modifier le profil"; check "Voir les abonnés"; shot profil
 $UI back; sleep 2; $UI tap btnNavLogout; sleep 3; check "Préférences"; check "Apparence"; check "Comme le téléphone"; shot reglages

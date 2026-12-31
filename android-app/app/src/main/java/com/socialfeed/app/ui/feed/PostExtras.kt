@@ -45,6 +45,13 @@ object PostExtras {
 
     private fun post(id: String) = db.collection("posts").document(id)
 
+    // Résultats gardés 3 min par publication : revenir sur la carte en défilant ne relit rien
+    private const val TTL_MS = 180_000L
+    private val memo = HashMap<String, Pair<Long, Any>>()
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> fresh(key: String): T? = memo[key]?.takeIf { System.currentTimeMillis() - it.first < TTL_MS }?.second as? T
+    private fun keep(key: String, v: Any) { memo[key] = System.currentTimeMillis() to v }
+
     fun bind(box: LinearLayout, p: Post) {
         box.removeAllViews()
         box.tag = p.id
@@ -93,7 +100,8 @@ object PostExtras {
             total.text = "📊 $sum vote${if (sum > 1) "s" else ""}" + if (mine != null) "  ·  touchez votre choix pour l'annuler" else "  ·  touchez une réponse pour voter"
         }
 
-        fun refresh() = scope.launch {
+        fun refresh(force: Boolean = false) = scope.launch {
+            if (!force) fresh<Pair<List<Long>, Int?>>("poll:${p.id}")?.let { paint(it.first, it.second); return@launch }
             val votes = post(p.id).collection("votes")
             val result = runCatching {
                 val counts = p.pollOptions.indices.map { i ->
@@ -102,6 +110,7 @@ object PostExtras {
                 val mine = votes.document(me).get().await().getLong("option")?.toInt()
                 counts to mine
             }.getOrNull()
+            if (result != null) keep("poll:${p.id}", result)
             if (box.tag != p.id) return@launch
             if (result != null) paint(result.first, result.second) else paint(List(p.pollOptions.size) { 0L }, null)
         }
@@ -118,7 +127,7 @@ object PostExtras {
                         else ref.set(mapOf("option" to i, "at" to FieldValue.serverTimestamp())).await()
                     }.onFailure { GroupUi.toast(ctx, "Vote non enregistré, vérifiez la connexion") }
                     rows.forEach { it.isEnabled = true }
-                    refresh()
+                    refresh(force = true)
                 }
             }
         }
@@ -196,10 +205,12 @@ object PostExtras {
             count.text = if (n == 0L) "Soyez le premier" else "$n participant${if (n > 1) "s" else ""}  ›"
             btn.isEnabled = !past || me
         }
-        fun refresh() = scope.launch {
+        fun refresh(force: Boolean = false) = scope.launch {
+            if (!force) fresh<Pair<Long, Boolean>>("event:${p.id}")?.let { paint(it.first, it.second); return@launch }
             val r = runCatching {
                 going.count().get(AggregateSource.SERVER).await().count to going.document(me).get().await().exists()
             }.getOrNull() ?: return@launch
+            keep("event:${p.id}", r)
             if (box.tag == p.id) paint(r.first, r.second)
         }
         paint(0, false)
@@ -212,7 +223,7 @@ object PostExtras {
                     else ref.set(mapOf("name" to GroupRepository.me().displayName.take(60), "at" to FieldValue.serverTimestamp())).await()
                 }.onFailure { GroupUi.toast(ctx, "Non enregistré, vérifiez la connexion") }
                 btn.isEnabled = true
-                refresh()
+                refresh(force = true)
             }
         }
         count.setOnClickListener {
