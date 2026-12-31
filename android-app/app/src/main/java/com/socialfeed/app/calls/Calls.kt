@@ -86,6 +86,7 @@ object Calls {
             "offer" to mapOf("type" to "offer", "sdp" to offerSdp), "answer" to null,
             "createdAt" to FieldValue.serverTimestamp()
         )).await()
+        com.socialfeed.app.services.Push.notify("call", "callId" to doc.id)   // fait sonner le téléphone même appli fermée
         return doc.id
     }
 
@@ -105,6 +106,7 @@ object Calls {
             "answer" to mapOf("type" to "answer", "sdp" to sdp),
             "answeredAt" to FieldValue.serverTimestamp()
         )).await()
+        com.socialfeed.app.services.Push.notify("call_end", "callId" to id)   // mes autres téléphones arrêtent de sonner
     }
 
     /**
@@ -120,6 +122,7 @@ object Calls {
             else -> if (reason == "busy") "busy" else "declined"
         }
         ref(id).update(mapOf("status" to status, "endedAt" to FieldValue.serverTimestamp())).await()
+        com.socialfeed.app.services.Push.notify("call_end", "callId" to id)   // arrête la sonnerie partout
     }
 
     /**

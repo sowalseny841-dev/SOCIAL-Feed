@@ -1,0 +1,53 @@
+name: Serveur des notifications (Cloudflare)
+
+# Publie le serveur gratuit qui fait sonner les appels et envoie les notifications quand
+# l'appli est fermée (plan Firebase Spark, sans Cloud Functions). Lancement manuel uniquement.
+# Secrets nécessaires :
+#   CLOUDFLARE_API_TOKEN   : jeton Cloudflare « Edit Cloudflare Workers »
+#   CLOUDFLARE_ACCOUNT_ID  : identifiant du compte Cloudflare
+#   FIREBASE_SERVICE_ACCOUNT (déjà présent) : copié dans le secret du serveur, jamais affiché
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Vérifier les secrets
+        env:
+          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          [ -n "$CF" ] || { echo "::error::Secret CLOUDFLARE_API_TOKEN manquant"; exit 1; }
+          [ -n "$ACC" ] || { echo "::error::Secret CLOUDFLARE_ACCOUNT_ID manquant"; exit 1; }
+          [ -n "$SA" ] || { echo "::error::Secret FIREBASE_SERVICE_ACCOUNT manquant"; exit 1; }
+      - name: Publier le serveur
+        working-directory: android-app/push-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          npx -y wrangler@4 deploy 2>&1 | tee /tmp/deploy.log
+          printf '%s' "$SA" | npx -y wrangler@4 secret put SERVICE_ACCOUNT
+          URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
+          [ -n "$URL" ] || { echo "::error::Adresse du serveur introuvable"; exit 1; }
+          echo "URL=$URL" >> "$GITHUB_ENV"
+          curl -sf "$URL/" && echo " ← le serveur répond"
+      - name: Donner l'adresse à l'appli (Firestore config/push)
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          cd android-app/tools && npm init -y >/dev/null && npm install firebase-admin@12 >/dev/null 2>&1
+          node -e "
+            const { initializeApp, cert } = require('firebase-admin/app');
+            const { getFirestore } = require('firebase-admin/firestore');
+            initializeApp({ credential: cert(JSON.parse(process.env.SA)) });
+            getFirestore().doc('config/push').set({ url: process.env.URL, updatedAt: new Date() })
+              .then(() => console.log('config/push =', process.env.URL));
+          "

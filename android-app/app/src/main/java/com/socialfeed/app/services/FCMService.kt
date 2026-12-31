@@ -28,6 +28,10 @@ class FCMService : FirebaseMessagingService() {
             com.socialfeed.app.calls.IncomingCalls.onPush(this, message.data)
             return
         }
+        if (message.data["type"] == "group_call") {
+            com.socialfeed.app.calls.GroupCalls.onPush(this, message.data)
+            return
+        }
         if (message.data["type"] == "call_end") {
             message.data["callId"]?.let { com.socialfeed.app.calls.IncomingCalls.cancel(this, it) }
             return

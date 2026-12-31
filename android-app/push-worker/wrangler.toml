@@ -1,0 +1,12 @@
+# Serveur gratuit Cloudflare : envoie les notifications (sonnerie des appels, j'aime,
+# commentaires, abonnés, messages) quand l'appli est fermée, sans Cloud Functions (plan Spark).
+# Déployé par le workflow « Serveur des notifications (Cloudflare) ».
+name = "socialfeed-push"
+main = "src/index.js"
+compatibility_date = "2026-03-01"
+
+[vars]
+FIREBASE_PROJECT_ID = "social-feed-60bab"
+
+# Secret (jamais dans ce fichier) : SERVICE_ACCOUNT = JSON du compte de service Firebase,
+# ajouté par le workflow avec « wrangler secret put ».

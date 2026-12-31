@@ -515,6 +515,11 @@ await ok('bob cherche une personne', getDocs(query(collection(B, 'users'), where
 await ko('un membre n\'écrit pas le relais TURN', setDoc(doc(A, 'config', 'turn'), { iceServers: [] }));
 await ok('un membre lit le relais TURN', getDoc(doc(A, 'config', 'turn')));
 await ko('un visiteur ne lit pas le relais TURN', getDoc(doc(anon, 'config', 'turn')));
+await ok('un membre lit l\'adresse du serveur des notifications', getDoc(doc(A, 'config', 'push')));
+await ko('un membre ne change pas l\'adresse du serveur des notifications', setDoc(doc(A, 'config', 'push'), { url: 'https://pirate.example' }));
+await ko('un visiteur ne lit pas l\'adresse du serveur', getDoc(doc(anon, 'config', 'push')));
+await ko('un membre ne remet pas à zéro le compteur d\'un autre', updateDoc(doc(A, 'users', 'dina'), { unreadCount: 0 }));
+await ok('chacun remet son compteur à zéro', updateDoc(doc(db('dina'), 'users', 'dina'), { unreadCount: 0 }));
 
 await env.cleanup();
 console.log(fails ? `\n${fails} ÉCHEC(S)` : '\nTOUS LES TESTS PASSENT');

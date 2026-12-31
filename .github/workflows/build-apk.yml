@@ -335,6 +335,7 @@ jobs:
             --lt-cred-mech --user=demo:demo1234 --realm=socialfeed --fingerprint --no-cli --no-tls --no-dtls > /tmp/turn.log 2>&1 &
           cd android-app/tools && npm install @roamhq/wrtc firebase@10 >/dev/null 2>&1
           nohup node call-peer.mjs "$PROJECT" > /tmp/peer.log 2>&1 &
+          nohup node push-local.mjs "$PROJECT" > /tmp/push.log 2>&1 &
           sleep 5; cat /tmp/peer.log; pgrep -a turnserver || { echo 'coturn absent'; cat /tmp/turn.log; }
       - name: Activer KVM
         run: |
@@ -357,6 +358,12 @@ jobs:
           cd android-app/tools && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node e2e-check.mjs "$PROJECT" | tee -a ../../captures/e2e.txt
           echo "── Journal du 2e participant (Mamadou robot) ──" | tee -a ../../captures/e2e.txt
           grep "PAIR:" /tmp/peer.log | tee -a ../../captures/e2e.txt || true
+          echo "── Serveur des notifications (Cloudflare, en local) ──" | tee -a ../../captures/e2e.txt
+          grep "PUSH:" /tmp/push.log | tail -25 | tee -a ../../captures/e2e.txt || true
+          ok() { if grep -q "$1" /tmp/push.log; then echo "  ✓ serveur : $2"; else echo "  ✗ serveur : $2"; fi | tee -a ../../captures/e2e.txt; }
+          ok "« call » envoyée au téléphone tok-mamadou" "sonnerie de l'appel privé envoyée au téléphone de Mamadou"
+          ok "« call_end » envoyée" "fin de sonnerie envoyée"
+          ok "« group_call » envoyée au téléphone tok-mamadou" "appel de groupe signalé à Mamadou"
       - name: Enregistrer les captures
         if: always()
         run: |

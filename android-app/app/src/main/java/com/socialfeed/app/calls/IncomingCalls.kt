@@ -53,6 +53,7 @@ object IncomingCalls {
     /** Push « call » reçu. */
     fun onPush(context: Context, data: Map<String, String>) {
         val callId = data["callId"] ?: return
+        if (!GroupCalls.firstShow(callId)) return   // déjà affiché par l'écoute dans l'appli
         // Déjà en ligne : l'appelant entend « occupé(e) »
         if (Calls.activeCallId != null && Calls.activeCallId != callId) {
             scope.launch { runCatching { Calls.hangup(callId, "busy") } }

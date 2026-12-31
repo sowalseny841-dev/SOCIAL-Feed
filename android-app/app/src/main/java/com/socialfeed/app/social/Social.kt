@@ -133,6 +133,7 @@ object Social {
                 "userId" to uid, "username" to me.username, "displayName" to me.displayName, "createdAt" to now))
             .commit().await()
         followingCache = null
+        com.socialfeed.app.services.Push.notify("follow", "userId" to other.uid)
     }
 
     suspend fun unfollow(other: String) {
@@ -211,7 +212,10 @@ object Social {
     suspend fun unseenCount(): Int = coroutineScope {
         if (uid.isEmpty()) return@coroutineScope 0
         val me = uid
-        val seen = user(me).get().await().getTimestamp("notificationsSeenAt")
+        val profile = user(me).get().await()
+        // Compteur tenu par le serveur des notifications : 1 seule lecture
+        profile.getLong("unreadCount")?.let { hasCounter = true; return@coroutineScope it.toInt().coerceAtLeast(0) }
+        val seen = profile.getTimestamp("notificationsSeenAt")
             ?: Timestamp(Date(System.currentTimeMillis() - 7L * 86_400_000))
         suspend fun n(q: Query) = runCatching { q.whereGreaterThan("createdAt", seen).count().get(AggregateSource.SERVER).await().count }.getOrDefault(0L)
         val a = async { n(db.collectionGroup("likes").whereEqualTo("postOwnerId", me)) }
@@ -220,8 +224,13 @@ object Social {
         (a.await() + b.await() + c.await()).toInt()
     }
 
+    @Volatile private var hasCounter = false
+
     suspend fun markSeen() {
-        if (uid.isNotEmpty()) user(uid).update("notificationsSeenAt", FieldValue.serverTimestamp()).await()
+        if (uid.isEmpty()) return
+        val changes = mutableMapOf<String, Any>("notificationsSeenAt" to FieldValue.serverTimestamp())
+        if (hasCounter) changes["unreadCount"] = 0
+        user(uid).update(changes).await()
     }
 
     suspend fun notifyActivity(): Boolean = user(uid).get().await().getBoolean("notifyActivity") != false

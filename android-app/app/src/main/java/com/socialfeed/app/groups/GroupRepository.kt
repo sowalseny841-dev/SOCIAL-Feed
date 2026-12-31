@@ -254,6 +254,7 @@ object GroupRepository {
         group.memberIds.filter { it != me.uid }.forEach { update["unread.$it"] = FieldValue.increment(1) }
         batch.update(groupRef(group.id), update)
         batch.commit().await()
+        com.socialfeed.app.services.Push.notify("group_message", "groupId" to group.id, "messageId" to msg.id)
     }
 
     private val markedUpTo = mutableMapOf<String, Timestamp?>()

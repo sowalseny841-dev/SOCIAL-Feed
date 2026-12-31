@@ -347,6 +347,7 @@ class FeedViewModel : ViewModel() {
                     batch.update(postRef, "likesCount", com.google.firebase.firestore.FieldValue.increment(1))
                 }
                 batch.commit().await()
+                if (!post.isLikedByMe) com.socialfeed.app.services.Push.notify("like", "postId" to post.id)
             } catch (e: Exception) {
                 loadPosts()
             }
@@ -397,7 +398,7 @@ class FeedViewModel : ViewModel() {
             if (uid.isEmpty()) { onDone(false); return@launch }
             try {
                 val userDoc = db.collection("users").document(uid).get().await()
-                db.collection("posts").document(postId)
+                val added = db.collection("posts").document(postId)
                     .collection("comments").add(
                         mapOf(
                             "userId" to uid,
@@ -409,6 +410,7 @@ class FeedViewModel : ViewModel() {
                             "createdAt" to com.google.firebase.Timestamp.now()
                         ) + (if (parentId.isNotEmpty()) mapOf("parentId" to parentId, "replyToName" to replyToName.take(80)) else emptyMap())
                     ).await()
+                com.socialfeed.app.services.Push.notify("comment", "postId" to postId, "commentId" to added.id)
                 db.collection("posts").document(postId)
                     .update("commentsCount", com.google.firebase.firestore.FieldValue.increment(1))
                 // Mise à jour locale

@@ -74,6 +74,7 @@ object GroupCalls {
             "memberIds" to g.memberIds, "activeFor" to g.memberIds,
             "startedAt" to FieldValue.serverTimestamp()
         )).await()
+        com.socialfeed.app.services.Push.notify("group_call", "groupId" to g.id)
         return get(g.id) ?: throw IllegalStateException("Appel introuvable")
     }
 
@@ -107,7 +108,10 @@ object GroupCalls {
     private var regs = listOf<ListenerRegistration>()
     private var watchingUid: String? = null
     private val shownGroup = mutableSetOf<String>()
-    private val shownCalls = mutableSetOf<String>()
+    private val shownCalls = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /** Sonnerie déjà affichée (écoute dans l'appli ou notification du serveur : une seule fois). */
+    fun firstShow(callId: String) = shownCalls.add(callId)
 
     fun watch(ctx: Context) {
         val app = ctx.applicationContext
@@ -124,7 +128,7 @@ object GroupCalls {
                             val c = CallDoc.from(ch.document) ?: return@forEach
                             when (ch.type) {
                                 DocumentChange.Type.REMOVED -> IncomingCalls.cancel(app, c.id)
-                                else -> if (!c.stale && shownCalls.add(c.id)) {
+                                else -> if (!c.stale && firstShow(c.id)) {
                                     if (Calls.activeCallId != null && Calls.activeCallId != c.id) Calls.bg.launch { runCatching { Calls.hangup(c.id, "busy") } }
                                     else IncomingCalls.show(app, c.id, c.callerName.ifBlank { "Quelqu'un" }, c.video)
                                 }
@@ -150,13 +154,21 @@ object GroupCalls {
 
     fun notifId(gid: String) = 0x6ca11 + gid.hashCode()
 
-    private fun notifyGroupCall(ctx: Context, c: GroupCallDoc) {
+    /** Appel de groupe signalé par le serveur des notifications (appli fermée). */
+    fun onPush(ctx: Context, data: Map<String, String>) {
+        val gid = data["groupId"] ?: return
+        notify(ctx, gid, data["groupName"].orEmpty(), data["startedByName"].orEmpty(), data["video"] == "true")
+    }
+
+    private fun notifyGroupCall(ctx: Context, c: GroupCallDoc) = notify(ctx, c.groupId, c.groupName, c.startedByName, c.video)
+
+    private fun notify(ctx: Context, groupId: String, groupName: String, startedByName: String, video: Boolean) {
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val open = PendingIntent.getActivity(ctx, notifId(c.groupId), GroupCallActivity.intent(ctx, c.groupId, c.video), flags)
+        val open = PendingIntent.getActivity(ctx, notifId(groupId), GroupCallActivity.intent(ctx, groupId, video), flags)
         val n = NotificationCompat.Builder(ctx, IncomingCalls.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(c.groupName.ifBlank { "Appel de groupe" })
-            .setContentText("${c.startedByName.ifBlank { "Quelqu'un" }} lance un appel ${if (c.video) "vidéo" else "vocal"} de groupe")
+            .setContentTitle(groupName.ifBlank { "Appel de groupe" })
+            .setContentText("${startedByName.ifBlank { "Quelqu'un" }} lance un appel ${if (video) "vidéo" else "vocal"} de groupe")
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
@@ -164,6 +176,6 @@ object GroupCalls {
             .setContentIntent(open)
             .addAction(0, "Rejoindre", open)
             .build()
-        runCatching { NotificationManagerCompat.from(ctx).notify(notifId(c.groupId), n) }
+        runCatching { NotificationManagerCompat.from(ctx).notify(notifId(groupId), n) }
     }
 }

@@ -643,6 +643,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Adresse du serveur des notifications (Cloudflare) : écrite au déploiement, lue par l'appli
+    match /config/push {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
     // ── Appels de groupe (un à la fois par groupe, jusqu'à 6 personnes) ─────
     match /groupCalls/{gid} {
       function g() { return get(groupPath(gid)).data; }
