@@ -217,6 +217,7 @@ class CallActivity : AppCompatActivity() {
                 try {
                     createPeer()
                     addLocalTracks()
+                    showControls()
                     val offer = pc!!.awaitCreate(offer = true)
                     pc!!.awaitSet(local = true, offer)
                     withTimeoutOrNull(GATHER_MS) { gathered.await() }
@@ -284,6 +285,7 @@ class CallActivity : AppCompatActivity() {
                     createPeer()
                     pc!!.awaitSet(local = false, SessionDescription(SessionDescription.Type.OFFER, offerSdp))
                     addLocalTracks()
+                    showControls()
                     val answer = pc!!.awaitCreate(offer = false)
                     pc!!.awaitSet(local = true, answer)
                     withTimeoutOrNull(GATHER_MS) { gathered.await() }
@@ -343,7 +345,7 @@ class CallActivity : AppCompatActivity() {
                 .createAudioDeviceModule())
             .createPeerConnectionFactory()
 
-        if (video) {
+        run {   // aussi pour un appel vocal : on peut passer en vidéo pendant l'appel
             b.remoteView.init(eglBase.eglBaseContext, null)
             b.remoteView.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
             b.localView.init(eglBase.eglBaseContext, null)
@@ -372,22 +374,36 @@ class CallActivity : AppCompatActivity() {
         val peer = pc ?: return
         audioSource = f.createAudioSource(MediaConstraints())
         audioTrack = f.createAudioTrack("audio0", audioSource).also { limit(peer.addTrack(it, listOf("stream0")), if (lowData) 20_000 else 40_000) }
-        if (!video) return
+        if (!video) {
+            // Appel vocal : canal vidéo prévu mais vide, pour passer en vidéo sans renégocier l'appel
+            videoSender = runCatching {
+                peer.transceivers.firstOrNull { it.mediaType == org.webrtc.MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO }
+                    ?.also { it.direction = RtpTransceiver.RtpTransceiverDirection.SEND_RECV }?.sender
+                    ?: if (isCaller) peer.addTransceiver(org.webrtc.MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
+                        RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV)).sender else null
+            }.getOrNull()
+            return
+        }
+        val cam = startCamera(f) ?: return
+        videoTrack = cam
+        videoSender = peer.addTrack(cam, listOf("stream0")).also { limit(it, if (lowData) 200_000 else 700_000) }
+    }
+
+    /** Ouvre la caméra (avant de préférence) et renvoie la piste vidéo, affichée en petit. */
+    private fun startCamera(f: PeerConnectionFactory): VideoTrack? {
         val enumerator = Camera2Enumerator(this)
-        val name = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) } ?: enumerator.deviceNames.firstOrNull() ?: return
+        val name = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) } ?: enumerator.deviceNames.firstOrNull() ?: return null
         frontCam = enumerator.isFrontFacing(name)
-        val cap = enumerator.createCapturer(name, null) ?: return
+        val cap = enumerator.createCapturer(name, null) ?: return null
         capturer = cap
         textureHelper = SurfaceTextureHelper.create("CaptureThread", egl!!.eglBaseContext)
         val source = f.createVideoSource(false).also { videoSource = it }
         cap.initialize(textureHelper, applicationContext, source.capturerObserver)
         if (lowData) cap.startCapture(320, 240, 15) else cap.startCapture(640, 480, 24)
-        videoTrack = f.createVideoTrack("video0", source).also {
-            it.addSink(b.localView)
-            limit(peer.addTrack(it, listOf("stream0")), if (lowData) 200_000 else 700_000)
-        }
+        val track = f.createVideoTrack("video0", source).also { it.addSink(b.localView) }
         b.localView.setMirror(frontCam)
         b.localView.visibility = View.VISIBLE
+        return track
     }
 
     private val observer = object : PeerConnection.Observer {
@@ -408,7 +424,7 @@ class CallActivity : AppCompatActivity() {
             runOnUiThread {
                 if (finished || !renderersReady) return@runOnUiThread
                 remoteVideo = track
-                track.addSink(b.remoteView)
+                track.addSink(remoteSink)
             }
         }
         override fun onConnectionChange(state: PeerConnection.PeerConnectionState?) {
@@ -525,7 +541,7 @@ class CallActivity : AppCompatActivity() {
     }
 
     private fun toggleCamera() {
-        val t = videoTrack ?: return
+        val t = videoTrack ?: return switchToVideo()
         camOff = !camOff
         t.setEnabled(!camOff)
         b.localView.visibility = if (camOff) View.INVISIBLE else View.VISIBLE
@@ -571,7 +587,8 @@ class CallActivity : AppCompatActivity() {
         CallService.stop(this)
         ringTimeout?.cancel(); tickJob?.cancel(); dropJob?.cancel(); watchJob?.cancel()
         if (Calls.activeCallId == callId || Calls.activeCallId == "pending") Calls.activeCallId = null
-        remoteVideo?.let { runCatching { it.removeSink(b.remoteView) } }
+        remoteWatch?.cancel()
+        remoteVideo?.let { runCatching { it.removeSink(remoteSink) } }
         videoTrack?.let { runCatching { it.removeSink(b.localView) } }
         remoteVideo = null
         runCatching { capturer?.stopCapture() }
@@ -647,7 +664,7 @@ class CallActivity : AppCompatActivity() {
     // ── Vidéo en petite fenêtre quand on quitte l'appli ──────────────────────
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (video && connected && !finished && Build.VERSION.SDK_INT >= 26 &&
+        if ((video || remoteShown) && connected && !finished && Build.VERSION.SDK_INT >= 26 &&
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             runCatching {
                 enterPictureInPictureMode(android.app.PictureInPictureParams.Builder()
@@ -663,6 +680,63 @@ class CallActivity : AppCompatActivity() {
         b.controls.visibility = if (finished) View.GONE else v
         b.whoBox.visibility = v
         if (!camOff && videoTrack != null) b.localView.visibility = v
+    }
+
+    // ── Passer de vocal à vidéo pendant l'appel ──────────────────────────────
+    private var videoSender: org.webrtc.RtpSender? = null
+    @Volatile private var lastRemoteFrame = 0L
+    @Volatile private var remoteShown = false
+    private var remoteWatch: Job? = null
+
+    /** Vidéo de l'autre personne : affichée dès qu'elle arrive, retirée si elle s'arrête. */
+    private val remoteSink = org.webrtc.VideoSink { frame ->
+        lastRemoteFrame = System.currentTimeMillis()
+        if (!remoteShown) { remoteShown = true; runOnUiThread { showRemoteVideo(true) } }
+        b.remoteView.onFrame(frame)
+    }
+
+    private fun showRemoteVideo(on: Boolean) {
+        if (finished) return
+        b.remoteView.visibility = if (on) View.VISIBLE else View.GONE
+        b.tvAvatar.visibility = if (on) View.GONE else View.VISIBLE
+        if (on && !video) {
+            android.util.Log.i("Calls", "l'autre personne a activé sa caméra")
+            GroupUi.toast(this, "${otherName.ifBlank { "Votre correspondant" }} a activé sa caméra")
+            updateProximity()
+        }
+        if (on && remoteWatch == null) remoteWatch = lifecycleScope.launch {
+            while (true) {
+                delay(1000)
+                if (remoteShown && !video && System.currentTimeMillis() - lastRemoteFrame > 3000) {
+                    remoteShown = false; showRemoteVideo(false)
+                }
+            }
+        }
+    }
+
+    private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) switchToVideo() else GroupUi.toast(this, "Autorisez la caméra pour passer en vidéo")
+    }
+
+    private fun switchToVideo() {
+        val sender = videoSender ?: return GroupUi.toast(this, "Passage en vidéo impossible avec l'appli de votre correspondant")
+        val f = factory ?: return
+        if (finished || videoTrack != null) return
+        if (!hasPermission(Manifest.permission.CAMERA)) { askCamera.launch(Manifest.permission.CAMERA); return }
+        val track = runCatching { startCamera(f) }.getOrNull() ?: return GroupUi.toast(this, "Caméra indisponible")
+        videoTrack = track
+        runCatching { sender.setTrack(track, false) }
+        limit(sender, if (lowData) 200_000 else 700_000)
+        video = true
+        camOff = false
+        android.util.Log.i("Calls", "passage en vidéo")
+        b.btnCam.contentDescription = "Couper la caméra"
+        tint(b.btnCam, false)
+        b.btnSwitch.visibility = View.VISIBLE
+        b.tvAvatar.visibility = if (remoteShown) View.GONE else View.VISIBLE
+        if (!callAudio.headset) setSpeaker(true)
+        updateProximity()
+        CallService.startOngoing(this, otherName, true)
     }
 
     override fun onDestroy() {
@@ -684,8 +758,10 @@ class CallActivity : AppCompatActivity() {
 
     private fun showControls() {
         b.controls.visibility = View.VISIBLE
-        b.btnCam.visibility = if (video) View.VISIBLE else View.GONE
-        b.btnSwitch.visibility = if (video) View.VISIBLE else View.GONE
+        // Appel vocal : le bouton caméra sert à passer en vidéo (si l'autre appli le permet)
+        b.btnCam.visibility = if (video || videoSender != null) View.VISIBLE else View.GONE
+        if (!video) b.btnCam.contentDescription = "Passer en vidéo"
+        b.btnSwitch.visibility = if (videoTrack != null) View.VISIBLE else View.GONE
     }
 
     private fun status(text: String) { b.tvStatus.text = text }
