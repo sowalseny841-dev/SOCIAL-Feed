@@ -121,6 +121,20 @@ class CallActivity : AppCompatActivity() {
     private var accepting = false
     private var remoteSet = false
     private var connected = false
+    /** Sortie du son : oreillette Bluetooth / casque dès qu'ils sont branchés */
+    private val callAudio by lazy { CallAudio(this) { runOnUiThread { updateProximity() } } }
+    /** Économie de données (réglage de l'appli, ou réseau lent type 2G/3G) : image et son allégés */
+    private val lowData by lazy {
+        com.socialfeed.app.ui.feed.DataSaver.isOn(this) || runCatching {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java)
+            val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+            caps != null && caps.linkDownstreamBandwidthKbps in 1..1500
+        }.getOrDefault(false)
+    }
+    @Volatile private var weak = false
+    private var statsJob: Job? = null
+    private var lastLost = 0L
+    private var lastRecv = 0L
     private var finished = false
     private var muted = false
     private var camOff = false
@@ -341,7 +355,9 @@ class CallActivity : AppCompatActivity() {
 
         previousAudioMode = audio.mode
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
-        setSpeaker(video)
+        callAudio.start()
+        setSpeaker(video && !callAudio.headset)   // vidéo : haut-parleur, sauf casque ou oreillette
+        android.util.Log.i("Calls", if (lowData) "économie de données : appel allégé" else "appel en qualité normale")
 
         val config = PeerConnection.RTCConfiguration(Calls.iceServers()).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
@@ -355,7 +371,7 @@ class CallActivity : AppCompatActivity() {
         val f = factory ?: return
         val peer = pc ?: return
         audioSource = f.createAudioSource(MediaConstraints())
-        audioTrack = f.createAudioTrack("audio0", audioSource).also { peer.addTrack(it, listOf("stream0")) }
+        audioTrack = f.createAudioTrack("audio0", audioSource).also { limit(peer.addTrack(it, listOf("stream0")), if (lowData) 20_000 else 40_000) }
         if (!video) return
         val enumerator = Camera2Enumerator(this)
         val name = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) } ?: enumerator.deviceNames.firstOrNull() ?: return
@@ -365,10 +381,10 @@ class CallActivity : AppCompatActivity() {
         textureHelper = SurfaceTextureHelper.create("CaptureThread", egl!!.eglBaseContext)
         val source = f.createVideoSource(false).also { videoSource = it }
         cap.initialize(textureHelper, applicationContext, source.capturerObserver)
-        cap.startCapture(640, 480, 24)
+        if (lowData) cap.startCapture(320, 240, 15) else cap.startCapture(640, 480, 24)
         videoTrack = f.createVideoTrack("video0", source).also {
             it.addSink(b.localView)
-            peer.addTrack(it, listOf("stream0"))
+            limit(peer.addTrack(it, listOf("stream0")), if (lowData) 200_000 else 700_000)
         }
         b.localView.setMirror(frontCam)
         b.localView.visibility = View.VISIBLE
@@ -444,7 +460,43 @@ class CallActivity : AppCompatActivity() {
             b.whoBox.setPadding(b.whoBox.paddingLeft, 0, b.whoBox.paddingRight, 0)
         }
         tickJob = lifecycleScope.launch {
-            while (true) { status(clock()); delay(1000) }
+            while (true) { status(clock() + if (weak) "  ·  Connexion faible" else ""); delay(1000) }
+        }
+        statsJob = lifecycleScope.launch { while (true) { delay(4000); checkQuality() } }
+    }
+
+    /** Débit maximal envoyé (moins de données, appel plus stable sur un réseau faible). */
+    private fun limit(sender: org.webrtc.RtpSender?, bps: Int) {
+        val s = sender ?: return
+        runCatching {
+            val p = s.parameters
+            p.encodings.forEach { it.maxBitrateBps = bps }
+            s.setParameters(p)
+        }
+    }
+
+    /** « Connexion faible » : aller-retour lent ou paquets perdus (mesuré toutes les 4 s). */
+    private fun checkQuality() {
+        val peer = pc ?: return
+        peer.getStats { report ->
+            var rtt = 0.0; var lost = 0L; var recv = 0L
+            report.statsMap.values.forEach { st ->
+                val m = st.members
+                when (st.type) {
+                    "candidate-pair" -> if (m["nominated"] == true && m["state"] == "succeeded")
+                        (m["currentRoundTripTime"] as? Number)?.let { rtt = it.toDouble() }
+                    "inbound-rtp" -> if (m["kind"] == "audio") {
+                        lost += (m["packetsLost"] as? Number)?.toLong() ?: 0
+                        recv += (m["packetsReceived"] as? Number)?.toLong() ?: 0
+                    }
+                }
+            }
+            val dl = lost - lastLost; val dr = recv - lastRecv
+            lastLost = lost; lastRecv = recv
+            val loss = if (dl + dr > 0) dl.toDouble() / (dl + dr) else 0.0
+            val now = rtt > 0.7 || loss > 0.08
+            if (now != weak) android.util.Log.i("Calls", "qualité : ${if (now) "connexion faible" else "bonne"} (rtt ${"%.2f".format(rtt)} s, pertes ${"%.0f".format(loss * 100)} %)")
+            weak = now
         }
     }
 
@@ -465,7 +517,7 @@ class CallActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     private fun setSpeaker(on: Boolean) {
         speaker = on
-        audio.isSpeakerphoneOn = on
+        callAudio.route(on)
         updateProximity()
         b.btnSpeaker.alpha = 1f
         b.btnSpeaker.contentDescription = if (on) "Haut-parleur activé" else "Haut-parleur"
@@ -514,6 +566,8 @@ class CallActivity : AppCompatActivity() {
     private fun release() {
         stopRingback()
         proximity?.let { runCatching { if (it.isHeld) it.release() } }; proximity = null
+        statsJob?.cancel()
+        callAudio.stop()
         CallService.stop(this)
         ringTimeout?.cancel(); tickJob?.cancel(); dropJob?.cancel(); watchJob?.cancel()
         if (Calls.activeCallId == callId || Calls.activeCallId == "pending") Calls.activeCallId = null
@@ -546,7 +600,7 @@ class CallActivity : AppCompatActivity() {
     private var proximity: android.os.PowerManager.WakeLock? = null
 
     private fun updateProximity() {
-        val want = !finished && !video && !speaker && (isCaller || accepting)
+        val want = !finished && !video && !speaker && !callAudio.headset && (isCaller || accepting)
         if (want) {
             if (proximity == null) proximity = runCatching {
                 val pm = getSystemService(android.os.PowerManager::class.java)
@@ -588,6 +642,27 @@ class CallActivity : AppCompatActivity() {
                 android.util.Log.i("Calls", "refus avec message envoyé")
             }
         }
+    }
+
+    // ── Vidéo en petite fenêtre quand on quitte l'appli ──────────────────────
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (video && connected && !finished && Build.VERSION.SDK_INT >= 26 &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            runCatching {
+                enterPictureInPictureMode(android.app.PictureInPictureParams.Builder()
+                    .setAspectRatio(android.util.Rational(9, 16)).build())
+                android.util.Log.i("Calls", "vidéo en petite fenêtre")
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        val v = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
+        b.controls.visibility = if (finished) View.GONE else v
+        b.whoBox.visibility = v
+        if (!camOff && videoTrack != null) b.localView.visibility = v
     }
 
     override fun onDestroy() {

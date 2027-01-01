@@ -274,7 +274,8 @@ class GroupCallActivity : AppCompatActivity() {
             .createPeerConnectionFactory().also { factory = it }
         previousAudioMode = audio.mode
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
-        setSpeaker(true) // appel à plusieurs : haut-parleur par défaut
+        callAudio.start()
+        setSpeaker(!callAudio.headset) // appel à plusieurs : haut-parleur par défaut, sauf casque ou oreillette
         ice = Calls.iceServers()
         audioSource = f.createAudioSource(MediaConstraints())
         audioTrack = f.createAudioTrack("audio0", audioSource)
@@ -451,7 +452,7 @@ class GroupCallActivity : AppCompatActivity() {
     @Suppress("DEPRECATION")
     private fun setSpeaker(on: Boolean) {
         speaker = on
-        audio.isSpeakerphoneOn = on
+        callAudio.route(on)
         if (::btnSpeaker.isInitialized) {
             btnSpeaker.text = if (on) "🔊" else "🔈"
             btnSpeaker.contentDescription = if (on) "Couper le haut-parleur" else "Haut-parleur"
@@ -492,7 +493,10 @@ class GroupCallActivity : AppCompatActivity() {
         (p.tile?.parent as? LinearLayout)?.removeView(p.tile)
     }
 
+    private val callAudio by lazy { CallAudio(this) }
+
     private fun release() {
+        callAudio.stop()
         CallService.stop(this)
         tick?.cancel()
         regs.forEach { it.remove() }; regs.clear()

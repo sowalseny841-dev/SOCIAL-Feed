@@ -127,6 +127,12 @@ class GroupsActivity : AppCompatActivity() {
 
     // « Découvrir » : groupes publics, rejoints sans code
     override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
+        menu.add("Appels").apply {
+            setIcon(getDrawable(com.socialfeed.app.R.drawable.ic_l_phone)?.mutate()?.apply { setTint(getColor(com.socialfeed.app.R.color.white)) })
+            setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+            contentDescription = "Journal des appels"
+            setOnMenuItemClickListener { startActivity(android.content.Intent(this@GroupsActivity, com.socialfeed.app.calls.CallLogActivity::class.java)); true }
+        }
         menu.add("Découvrir").apply {
             setIcon(getDrawable(com.socialfeed.app.R.drawable.ic_l_users)?.mutate()?.apply { setTint(getColor(com.socialfeed.app.R.color.white)) })
             setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)

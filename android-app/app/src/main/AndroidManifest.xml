@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Oreillette Bluetooth pendant les appels (Android 11 et moins) -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
 
@@ -56,6 +58,11 @@
             android:name=".groups.GroupsActivity"
             android:exported="false"
             android:launchMode="singleTop"
+            android:screenOrientation="portrait" />
+
+        <activity
+            android:name=".calls.CallLogActivity"
+            android:exported="false"
             android:screenOrientation="portrait" />
 
         <activity
@@ -122,6 +129,8 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:excludeFromRecents="true"
+            android:supportsPictureInPicture="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.SocialFeed.Call" />
 

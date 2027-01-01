@@ -179,6 +179,15 @@ if adb logcat -d -s Calls:I | grep -q "refus avec message envoyé"; then echo " 
 if adb shell dumpsys activity services com.socialfeed.app | grep -q "CallService"; then echo "  ✗ la sonnerie continue après le refus"; else echo "  ✓ sonnerie arrêtée après le refus"; fi
 adb shell cmd statusbar collapse
 
+step "20i. Journal des appels : sortant, refusé, rappeler"
+adb logcat -c
+adb shell am start -W -n com.socialfeed.app/.groups.GroupsActivity >/dev/null; sleep 3
+$UI tap "Journal des appels"; sleep 5; shot journal-appels
+check "Appels"; check "Mamadou Bah"
+if adb logcat -d -s Calls:I | grep -qE "journal des appels : [1-9]"; then echo "  ✓ appels affichés : $(adb logcat -d -s Calls:I | grep -oE 'journal des appels : [0-9]+' | tail -1)"; else echo "  ✗ journal des appels vide"; fi
+$UI has "Refusé" && echo "  ✓ l'appel refusé apparaît" || echo "  ✗ l'appel refusé n'apparaît pas"
+$UI back; sleep 1
+
 step "20f. Économies : photos gardées sur le téléphone après redémarrage"
 adb shell am force-stop com.socialfeed.app; adb logcat -c
 home; for i in 1 2 3 4 5 6; do $UI has "Photo 2 sur 4" && break; scroll; sleep 1; done
