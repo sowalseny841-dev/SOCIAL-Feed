@@ -719,11 +719,14 @@ class CallActivity : AppCompatActivity() {
     }
 
     private fun switchToVideo() {
-        val sender = videoSender ?: return GroupUi.toast(this, "Passage en vidéo impossible avec l'appli de votre correspondant")
-        val f = factory ?: return
-        if (finished || videoTrack != null) return
-        if (!hasPermission(Manifest.permission.CAMERA)) { askCamera.launch(Manifest.permission.CAMERA); return }
-        val track = runCatching { startCamera(f) }.getOrNull() ?: return GroupUi.toast(this, "Caméra indisponible")
+        android.util.Log.i("Calls", "demande de passage en vidéo")
+        val sender = videoSender ?: run { android.util.Log.w("Calls", "vidéo : pas de canal vidéo"); return GroupUi.toast(this, "Passage en vidéo impossible avec l'appli de votre correspondant") }
+        val f = factory ?: run { android.util.Log.w("Calls", "vidéo : pas de WebRTC"); return }
+        if (finished || videoTrack != null) { android.util.Log.w("Calls", "vidéo : déjà active ou appel fini"); return }
+        if (!hasPermission(Manifest.permission.CAMERA)) { android.util.Log.i("Calls", "vidéo : autorisation caméra demandée"); askCamera.launch(Manifest.permission.CAMERA); return }
+        val track = runCatching { startCamera(f) }
+            .onFailure { android.util.Log.w("Calls", "vidéo : caméra en erreur : $it") }
+            .getOrNull() ?: run { android.util.Log.w("Calls", "vidéo : aucune caméra"); return GroupUi.toast(this, "Caméra indisponible") }
         videoTrack = track
         runCatching { sender.setTrack(track, false) }
         limit(sender, if (lowData) 200_000 else 700_000)

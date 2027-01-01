@@ -164,7 +164,7 @@ $UI tap "Mamadou Bah"; sleep 4; $UI tap "Appel vocal"; sleep 15; shot appel-priv
 if adb logcat -d -s Calls:I | grep -q "appel connecté"; then echo "  ✓ appel privé connecté (Mamadou a décroché)"; else echo "  ✗ appel privé non connecté"; fi
 if adb shell dumpsys activity services com.socialfeed.app | grep -q "CallService"; then echo "  ✓ appel en cours gardé actif hors de l'écran (service au premier plan)"; else echo "  ✗ pas de service d'appel en cours"; fi
 $UI tap "Passer en vidéo"; sleep 5; shot appel-passe-en-video
-if adb logcat -d -s Calls:I | grep -q "passage en vidéo"; then echo "  ✓ appel vocal passé en vidéo pendant l'appel"; else echo "  ✗ passage en vidéo impossible"; adb logcat -d | grep -iE "Caméra|camera" | tail -3; fi
+if adb logcat -d -s Calls:I | grep -q "passage en vidéo"; then echo "  ✓ appel vocal passé en vidéo pendant l'appel"; else echo "  ✗ passage en vidéo impossible"; adb logcat -d -s Calls:* | grep -iE "vidéo|caméra" | tail -6; fi
 $UI tap "Raccrocher"; sleep 3
 
 step "20h. Appel entrant : le téléphone sonne, refus avec un message"
