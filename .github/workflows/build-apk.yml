@@ -322,8 +322,9 @@ jobs:
         run: |
           PROJECT=$(printf '%s' "$GS" | python3 -c "import json,sys; print(json.load(sys.stdin)['project_info']['project_id'])")
           echo "PROJECT=$PROJECT" >> "$GITHUB_ENV"
-          npm install -g firebase-tools@13 >/dev/null 2>&1
-          (cd android-app/tools && npm init -y >/dev/null && npm install firebase-admin@12 >/dev/null 2>&1)
+          for t in 1 2 3; do npm install -g firebase-tools@13 > /tmp/npm-tools.log 2>&1 && break; echo "firebase-tools : essai $t échoué"; tail -15 /tmp/npm-tools.log; sleep 20; done
+          which firebase || { echo "::error::firebase-tools non installé"; exit 1; }
+          (cd android-app/tools && npm init -y >/dev/null && for t in 1 2 3; do npm install firebase-admin@12 > /tmp/npm-admin.log 2>&1 && break; tail -15 /tmp/npm-admin.log; sleep 20; done)
           (cd android-app && nohup firebase emulators:start --only auth,firestore --project "$PROJECT" > /tmp/emu.log 2>&1 &)
           for i in $(seq 1 60); do curl -s 127.0.0.1:8080 >/dev/null && curl -s 127.0.0.1:9099 >/dev/null && break; sleep 2; done
           cd android-app/tools && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 node demo-seed.mjs "$PROJECT"
