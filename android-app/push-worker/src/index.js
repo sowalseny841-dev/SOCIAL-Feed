@@ -153,9 +153,18 @@ async function send(env, token, db, targets, data, collapse, ttl) {
   return { sent, pruned };
 }
 
-async function targetsOf(db, uids) {
+// Un téléphone utilisé avec plusieurs comptes reste inscrit sous chacun d'eux : on n'envoie jamais
+// à un téléphone inscrit aussi sous l'auteur (sinon c'est l'appelant qui sonne), et on le retire du
+// destinataire. ⚠ ne concerne que les téléphones de l'auteur.
+async function targetsOf(db, uids, author) {
+  const mine = new Set(author ? await db.devices(author) : []);
   const out = [];
-  await Promise.all(uids.map(async (uid) => (await db.devices(uid)).forEach((device) => out.push({ uid, device }))));
+  await Promise.all(uids.map(async (uid) => {
+    for (const device of await db.devices(uid)) {
+      if (mine.has(device)) { await db.remove(`users/${uid}/devices/${device}`); continue; }
+      out.push({ uid, device });
+    }
+  }));
   return out;
 }
 
@@ -191,7 +200,7 @@ async function activity(env, token, db, kind, actor, recipient, actorName, postI
   if (!profile || blocked) return { skipped: 'destinataire' };
   await db.increment(`users/${recipient}`, 'unreadCount');
   if (profile.notifyActivity === false) return { sent: 0, counted: true };
-  const r = await send(env, token, db, await targetsOf(db, [recipient]), {
+  const r = await send(env, token, db, await targetsOf(db, [recipient], actor), {
     type: 'activity', kind, actorId: actor, actorName: String(actorName || 'Quelqu\'un'),
     postId: String(postId || ''), text: short(text),
   }, `${kind}-${postId || actor}`);
@@ -209,7 +218,7 @@ export async function handle(env, uid, body) {
     if (!c || c.callerId !== uid || c.status !== 'ringing' || !fresh(c.createdAt)) return { skipped: 'appel' };
     if (!(await once(`call/${body.callId}`, 120))) return { skipped: 'déjà envoyé' };
     if (await db.exists(`users/${c.calleeId}/blocked/${uid}`)) return { skipped: 'bloqué' };
-    return send(env, token, db, await targetsOf(db, [c.calleeId]), {
+    return send(env, token, db, await targetsOf(db, [c.calleeId], uid), {
       type: 'call', callId: body.callId, callerId: uid, callerName: String(c.callerName || 'Quelqu\'un'),
       groupId: String(c.groupId || ''), video: c.video ? 'true' : 'false',
     }, `call-${body.callId}`, CALL_TTL);
@@ -220,7 +229,7 @@ export async function handle(env, uid, body) {
     const c = await db.get(`calls/${body.callId}`);
     if (!c || (c.callerId !== uid && c.calleeId !== uid) || c.status === 'ringing') return { skipped: 'appel' };
     if (!(await once(`call_end/${body.callId}`, 120))) return { skipped: 'déjà envoyé' };
-    return send(env, token, db, await targetsOf(db, [c.calleeId]),
+    return send(env, token, db, await targetsOf(db, [c.calleeId], c.callerId),
       { type: 'call_end', callId: body.callId, status: String(c.status) }, `call-${body.callId}`, CALL_TTL);
   }
 
@@ -232,9 +241,9 @@ export async function handle(env, uid, body) {
     const members = (c.memberIds || []).filter((m) => m !== uid).slice(0, MAX_RECIPIENTS);
     const allowed = [];
     await Promise.all(members.map(async (m) => { if (!(await db.exists(`users/${m}/blocked/${uid}`))) allowed.push(m); }));
-    return send(env, token, db, await targetsOf(db, allowed), {
+    return send(env, token, db, await targetsOf(db, allowed, uid), {
       type: 'group_call', groupId: body.groupId, groupName: String(c.groupName || 'Appel de groupe'),
-      startedByName: String(c.startedByName || 'Quelqu\'un'), video: c.video ? 'true' : 'false',
+      startedById: uid, startedByName: String(c.startedByName || 'Quelqu\'un'), video: c.video ? 'true' : 'false',
     }, `group_call-${body.groupId}`, CALL_TTL);
   }
 
@@ -280,12 +289,12 @@ export async function handle(env, uid, body) {
       : m.type === 'audio' ? '🎤 Message vocal'
       : m.type === 'video' ? (plain ? `🎬 ${plain}` : '🎬 Vidéo')
       : m.type === 'file' ? `📄 ${String(m.fileName || 'Document')}` : plain;
-    return send(env, token, db, await targetsOf(db, allowed), {
+    return send(env, token, db, await targetsOf(db, allowed, uid), {
       type: 'group_message', groupId: body.groupId, messageId: body.messageId,
       direct: g.direct ? 'true' : 'false',
       groupName: g.direct ? String(m.senderName || 'Message privé') : String(g.name || 'Groupe'),
       groupEmoji: g.direct ? '💬' : String(g.emoji || '💬'),
-      senderName: String(m.senderName || ''), text: short(text),
+      senderId: uid, senderName: String(m.senderName || ''), text: short(text),
     }, `group-${body.groupId}`);
   }
 

@@ -429,7 +429,7 @@ class FeedViewModel : ViewModel() {
         }
     }
 
-    fun logout() { auth.signOut() }
+    fun logout() { viewModelScope.launch { com.socialfeed.app.services.Push.unregister(); auth.signOut() } }
 }
 
 // ── Adapter RecyclerView ──────────────────────────────────────────────────────

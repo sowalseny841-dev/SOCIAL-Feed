@@ -109,6 +109,18 @@ check(r.sent === 1 && pushes.at(-1).data.type === 'call_end', 'fin d\'appel : la
 await put('calls/c2', { callerId: 'aminata', calleeId: 'mamadou', status: 'ringing', createdAt: old });
 check((await notify('aminata', { type: 'call', callId: 'c2' })).skipped === 'appel', 'appel ancien : ignoré');
 
+// 2b. Téléphone utilisé avec les deux comptes : l'appelant ne doit pas sonner lui-même
+await put('users/aminata/devices/tok-partage', { token: 'tok-partage' });
+await put('users/mamadou/devices/tok-partage', { token: 'tok-partage' });
+await put('calls/c3', { callerId: 'aminata', calleeId: 'mamadou', callerName: 'Aminata', status: 'ringing', createdAt: now });
+pushes.length = 0;
+r = await notify('aminata', { type: 'call', callId: 'c3' });
+check(r.sent === 1 && pushes.every((p) => p.token !== 'tok-partage'), 'téléphone partagé : l\'appelant ne sonne pas lui-même');
+check((await read('users/mamadou/devices/tok-partage')) === null && (await read('users/aminata/devices/tok-partage')) !== null, 'téléphone partagé : retiré du compte de Mamadou seulement');
+await put('calls/c3', { callerId: 'aminata', calleeId: 'mamadou', status: 'declined', createdAt: now });
+r = await notify('mamadou', { type: 'call_end', callId: 'c3' });
+check(r.sent === 1 && (await read('users/mamadou/devices/tok-mamadou')) !== null, 'refus par l\'appelé : ses propres téléphones sont gardés');
+
 // 3. J'aime + compteur
 await put('posts/p1', { userId: 'mamadou' });
 await put('posts/p1/likes/aminata', { userId: 'aminata', postOwnerId: 'mamadou', displayName: 'Aminata', createdAt: now });

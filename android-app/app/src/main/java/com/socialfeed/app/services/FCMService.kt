@@ -20,6 +20,14 @@ class FCMService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
+        // Téléphone utilisé avant avec un autre compte : il peut encore recevoir les notifications de ce compte.
+        // On n'affiche rien si personne n'est connecté, ni pour ses propres actions (ex. son propre appel).
+        val me = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+        val author = message.data["callerId"] ?: message.data["actorId"] ?: message.data["senderId"] ?: message.data["startedById"]
+        if (message.data["type"] != null && (me == null || author == me)) {
+            android.util.Log.i("Push", "notification ignorée (autre compte ou ma propre action)")
+            return
+        }
         if (message.data["type"] == "group_message") {
             GroupNotifications.show(this, message.data)
             return
