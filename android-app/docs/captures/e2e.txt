@@ -76,8 +76,8 @@ Night mode: no
   ✓ à l'écran : Accompagnement djembé
   ✓ autocollant affiché à sa place, style verre sombre
   ✓ musique de la story jouée
-    12-31 12:40:34.945  7460  7460 I StoryMusic: autocollant : 500,750 style 1
-    12-31 12:40:35.067  7460  7460 I StoryMusic: lecture : wL8JdcKP1t4Fg0J844jy
+    01-01 10:21:25.834  6749  6749 I StoryMusic: autocollant : 500,750 style 1
+    01-01 10:21:26.095  6749  6749 I StoryMusic: lecture : kQIxD23ckD1qqcbTz2mX
 ▶ 20d. Appel de groupe avec un 2e participant (Mamadou, via le relais TURN)
   ✓ à l'écran : Appel de groupe
   ✓ à l'écran : Football Guinée
@@ -86,14 +86,14 @@ Night mode: no
   ✓ à l'écran : 2 participants
   ✓ appel de groupe connecté à Mamadou (son direct par le relais)
   ✓ à l'écran : Football Guinée
-    --------- beginning of system
     --------- beginning of main
+    --------- beginning of system
     --------- beginning of kernel
-    12-31 12:41:06.883  7460  7460 I Calls   : appel de groupe : active, participants [aminata, mamadou]
-    12-31 12:41:06.989  7460  7460 I Calls   : offre reçue de mamadou
-    12-31 12:41:07.188  7460  7460 I Calls   : réponse envoyée à mamadou
-    12-31 12:41:07.212  7460 14935 I Calls   : appel de groupe connecté avec mamadou
-    12-31 12:41:35.458  7460  7460 I Calls   : fin de l'appel de groupe : quitté
+    01-01 10:21:58.757  6749  6749 I Calls   : appel de groupe : active, participants [aminata, mamadou]
+    01-01 10:21:58.850  6749  6749 I Calls   : offre reçue de mamadou
+    01-01 10:21:59.068  6749  6749 I Calls   : réponse envoyée à mamadou
+    01-01 10:21:59.095  6749 15182 I Calls   : appel de groupe connecté avec mamadou
+    01-01 10:22:27.321  6749  6749 I Calls   : fin de l'appel de groupe : quitté
 ▶ 20e. Appel privé : Mamadou décroche
   ✓ appel privé connecté (Mamadou a décroché)
 ▶ 20f. Économies : photos gardées sur le téléphone après redémarrage
@@ -139,39 +139,39 @@ Plantages : 0
   ✓ fil : le champion est annoncé dans une publication
 PARCOURS COMPLET VÉRIFIÉ
 ── Journal du 2e participant (Mamadou robot) ──
-12:18:30 PAIR: connecté comme mamadou
-12:41:06 PAIR: appel de groupe dans Football Guinée — je rejoins
-12:41:07 PAIR: offre envoyée à aminata
-12:41:07 PAIR: appel de groupe avec aminata état connecting
-12:41:07 PAIR: réponse reçue de aminata
-12:41:07 PAIR: appel de groupe avec aminata état connected
-12:41:07 PAIR: appel de groupe avec aminata CONNECTÉ
-12:41:07 PAIR: appel de groupe avec aminata état connected
-12:41:07 PAIR: appel de groupe avec aminata CONNECTÉ
-12:41:35 PAIR: appel de groupe avec aminata état connected
-12:41:35 PAIR: appel de groupe avec aminata CONNECTÉ
-12:41:53 PAIR: appel de groupe avec aminata état failed
-12:42:08 PAIR: appel privé de Aminata Diallo — je décroche
-12:42:08 PAIR: appel privé état new
-12:42:08 PAIR: réponse envoyée
-12:42:08 PAIR: appel privé état connected
-12:42:08 PAIR: appel privé CONNECTÉ
-12:42:29 PAIR: appel privé terminé
-12:42:29 PAIR: appel privé état closed
+09:59:06 PAIR: connecté comme mamadou
+10:21:59 PAIR: appel de groupe dans Football Guinée — je rejoins
+10:21:59 PAIR: offre envoyée à aminata
+10:21:59 PAIR: appel de groupe avec aminata état connecting
+10:21:59 PAIR: réponse reçue de aminata
+10:21:59 PAIR: appel de groupe avec aminata état connected
+10:21:59 PAIR: appel de groupe avec aminata CONNECTÉ
+10:21:59 PAIR: appel de groupe avec aminata état connected
+10:21:59 PAIR: appel de groupe avec aminata CONNECTÉ
+10:22:27 PAIR: appel de groupe avec aminata état connected
+10:22:27 PAIR: appel de groupe avec aminata CONNECTÉ
+10:22:45 PAIR: appel de groupe avec aminata état failed
+10:23:01 PAIR: appel privé de Aminata Diallo — je décroche
+10:23:01 PAIR: appel privé état new
+10:23:01 PAIR: réponse envoyée
+10:23:01 PAIR: appel privé état connected
+10:23:01 PAIR: appel privé CONNECTÉ
+10:23:22 PAIR: appel privé terminé
+10:23:22 PAIR: appel privé état closed
 ── Serveur des notifications (Cloudflare, en local) ──
-12:18:30 PUSH: serveur des notifications prêt (port 8787)
-12:25:26 PUSH: demande « like » de aminata → {"skipped":"soi-même"}
-12:25:43 PUSH: demande « comment » de aminata → {"skipped":"soi-même"}
-12:27:20 PUSH: notification « group_message » envoyée au téléphone tok-mamadou
-12:27:20 PUSH: demande « group_message » de aminata → {"sent":1,"pruned":0}
-12:27:50 PUSH: notification « group_message » envoyée au téléphone tok-mamadou
-12:27:50 PUSH: demande « group_message » de aminata → {"sent":1,"pruned":0}
-12:41:07 PUSH: notification « group_call » envoyée au téléphone tok-mamadou
-12:41:07 PUSH: demande « group_call » de aminata → {"sent":1,"pruned":0}
-12:42:08 PUSH: notification « call » envoyée au téléphone tok-mamadou
-12:42:08 PUSH: demande « call » de aminata → {"sent":1,"pruned":0}
-12:42:29 PUSH: notification « call_end » envoyée au téléphone tok-mamadou
-12:42:29 PUSH: demande « call_end » de aminata → {"sent":1,"pruned":0}
+09:59:06 PUSH: serveur des notifications prêt (port 8787)
+10:05:55 PUSH: demande « like » de aminata → {"skipped":"soi-même"}
+10:06:12 PUSH: demande « comment » de aminata → {"skipped":"soi-même"}
+10:07:58 PUSH: notification « group_message » envoyée au téléphone tok-mamadou
+10:07:58 PUSH: demande « group_message » de aminata → {"sent":1,"pruned":0}
+10:08:30 PUSH: notification « group_message » envoyée au téléphone tok-mamadou
+10:08:30 PUSH: demande « group_message » de aminata → {"sent":1,"pruned":0}
+10:21:59 PUSH: notification « group_call » envoyée au téléphone tok-mamadou
+10:21:59 PUSH: demande « group_call » de aminata → {"sent":1,"pruned":0}
+10:23:01 PUSH: notification « call » envoyée au téléphone tok-mamadou
+10:23:01 PUSH: demande « call » de aminata → {"sent":1,"pruned":0}
+10:23:22 PUSH: notification « call_end » envoyée au téléphone tok-mamadou
+10:23:22 PUSH: demande « call_end » de aminata → {"sent":1,"pruned":0}
   ✓ serveur : sonnerie de l'appel privé envoyée au téléphone de Mamadou
   ✓ serveur : fin de sonnerie envoyée
   ✓ serveur : appel de groupe signalé à Mamadou
