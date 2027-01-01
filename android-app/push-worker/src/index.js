@@ -230,7 +230,13 @@ export async function handle(env, uid, body) {
     if (!c || (c.callerId !== uid && c.calleeId !== uid) || c.status === 'ringing') return { skipped: 'appel' };
     if (!(await once(`call_end/${body.callId}`, 120))) return { skipped: 'déjà envoyé' };
     return send(env, token, db, await targetsOf(db, [c.calleeId], c.callerId),
-      { type: 'call_end', callId: body.callId, status: String(c.status) }, `call-${body.callId}`, CALL_TTL);
+      {
+        type: 'call_end', callId: body.callId, status: String(c.status),
+        // Pas répondu (sonnerie finie, ou l'appelant a raccroché avant) : « Appel manqué » chez l'appelé
+        missed: (c.status === 'missed' || (c.status === 'ended' && !c.answeredAt)) ? 'true' : 'false',
+        callerName: String(c.callerName || ''), otherId: String(c.callerId || ''),
+        groupId: String(c.groupId || ''), video: c.video ? 'true' : 'false',
+      }, `call-${body.callId}`, c.status === 'missed' || c.status === 'ended' ? '3600s' : CALL_TTL);
   }
 
   if (t === 'group_call') {

@@ -239,6 +239,7 @@ class GroupCallActivity : AppCompatActivity() {
             groupName = g.name
             title.text = "${if (video) "📹" else "📞"}  ${g.name}"
             setupMedia()
+            CallService.startOngoing(this@GroupCallActivity, g.name, video, gid)   // le micro reste actif hors de l'écran
             val call = GroupCalls.startOrJoin(g, video)
             if (call.participants.size >= GROUP_CALL_MAX && me !in call.participants)
                 return@launch finishWith("L'appel est complet ($GROUP_CALL_MAX personnes)")
@@ -492,6 +493,7 @@ class GroupCallActivity : AppCompatActivity() {
     }
 
     private fun release() {
+        CallService.stop(this)
         tick?.cancel()
         regs.forEach { it.remove() }; regs.clear()
         peers.values.forEach { dispose(it) }; peers.clear()

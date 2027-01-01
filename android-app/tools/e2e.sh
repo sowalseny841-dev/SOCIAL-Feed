@@ -162,7 +162,22 @@ adb logcat -c
 home; adb shell am start -W -n com.socialfeed.app/.ui.feed.SearchActivity >/dev/null; sleep 2; $UI type Mamadou; sleep 5
 $UI tap "Mamadou Bah"; sleep 4; $UI tap "Appel vocal"; sleep 15; shot appel-prive
 if adb logcat -d -s Calls:I | grep -q "appel connecté"; then echo "  ✓ appel privé connecté (Mamadou a décroché)"; else echo "  ✗ appel privé non connecté"; fi
+if adb shell dumpsys activity services com.socialfeed.app | grep -q "CallService"; then echo "  ✓ appel en cours gardé actif hors de l'écran (service au premier plan)"; else echo "  ✗ pas de service d'appel en cours"; fi
 $UI tap "Raccrocher"; sleep 3
+
+step "20h. Appel entrant : le téléphone sonne, refus avec un message"
+adb logcat -c
+home; sleep 2
+CID=$(cd "$(dirname "$0")" && FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node e2e-ring.mjs "$PROJECT" 2>/dev/null | tail -1)
+echo "  appel de Mamadou : $CID"; sleep 8
+if adb logcat -d -s Calls:I | grep -q "sonnerie : mode du téléphone"; then echo "  ✓ le téléphone sonne (sonnerie jouée par l'appli)"; else echo "  ✗ pas de sonnerie"; fi
+adb logcat -d -s Calls:W | grep -E "refusé|impossible" | head -3
+adb shell cmd statusbar expand-notifications; sleep 2
+$UI tap "Mamadou Bah"; sleep 4; shot appel-entrant
+$UI tap "Refuser avec un message"; sleep 2; $UI tap "Je te rappelle tout de suite."; sleep 6
+if adb logcat -d -s Calls:I | grep -q "refus avec message envoyé"; then echo "  ✓ appel refusé avec le message « Je te rappelle tout de suite. »"; else echo "  ✗ refus avec message non envoyé"; fi
+if adb shell dumpsys activity services com.socialfeed.app | grep -q "CallService"; then echo "  ✗ la sonnerie continue après le refus"; else echo "  ✓ sonnerie arrêtée après le refus"; fi
+adb shell cmd statusbar collapse
 
 step "20f. Économies : photos gardées sur le téléphone après redémarrage"
 adb shell am force-stop com.socialfeed.app; adb logcat -c

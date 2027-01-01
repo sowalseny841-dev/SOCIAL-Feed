@@ -25,6 +25,7 @@ import com.socialfeed.app.groups.GroupUi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
@@ -156,6 +157,7 @@ class CallActivity : AppCompatActivity() {
         styleButtons()
         b.btnHangup.setOnClickListener { hangup(if (connected) "Appel terminé" else if (isCaller) "Appel annulé" else "Appel refusé") }
         b.btnDecline.setOnClickListener { hangup("Appel refusé") }
+        b.btnDeclineMessage.setOnClickListener { declineWithMessage() }
         b.btnAccept.setOnClickListener { accept() }
         b.btnMute.setOnClickListener { toggleMute() }
         b.btnSpeaker.setOnClickListener { setSpeaker(!speaker) }
@@ -195,6 +197,8 @@ class CallActivity : AppCompatActivity() {
         status("Préparation…")
         showControls()
         withPermissions {
+            CallService.startOngoing(this, otherName, video)
+            updateProximity()
             lifecycleScope.launch {
                 try {
                     createPeer()
@@ -256,8 +260,10 @@ class CallActivity : AppCompatActivity() {
         accepting = true
         withPermissions {
             IncomingCalls.cancel(this, id)
+            CallService.startOngoing(this, otherName, video)
             b.incomingRow.visibility = View.GONE
             showControls()
+            updateProximity()
             status("Connexion…")
             lifecycleScope.launch {
                 try {
@@ -460,6 +466,7 @@ class CallActivity : AppCompatActivity() {
     private fun setSpeaker(on: Boolean) {
         speaker = on
         audio.isSpeakerphoneOn = on
+        updateProximity()
         b.btnSpeaker.alpha = 1f
         b.btnSpeaker.contentDescription = if (on) "Haut-parleur activé" else "Haut-parleur"
         tint(b.btnSpeaker, on)
@@ -506,6 +513,8 @@ class CallActivity : AppCompatActivity() {
 
     private fun release() {
         stopRingback()
+        proximity?.let { runCatching { if (it.isHeld) it.release() } }; proximity = null
+        CallService.stop(this)
         ringTimeout?.cancel(); tickJob?.cancel(); dropJob?.cancel(); watchJob?.cancel()
         if (Calls.activeCallId == callId || Calls.activeCallId == "pending") Calls.activeCallId = null
         remoteVideo?.let { runCatching { it.removeSink(b.remoteView) } }
@@ -530,6 +539,54 @@ class CallActivity : AppCompatActivity() {
         if (audio.mode == AudioManager.MODE_IN_COMMUNICATION) {
             audio.isSpeakerphoneOn = false
             audio.mode = previousAudioMode
+        }
+    }
+
+    // ── Écran éteint contre l'oreille (appel vocal, sans haut-parleur) ───────
+    private var proximity: android.os.PowerManager.WakeLock? = null
+
+    private fun updateProximity() {
+        val want = !finished && !video && !speaker && (isCaller || accepting)
+        if (want) {
+            if (proximity == null) proximity = runCatching {
+                val pm = getSystemService(android.os.PowerManager::class.java)
+                if (pm?.isWakeLockLevelSupported(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK) == true)
+                    pm.newWakeLock(android.os.PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "SocialFeed:appel") else null
+            }.getOrNull()
+            proximity?.let { if (!it.isHeld) runCatching { it.acquire(3 * 60 * 60 * 1000L) } }
+        } else proximity?.let { runCatching { if (it.isHeld) it.release() } }
+    }
+
+    // ── Refuser avec un message ──────────────────────────────────────────────
+    private fun declineWithMessage() {
+        if (isCaller || finished) return
+        val choices = arrayOf("Je te rappelle tout de suite.", "Je ne peux pas parler maintenant.",
+            "Je suis occupé(e), écris-moi.", "Écrire un autre message…")
+        AlertDialog.Builder(this)
+            .setTitle("Refuser avec un message")
+            .setItems(choices) { _, which ->
+                if (which == choices.lastIndex) {
+                    val field = android.widget.EditText(this).apply { hint = "Votre message"; maxLines = 3 }
+                    AlertDialog.Builder(this).setTitle("Refuser avec un message").setView(field)
+                        .setPositiveButton("Envoyer") { _, _ -> sendAndDecline(field.text.toString()) }
+                        .setNegativeButton("Annuler", null).show()
+                } else sendAndDecline(choices[which])
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
+    private fun sendAndDecline(text: String) {
+        val gid = groupId
+        val clean = text.trim()
+        hangup("Appel refusé")
+        if (clean.isEmpty() || gid.isEmpty()) return
+        Calls.bg.launch {
+            runCatching {
+                val g = withTimeoutOrNull(8_000) { GroupRepository.group(gid).first { it != null } } ?: return@runCatching
+                GroupRepository.send(g, clean, null)
+                android.util.Log.i("Calls", "refus avec message envoyé")
+            }
         }
     }
 

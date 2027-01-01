@@ -41,7 +41,12 @@ class FCMService : FirebaseMessagingService() {
             return
         }
         if (message.data["type"] == "call_end") {
-            message.data["callId"]?.let { com.socialfeed.app.calls.IncomingCalls.cancel(this, it) }
+            val d = message.data
+            d["callId"]?.let { id ->
+                if (d["missed"] == "true") com.socialfeed.app.calls.IncomingCalls.missed(this, id,
+                    d["callerName"].orEmpty(), d["groupId"].orEmpty(), d["otherId"].orEmpty(), d["video"] == "true")
+                else com.socialfeed.app.calls.IncomingCalls.cancel(this, id)
+            }
             return
         }
         if (message.data["type"] == "activity") {

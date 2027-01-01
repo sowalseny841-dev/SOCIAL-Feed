@@ -121,6 +121,15 @@ await put('calls/c3', { callerId: 'aminata', calleeId: 'mamadou', status: 'decli
 r = await notify('mamadou', { type: 'call_end', callId: 'c3' });
 check(r.sent === 1 && (await read('users/mamadou/devices/tok-mamadou')) !== null, 'refus par l\'appelé : ses propres téléphones sont gardés');
 
+// 2c. Appel manqué : l'appelé reçoit « Appel manqué » avec de quoi rappeler
+await put('calls/c4', { callerId: 'aminata', calleeId: 'mamadou', callerName: 'Aminata', groupId: 'dm1', status: 'missed', createdAt: now });
+r = await notify('aminata', { type: 'call_end', callId: 'c4' });
+let d = pushes.at(-1).data;
+check(r.sent === 1 && d.missed === 'true' && d.otherId === 'aminata' && d.groupId === 'dm1', 'appel manqué : notification avec Rappeler');
+await put('calls/c5', { callerId: 'aminata', calleeId: 'mamadou', status: 'declined', createdAt: now });
+await notify('mamadou', { type: 'call_end', callId: 'c5' });
+check(pushes.at(-1).data.missed === 'false', 'appel refusé : pas d\'« appel manqué »');
+
 // 3. J'aime + compteur
 await put('posts/p1', { userId: 'mamadou' });
 await put('posts/p1/likes/aminata', { userId: 'aminata', postOwnerId: 'mamadou', displayName: 'Aminata', createdAt: now });
