@@ -61,7 +61,11 @@ class CallAudio(context: Context, private val onChange: (String) -> Unit = {}) {
             } else {
                 @Suppress("DEPRECATION")
                 when (target) {
-                    "bluetooth" -> { a.isSpeakerphoneOn = false; if (!sco) { a.startBluetoothSco(); a.isBluetoothScoOn = true; sco = true } }
+                    "bluetooth" -> {
+                        a.isSpeakerphoneOn = false
+                        if (!sco) { a.startBluetoothSco(); a.isBluetoothScoOn = true; sco = true }
+                        Unit
+                    }
                     else -> {
                         if (sco) { a.isBluetoothScoOn = false; a.stopBluetoothSco(); sco = false }
                         a.isSpeakerphoneOn = target == "haut-parleur"
@@ -78,7 +82,12 @@ class CallAudio(context: Context, private val onChange: (String) -> Unit = {}) {
         runCatching { audio?.unregisterAudioDeviceCallback(callback) }
         runCatching {
             if (Build.VERSION.SDK_INT >= 31) audio?.clearCommunicationDevice()
-            else @Suppress("DEPRECATION") if (sco) { audio?.isBluetoothScoOn = false; audio?.stopBluetoothSco(); sco = false }
+            else if (sco) {
+                @Suppress("DEPRECATION") audio?.isBluetoothScoOn = false
+                @Suppress("DEPRECATION") audio?.stopBluetoothSco()
+                sco = false
+            }
+            Unit
         }
     }
 }
