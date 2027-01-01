@@ -26,7 +26,7 @@ check "Commentaire E2E"; shot commentaire; $UI back; $UI back
 
 step "4. Changer son vote au sondage (Samedi matin → Dimanche)"
 # « Samedi après-midi » n'existe que dans le sondage (un événement peut aussi tomber un dimanche)
-home; for i in 1 2 3 4 5; do $UI has "Samedi après-midi" && break; scroll; done
+home; for i in 1 2 3 4 5 6; do $UI has "Dimanche, " && break; scroll; done
 $UI tap "Dimanche, "; sleep 3; shot sondage
 
 step "5. Participer à l'événement"
