@@ -25,8 +25,9 @@ $UI tap btnComment; $UI field 0; $UI type "Commentaire E2E"; $UI tap "Envoyer le
 check "Commentaire E2E"; shot commentaire; $UI back; $UI back
 
 step "4. Changer son vote au sondage (Samedi matin → Dimanche)"
-home; for i in 1 2 3 4; do $UI has "Dimanche" && break; scroll; done
-$UI tap "Dimanche"; sleep 3; shot sondage
+# « Samedi après-midi » n'existe que dans le sondage (un événement peut aussi tomber un dimanche)
+home; for i in 1 2 3 4 5; do $UI has "Samedi après-midi" && break; scroll; done
+$UI tap "Dimanche, "; sleep 3; shot sondage
 
 step "5. Participer à l'événement"
 home; for i in 1 2 3 4; do $UI has "Je participe" && break; scroll; done
