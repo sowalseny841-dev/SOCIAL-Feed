@@ -17,8 +17,8 @@ android {
         applicationId "com.socialfeed.app"
         minSdk 24
         targetSdk 34
-        versionCode 73
-        versionName "1.52.1"
+        versionCode 74
+        versionName "1.52.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         multiDexEnabled true
         // Appels (WebRTC) : bibliothèques natives pour les téléphones actuels uniquement (APK plus léger)
