@@ -71,7 +71,7 @@ sur le téléphone et sur le site.
 
 ## 📦 Télécharger l'APK
 
-Les APK sont disponibles dans [GitHub Releases](https://github.com/sowalseny841-dev/SOCIAL-Feed/releases) :
+Les APK sont disponibles dans [GitHub Releases](https://github.com/sowalseny841-dev/SocialFeed-telechargements/releases) :
 
 - **v1.2.0** — Correctif crash démarrage (version stable)
 - **v1.1.0** — Correctifs stabilité et performances

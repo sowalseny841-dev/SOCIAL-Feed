@@ -20,7 +20,7 @@ import java.util.Locale
 
 /** Affiche du tournoi (image 1080×1350) à partager sur WhatsApp, Facebook… pour la publicité. */
 object Poster {
-    private const val LINK = "https://github.com/sowalseny841-dev/SOCIAL-Feed/releases/latest"
+    private const val LINK = com.socialfeed.app.ui.account.AppSettings.LATEST
 
     /** Page publique de suivi (Firebase Hosting) : s'ouvre sans compte ni appli */
     fun liveLink(tid: String) = "https://social-feed-60bab.web.app/t/$tid"

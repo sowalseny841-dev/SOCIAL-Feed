@@ -268,7 +268,7 @@ object PostPhotos {
         val text = buildString {
             append("$who sur SocialFeed :\n\n")
             append(post.content.take(1500))
-            append("\n\nRejoins la communauté SocialFeed : https://github.com/sowalseny841-dev/SOCIAL-Feed/releases/latest")
+            append("\n\nRejoins la communauté SocialFeed : " + com.socialfeed.app.ui.account.AppSettings.LATEST)
         }
         ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"

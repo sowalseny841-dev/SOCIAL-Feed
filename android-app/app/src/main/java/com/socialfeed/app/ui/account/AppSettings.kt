@@ -14,7 +14,7 @@ import java.net.URL
 
 /** Apparence, aide, invitation et recherche de mise à jour (écran Réglages). */
 object AppSettings {
-    private const val REPO = "sowalseny841-dev/SOCIAL-Feed"
+    private const val REPO = "sowalseny841-dev/SocialFeed-telechargements"
     const val LATEST = "https://github.com/$REPO/releases/latest"
 
     private val THEMES = arrayOf("Comme le téléphone", "Clair", "Sombre")

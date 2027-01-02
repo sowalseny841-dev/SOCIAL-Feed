@@ -240,11 +240,31 @@ jobs:
 
       # Release GitHub « vX.Y.Z » (versionName de build.gradle) avec l'APK : lien direct et permanent.
       # Si la version existe déjà, rien n'est republié (Releases immuables).
+      # Les APK sont publiées dans le dépôt PUBLIC « SocialFeed-telechargements » (le code peut rester privé).
+      # Jeton : secret RELEASES_TOKEN (accès « Contents : Read and write » à ce seul dépôt).
+      # Sans ce secret, publication dans ce dépôt-ci comme avant.
       - name: Publier la Release
         if: success()
         env:
-          GH_TOKEN: ${{ github.token }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          OWN_TOKEN: ${{ github.token }}
         run: |
+          DL="${GITHUB_REPOSITORY%%/*}/SocialFeed-telechargements"
+          if [ -n "$RELEASES_TOKEN" ]; then
+            export GH_TOKEN="$RELEASES_TOKEN" GH_REPO="$DL"
+            # Dépôt encore vide : un premier fichier est nécessaire pour y publier
+            if ! gh api "repos/$DL/commits?per_page=1" >/dev/null 2>&1; then
+              printf '%s\n' "# SocialFeed" "" "Téléchargez la dernière version de l'application Android :" \
+                "https://github.com/$DL/releases/latest" > /tmp/README.md
+              gh api -X PUT "repos/$DL/contents/README.md" -f message="Téléchargements SocialFeed" \
+                -f content="$(base64 -w0 /tmp/README.md)" >/dev/null
+            fi
+            TARGET=""
+          else
+            export GH_TOKEN="$OWN_TOKEN" GH_REPO="$GITHUB_REPOSITORY"
+            TARGET="--target $GITHUB_SHA"
+          fi
+          echo "Publication dans $GH_REPO"
           VERSION=$(grep -oP 'versionName\s+"\K[^"]+' android-app/app/build.gradle)
           TAG="v$VERSION"
           cp android-app/app/build/outputs/apk/release/app-release.apk "SocialFeed-$VERSION.apk"
@@ -254,11 +274,11 @@ jobs:
             echo "La Release $TAG existe déjà (immuable) : augmenter versionName pour en publier une nouvelle."
           else
             printf '%s\n' "Installer : télécharger **SocialFeed-$VERSION.apk** ci-dessous sur le téléphone, puis l'ouvrir." \
-              "" "Le fichier .aab est destiné au Play Store." "" "Commit : ${GITHUB_SHA::7}" > notes.md
+              "" "Le fichier .aab est destiné au Play Store." > notes.md
             gh release create "$TAG" "SocialFeed-$VERSION.apk" "SocialFeed-$VERSION.aab" \
-              --target "$GITHUB_SHA" --title "SocialFeed $VERSION" --notes-file notes.md --latest
+              $TARGET --title "SocialFeed $VERSION" --notes-file notes.md --latest
           fi
-          echo "Release : https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+          echo "Release : https://github.com/${GH_REPO}/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build Summary
         if: success()
