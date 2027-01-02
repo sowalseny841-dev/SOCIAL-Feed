@@ -29,16 +29,18 @@ jobs:
           echo "Mot de passe : ${#NEW_PW} caractères"
           if printf '%s' "$NEW_PW" | LC_ALL=C grep -q '[^ -~]'; then echo "::warning::Le mot de passe contient des accents ou caractères spéciaux non ASCII"; fi
           case "$NEW_PW" in " "*|*" ") echo "::warning::Espace au début ou à la fin du mot de passe";; esac
+          # La clé Java n'accepte que l'ASCII : elle est protégée par l'empreinte SHA-256 du mot de passe
+          KS_PW=$(printf '%s' "$NEW_PW" | sha256sum | cut -d' ' -f1); export KS_PW
           umask 077; T=$(mktemp -d)
           echo "Création de la clé…"
           keytool -genkeypair -storetype PKCS12 -keystore "$T/k.p12" -alias socialfeed2027 -keyalg RSA -keysize 4096 \
-            -validity 10000 -dname "CN=SocialFeed, O=SocialFeed" -storepass:env NEW_PW -keypass:env NEW_PW
+            -validity 10000 -dname "CN=SocialFeed, O=SocialFeed" -storepass:env KS_PW -keypass:env KS_PW
           echo "Chiffrement…"
           mkdir -p android-app/keystore
           openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$T/k.p12" -out "$ENC" -pass env:NEW_PW
           # Contrôle : le fichier chiffré se relit avec le mot de passe
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in "$ENC" -pass env:NEW_PW | cmp - "$T/k.p12"
-          SHA=$(keytool -exportcert -storetype PKCS12 -keystore "$T/k.p12" -alias socialfeed2027 -storepass:env NEW_PW | sha256sum | cut -d' ' -f1)
+          SHA=$(keytool -exportcert -storetype PKCS12 -keystore "$T/k.p12" -alias socialfeed2027 -storepass:env KS_PW | sha256sum | cut -d' ' -f1)
           rm -rf "$T"
           echo "Empreinte publique du nouveau certificat : $SHA" >> "$GITHUB_STEP_SUMMARY"
           git config user.name "github-actions[bot]"
