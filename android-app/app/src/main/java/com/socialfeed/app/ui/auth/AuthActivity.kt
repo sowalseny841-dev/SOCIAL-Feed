@@ -124,19 +124,21 @@ class AuthActivity : AppCompatActivity() {
         setLoading(true)
         lifecycleScope.launch {
             try {
-                // Vérifier username unique
+                // Créer le compte Firebase Auth, puis vérifier le pseudo une fois connecté
+                // (les profils ne sont plus lisibles sans compte)
+                val result = auth.createUserWithEmailAndPassword(email, password).await()
+                val uid = result.user!!.uid
                 val existing = db.collection("users")
                     .whereEqualTo("username", username.lowercase())
-                    .limit(1) // requis par les règles Firestore (lecture avant connexion)
+                    .limit(1)
                     .get().await()
-                if (!existing.isEmpty) {
+                if (existing.documents.any { it.id != uid }) {
+                    runCatching { result.user?.delete()?.await() }
+                    auth.signOut()
                     setLoading(false)
                     showError("Ce nom d'utilisateur est déjà pris")
                     return@launch
                 }
-                // Créer le compte Firebase Auth
-                val result = auth.createUserWithEmailAndPassword(email, password).await()
-                val uid = result.user!!.uid
                 // Créer profil Firestore
                 db.collection("users").document(uid).set(
                     mapOf(

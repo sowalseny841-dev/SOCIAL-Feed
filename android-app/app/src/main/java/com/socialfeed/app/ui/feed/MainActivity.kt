@@ -407,7 +407,7 @@ class FeedViewModel : ViewModel() {
                             "userAvatarUrl" to (userDoc.getString("avatarUrl") ?: ""),
                             "content" to content,
                             "postOwnerId" to post.userId,
-                            "createdAt" to com.google.firebase.Timestamp.now()
+                            "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
                         ) + (if (parentId.isNotEmpty()) mapOf("parentId" to parentId, "replyToName" to replyToName.take(80)) else emptyMap())
                     ).await()
                 com.socialfeed.app.services.Push.notify("comment", "postId" to postId, "commentId" to added.id)

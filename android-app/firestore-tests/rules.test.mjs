@@ -184,10 +184,11 @@ await ko('alice (simple membre) ne peut pas supprimer le groupe', deleteDoc(doc(
 }
 
 // ── Collections existantes de l'appli ──
-await ok('inscription : vérif. pseudo sans connexion avec limit(1)', getDocs(query(collection(anon, 'users'), where('username', '==', 'bob'), limit(1))));
+await ko('sans connexion : plus aucune lecture des profils, même limit(1)', getDocs(query(collection(anon, 'users'), where('username', '==', 'bob'), limit(1))));
+await ok('inscription : vérif. du pseudo une fois connecté', getDocs(query(collection(B, 'users'), where('username', '==', 'bob'), limit(1))));
 await ko('sans connexion : liste complète des profils refusée', getDocs(collection(anon, 'users')));
 await ok('recherche de membres (connecté)', getDocs(query(collection(B, 'users'), orderBy('username'), limit(8))));
-await ok('bob like le post d\'alice (compteur)', updateDoc(doc(B, 'posts', 'p1'), { likesCount: increment(1) }));
+await ko('bob ne gonfle pas le compteur sans son J\'aime', updateDoc(doc(B, 'posts', 'p1'), { likesCount: increment(1) }));
 await ko('bob ne modifie pas le texte du post d\'alice', updateDoc(doc(B, 'posts', 'p1'), { content: 'piraté' }));
 await ok('bob enregistre son like', setDoc(doc(B, 'userLikes', 'bob', 'likedPosts', 'p1'), { timestamp: Timestamp.now() }));
 await ko('bob ne lit pas les likes d\'alice', getDocs(collection(B, 'userLikes', 'alice', 'likedPosts')));
@@ -258,7 +259,20 @@ await ok('bob supprime son commentaire', deleteDoc(cRef(B, 'c1')));
 const pRef = (d) => doc(d, 'posts', 'p9');
 await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'posts', 'p9'), { userId: 'alice', content: 'hello', likesCount: 3, commentsCount: 0 }));
 const L = 3;
-await ok('bob ajoute 1 like', updateDoc(pRef(B), { likesCount: L + 1 }));
+{
+  const b = writeBatch(B);
+  b.set(doc(B, 'posts', 'p9', 'likes', 'bob'), { userId: 'bob', postOwnerId: 'alice', createdAt: serverTimestamp() });
+  b.update(pRef(B), { likesCount: L + 1 });
+  await ok('bob ajoute 1 like (avec son J\'aime)', b.commit());
+}
+await ko('bob ne rajoute pas +1 une 2e fois', updateDoc(pRef(B), { likesCount: L + 2 }));
+await ko('bob ne retire pas -1 sans supprimer son J\'aime', updateDoc(pRef(B), { likesCount: L }));
+{
+  const b = writeBatch(B);
+  b.delete(doc(B, 'posts', 'p9', 'likes', 'bob'));
+  b.update(pRef(B), { likesCount: L });
+  await ok('bob retire son like (J\'aime supprimé)', b.commit());
+}
 await ko('bob gonfle les likes (+50)', updateDoc(pRef(B), { likesCount: L + 51 }));
 await ko('bob met un compteur négatif', updateDoc(pRef(B), { likesCount: -1 }));
 await ko('bob modifie le texte d\'alice', updateDoc(pRef(B), { content: 'piraté' }));
@@ -520,6 +534,36 @@ await ko('un membre ne change pas l\'adresse du serveur des notifications', setD
 await ko('un visiteur ne lit pas l\'adresse du serveur', getDoc(doc(anon, 'config', 'push')));
 await ko('un membre ne remet pas à zéro le compteur d\'un autre', updateDoc(doc(A, 'users', 'dina'), { unreadCount: 0 }));
 await ok('chacun remet son compteur à zéro', updateDoc(doc(db('dina'), 'users', 'dina'), { unreadCount: 0 }));
+
+// ── Audit de sécurité (1.52.1) ──
+await ko('J\'aime avec un faux destinataire de notification', setDoc(doc(C, 'posts', 'p1', 'likes', 'charlie'), { userId: 'charlie', postOwnerId: 'bob', createdAt: serverTimestamp() }));
+await ok('J\'aime avec le vrai auteur', setDoc(doc(C, 'posts', 'p1', 'likes', 'charlie'), { userId: 'charlie', postOwnerId: 'alice', createdAt: serverTimestamp() }));
+await ko('profil : champ inventé refusé', updateDoc(doc(C, 'users', 'charlie'), { certifie: true }));
+await ko('profil : nom de plus de 60 caractères', updateDoc(doc(C, 'users', 'charlie'), { displayName: 'x'.repeat(61) }));
+await ko('profil : nombre de publications gonflé', updateDoc(doc(C, 'users', 'charlie'), { postsCount: 500 }));
+await ok('profil : bio et nom modifiés', updateDoc(doc(C, 'users', 'charlie'), { displayName: 'Charlie C.', bio: 'Salut', nameKeys: ['bob'] }));
+await ok('profil : e-mail retiré (site)', updateDoc(doc(C, 'users', 'charlie'), { email: deleteField() }));
+await ko('profil : e-mail ajouté', updateDoc(doc(C, 'users', 'charlie'), { email: 'x@y.fr' }));
+await ko('inscription : compteur de notifications pré-rempli', setDoc(doc(db('eve'), 'users', 'eve'), { uid: 'eve', username: 'eve', displayName: 'Eve', postsCount: 0, unreadCount: 99 }));
+await ok('inscription : profil normal', setDoc(doc(db('eve'), 'users', 'eve'), { uid: 'eve', username: 'eve', displayName: 'Eve', bio: '', avatarUrl: '', coverUrl: '', postsCount: 0, nameKeys: ['eve'], createdAt: serverTimestamp() }));
+{
+  const st = (link) => ({ userId: 'alice', name: 'Alice', kind: 'text', text: 'x', color: 1, createdAt: serverTimestamp(),
+    expiresAt: Timestamp.fromMillis(Date.now() + 3600e3),
+    music: { source: 'deezer', id: '1', title: 'T', artist: 'A', url: 'https://cdns-preview.dzcdn.net/x.mp3', link, cover: '', license: '' } });
+  await ko('story : lien musique qui ouvre une autre appli (intent:)', setDoc(doc(A, 'stories', 'sx1'), st('intent://scan/#Intent;scheme=zxing;end')));
+  await ok('story : lien musique web', setDoc(doc(A, 'stories', 'sx2'), st('https://www.deezer.com/track/1')));
+}
+await env.withSecurityRulesDisabled(async (c) => {
+  const f = c.firestore();
+  await setDoc(doc(f, 'groups', 'gb'), { name: 'Sec', ownerId: 'bob', adminIds: ['bob'], memberIds: ['bob'], memberNames: { bob: 'Bob' }, onlyAdminsPost: false });
+  await setDoc(doc(f, 'users', 'charlie', 'blocked', 'bob'), { name: 'Bob' });
+});
+await ko('ajout forcé d\'une personne qui vous a bloqué', updateDoc(doc(B, 'groups', 'gb'), { memberIds: arrayUnion('charlie') }));
+await ko('plus de 5 ajouts d\'un coup', updateDoc(doc(B, 'groups', 'gb'), { memberIds: arrayUnion('u1', 'u2', 'u3', 'u4', 'u5', 'u6') }));
+await ok('ajout d\'une personne qui ne vous a pas bloqué', updateDoc(doc(B, 'groups', 'gb'), { memberIds: arrayUnion('alice') }));
+await ko('faux message système sans changement de membres', setDoc(...sysMsg(B, 'gb', 'bob', 'Alice vous a nommé admin')));
+await ko('vidéo hébergée sur un site inconnu', setDoc(doc(collection(B, 'groups', 'gb', 'messages')), { senderId: 'bob', senderName: 'Bob', text: '', system: false, deleted: false, type: 'video', mediaUrl: 'https://pirate.example/v.mp4', mediaPath: 'groups/gb/bob/v.mp4', createdAt: serverTimestamp() }));
+await ok('vidéo hébergée dans Firebase Storage', setDoc(doc(collection(B, 'groups', 'gb', 'messages')), { senderId: 'bob', senderName: 'Bob', text: '', system: false, deleted: false, type: 'video', mediaUrl: 'https://firebasestorage.googleapis.com/v0/b/x/o/v.mp4', mediaPath: 'groups/gb/bob/v.mp4', createdAt: serverTimestamp() }));
 
 await env.cleanup();
 console.log(fails ? `\n${fails} ÉCHEC(S)` : '\nTOUS LES TESTS PASSENT');

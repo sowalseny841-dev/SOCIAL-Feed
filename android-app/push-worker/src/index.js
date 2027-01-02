@@ -194,6 +194,13 @@ function allowed(uid) {
 const fresh = (ms) => typeof ms === 'number' && Date.now() - ms < FRESH_MS && ms < Date.now() + 60_000;
 
 // ── 2 et 3. Vérifier l'événement, puis prévenir ───────────────────────────
+// Nom de l'auteur lu dans son profil : un téléphone ne peut pas se faire passer pour quelqu'un d'autre
+async function nameOf(db, uid, fallback = 'Quelqu\'un') {
+  const p = await db.get(`users/${uid}`);
+  const n = p && typeof p.displayName === 'string' ? p.displayName.trim().slice(0, 60) : '';
+  return n || fallback;
+}
+
 async function activity(env, token, db, kind, actor, recipient, actorName, postId, text) {
   if (!recipient || recipient === actor) return { skipped: 'soi-même' };
   const [profile, blocked] = await Promise.all([db.get(`users/${recipient}`), db.exists(`users/${recipient}/blocked/${actor}`)]);
@@ -201,7 +208,7 @@ async function activity(env, token, db, kind, actor, recipient, actorName, postI
   await db.increment(`users/${recipient}`, 'unreadCount');
   if (profile.notifyActivity === false) return { sent: 0, counted: true };
   const r = await send(env, token, db, await targetsOf(db, [recipient], actor), {
-    type: 'activity', kind, actorId: actor, actorName: String(actorName || 'Quelqu\'un'),
+    type: 'activity', kind, actorId: actor, actorName: await nameOf(db, actor),
     postId: String(postId || ''), text: short(text),
   }, `${kind}-${postId || actor}`);
   return { ...r, counted: true };
@@ -219,7 +226,7 @@ export async function handle(env, uid, body) {
     if (!(await once(`call/${body.callId}`, 120))) return { skipped: 'déjà envoyé' };
     if (await db.exists(`users/${c.calleeId}/blocked/${uid}`)) return { skipped: 'bloqué' };
     return send(env, token, db, await targetsOf(db, [c.calleeId], uid), {
-      type: 'call', callId: body.callId, callerId: uid, callerName: String(c.callerName || 'Quelqu\'un'),
+      type: 'call', callId: body.callId, callerId: uid, callerName: await nameOf(db, uid),
       groupId: String(c.groupId || ''), video: c.video ? 'true' : 'false',
     }, `call-${body.callId}`, CALL_TTL);
   }
@@ -234,7 +241,7 @@ export async function handle(env, uid, body) {
         type: 'call_end', callId: body.callId, status: String(c.status),
         // Pas répondu (sonnerie finie, ou l'appelant a raccroché avant) : « Appel manqué » chez l'appelé
         missed: (c.status === 'missed' || (c.status === 'ended' && !c.answeredAt)) ? 'true' : 'false',
-        callerName: String(c.callerName || ''), otherId: String(c.callerId || ''),
+        callerName: await nameOf(db, String(c.callerId || ''), ''), otherId: String(c.callerId || ''),
         groupId: String(c.groupId || ''), video: c.video ? 'true' : 'false',
       }, `call-${body.callId}`, c.status === 'missed' || c.status === 'ended' ? '3600s' : CALL_TTL);
   }
@@ -248,8 +255,9 @@ export async function handle(env, uid, body) {
     const allowed = [];
     await Promise.all(members.map(async (m) => { if (!(await db.exists(`users/${m}/blocked/${uid}`))) allowed.push(m); }));
     return send(env, token, db, await targetsOf(db, allowed, uid), {
-      type: 'group_call', groupId: body.groupId, groupName: String(c.groupName || 'Appel de groupe'),
-      startedById: uid, startedByName: String(c.startedByName || 'Quelqu\'un'), video: c.video ? 'true' : 'false',
+      type: 'group_call', groupId: body.groupId,
+      groupName: String(((await db.get(`groups/${body.groupId}`)) || {}).name || 'Appel de groupe').slice(0, 100),
+      startedById: uid, startedByName: await nameOf(db, uid), video: c.video ? 'true' : 'false',
     }, `group_call-${body.groupId}`, CALL_TTL);
   }
 
@@ -258,7 +266,7 @@ export async function handle(env, uid, body) {
     const like = await db.get(`posts/${body.postId}/likes/${uid}`);
     if (!like || !fresh(like.createdAt)) return { skipped: 'j\'aime' };
     if (!(await once(`like/${uid}/${body.postId}`, 86_400))) return { skipped: 'déjà envoyé' };
-    const owner = like.postOwnerId || (await db.get(`posts/${body.postId}`) || {}).userId;
+    const owner = (await db.get(`posts/${body.postId}`) || {}).userId;
     return activity(env, token, db, 'like', uid, owner, like.displayName, body.postId, '');
   }
 
@@ -267,7 +275,7 @@ export async function handle(env, uid, body) {
     const c = await db.get(`posts/${body.postId}/comments/${body.commentId}`);
     if (!c || c.userId !== uid || !fresh(c.createdAt)) return { skipped: 'commentaire' };
     if (!(await once(`comment/${body.commentId}`, 86_400))) return { skipped: 'déjà envoyé' };
-    const owner = c.postOwnerId || (await db.get(`posts/${body.postId}`) || {}).userId;
+    const owner = (await db.get(`posts/${body.postId}`) || {}).userId;
     return activity(env, token, db, 'comment', uid, owner, c.displayName, body.postId, c.content);
   }
 
@@ -290,6 +298,7 @@ export async function handle(env, uid, body) {
     const members = (g.memberIds || []).filter((x) => x !== uid && !muted.has(x)).slice(0, MAX_RECIPIENTS);
     const allowed = [];
     await Promise.all(members.map(async (x) => { if (!(await db.exists(`users/${x}/blocked/${uid}`))) allowed.push(x); }));
+    const sender = await nameOf(db, uid, '');
     const plain = String(m.text || '').trim();
     const text = m.type === 'image' ? (plain ? `📷 ${plain}` : '📷 Photo')
       : m.type === 'audio' ? '🎤 Message vocal'
@@ -298,9 +307,9 @@ export async function handle(env, uid, body) {
     return send(env, token, db, await targetsOf(db, allowed, uid), {
       type: 'group_message', groupId: body.groupId, messageId: body.messageId,
       direct: g.direct ? 'true' : 'false',
-      groupName: g.direct ? String(m.senderName || 'Message privé') : String(g.name || 'Groupe'),
+      groupName: g.direct ? (sender || 'Message privé') : String(g.name || 'Groupe'),
       groupEmoji: g.direct ? '💬' : String(g.emoji || '💬'),
-      senderId: uid, senderName: String(m.senderName || ''), text: short(text),
+      senderId: uid, senderName: sender, text: short(text),
     }, `group-${body.groupId}`);
   }
 

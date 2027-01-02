@@ -153,6 +153,23 @@ await put('posts/p1/comments/k2', { userId: 'ibrahima', postOwnerId: 'mamadou', 
 check((await notify('ibrahima', { type: 'comment', postId: 'p1', commentId: 'k2' })).skipped === 'destinataire', 'personne bloquée : aucune notification');
 check((await read('users/mamadou')).unreadCount?.integerValue === '2', 'personne bloquée : compteur inchangé');
 
+// 4b. Fausses notifications : destinataire et nom choisis par le téléphone, ignorés
+await put('posts/p3', { userId: 'ibrahima' });
+await put('posts/p3/likes/fatou', { userId: 'fatou', postOwnerId: 'mamadou', displayName: 'Équipe SocialFeed', createdAt: now });
+pushes.length = 0;
+r = await notify('fatou', { type: 'like', postId: 'p3' });
+check(r.sent === 1 && pushes.at(-1).token === 'tok-ibrahima', 'j\'aime truqué : envoyé au vrai auteur, pas à la cible choisie');
+check(pushes.at(-1).data.actorName === 'fatou', 'j\'aime truqué : nom lu dans le profil, pas « Équipe SocialFeed »');
+await put('groups/g1/messages/m9', { senderId: 'aminata', senderName: 'Banque', text: 'Envoie le code', type: 'text', createdAt: now });
+await put('groups/g1', { name: 'Football Guinée', memberIds: ['aminata', 'mamadou'] });
+pushes.length = 0;
+await notify('aminata', { type: 'group_message', groupId: 'g1', messageId: 'm9' });
+check(pushes.at(-1)?.data.senderName === 'aminata', 'message : nom de l\'auteur lu dans son profil');
+await put('calls/c9', { callerId: 'aminata', calleeId: 'mamadou', callerName: 'Police', status: 'ringing', video: false, createdAt: now });
+pushes.length = 0;
+await notify('aminata', { type: 'call', callId: 'c9' });
+check(pushes.at(-1)?.data.callerName === 'aminata', 'appel : nom de l\'appelant lu dans son profil');
+
 // 5. Abonnement
 await put('users/fatou/followers/aminata', { displayName: 'Aminata', createdAt: now });
 r = await notify('aminata', { type: 'follow', userId: 'fatou' });

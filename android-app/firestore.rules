@@ -20,6 +20,23 @@ service cloud.firestore {
     function otherOf(ids) { return ids[0] == uid() ? ids[1] : ids[0]; }
     function blockedBy(other) { return exists(/databases/$(database)/documents/users/$(other)/blocked/$(uid())); }
 
+    // Champs d'un profil (le site et l'appli écrivent les mêmes)
+    function profileKeys() {
+      return ['uid', 'username', 'displayName', 'bio', 'avatarUrl', 'avatarPath', 'coverUrl', 'postsCount',
+              'nameKeys', 'createdAt', 'notificationsSeenAt', 'unreadCount', 'notifyActivity', 'email'];
+    }
+    function profileOk() {
+      let d = request.resource.data;
+      return d.get('username', '') is string && d.get('username', '').size() <= 30
+        && d.get('displayName', '') is string && d.get('displayName', '').size() <= 60
+        && d.get('bio', '') is string && d.get('bio', '').size() <= 300
+        && d.get('avatarUrl', '') is string && d.get('avatarUrl', '').size() <= 2048
+        && d.get('avatarPath', '') is string && d.get('avatarPath', '').size() <= 300
+        && d.get('coverUrl', '') is string && d.get('coverUrl', '').size() <= 2048
+        && d.get('nameKeys', []) is list && d.get('nameKeys', []).size() <= 60
+        && d.get('notifyActivity', true) is bool;
+    }
+
     match /admins/{adminId} {
       allow get: if signedIn() && uid() == adminId;
       allow list, write: if false;
@@ -28,10 +45,20 @@ service cloud.firestore {
     // ── Profils ────────────────────────────────────────────────────────────
     match /users/{userId} {
       allow get: if signedIn();
-      // Recherche de membres (connecté) ; vérification d'unicité du pseudo à l'inscription (limit(1))
-      allow list: if signedIn() || request.query.limit <= 1;
-      allow create: if signedIn() && uid() == userId;
-      allow update: if signedIn() && uid() == userId && !('uid' in changedKeys());
+      // Recherche de membres : comptes connectés seulement (le pseudo est vérifié après la création du compte)
+      allow list: if signedIn();
+      allow create: if signedIn() && uid() == userId
+        && request.resource.data.keys().hasOnly(profileKeys())
+        && request.resource.data.uid == userId
+        && request.resource.data.get('postsCount', 0) == 0
+        && !('unreadCount' in request.resource.data)
+        && profileOk();
+      allow update: if signedIn() && uid() == userId && !('uid' in changedKeys())
+        && changedKeys().hasOnly(profileKeys())
+        && counterStep('postsCount')
+        && (!('unreadCount' in changedKeys()) || request.resource.data.unreadCount == 0)
+        && (!('email' in changedKeys()) || !('email' in request.resource.data))
+        && profileOk();
       // Suppression du compte (obligation Google Play)
       allow delete: if signedIn() && uid() == userId;
 
@@ -135,8 +162,8 @@ service cloud.firestore {
         && m.artist is string && m.artist.size() <= 120
         && m.id is string && m.id.size() <= 80
         && m.url is string && m.url.size() <= 500 && m.url.matches('https://.*')
-        && m.link is string && m.link.size() <= 500
-        && m.cover is string && m.cover.size() <= 500
+        && m.link is string && m.link.size() <= 500 && (m.link == '' || m.link.matches('https?://.*'))
+        && m.cover is string && m.cover.size() <= 500 && (m.cover == '' || m.cover.matches('https://.*'))
         && m.license is string && m.license.size() <= 60;
     }
 
@@ -179,6 +206,14 @@ service cloud.firestore {
     }
 
     match /posts/{postId} {
+      // +1 seulement si on crée son J'aime dans la même écriture, -1 seulement si on le supprime
+      function likeStepOk() {
+        let likeDoc = /databases/$(database)/documents/posts/$(postId)/likes/$(uid());
+        let step = request.resource.data.get('likesCount', 0) - resource.data.get('likesCount', 0);
+        return !('likesCount' in changedKeys())
+          || (step == 1 && !exists(likeDoc) && existsAfter(likeDoc))
+          || (step == -1 && exists(likeDoc) && !existsAfter(likeDoc));
+      }
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.userId == uid()
         && request.resource.data.content is string && request.resource.data.content.size() <= 5000
@@ -201,7 +236,7 @@ service cloud.firestore {
         && request.resource.data.get('photoCount', 0) >= 0 && request.resource.data.get('photoCount', 0) <= 6;
       // L'auteur modifie son texte (et son nom affiché) ; les autres ne touchent qu'aux compteurs.
       // Compteurs : +1 ou -1 à la fois, jamais négatifs (impossible de les gonfler).
-      allow update: if signedIn() && counterStep('likesCount') && counterStep('commentsCount') && (
+      allow update: if signedIn() && counterStep('likesCount') && counterStep('commentsCount') && likeStepOk() && (
         (resource.data.userId == uid()
           && changedKeys().hasOnly(['content', 'keywords', 'editedAt', 'displayName', 'username', 'userAvatarUrl', 'likesCount', 'commentsCount'])
           && request.resource.data.get('keywords', []) is list && request.resource.data.get('keywords', []).size() <= 40
@@ -262,7 +297,7 @@ service cloud.firestore {
         allow read: if signedIn();
         allow create: if signedIn() && likerId == uid()
           && request.resource.data.userId == uid()
-          && request.resource.data.postOwnerId is string;
+          && request.resource.data.postOwnerId == get(/databases/$(database)/documents/posts/$(postId)).data.userId;
         allow delete: if signedIn() && likerId == uid();
       }
     }
@@ -285,6 +320,16 @@ service cloud.firestore {
       function isAdmin() { return signedIn() && uid() in resource.data.adminIds; }
       function next() { return request.resource.data; }
       function sizeOk() { return next().memberIds.size() <= 256; }
+      // Personnes ajoutées par cette écriture (5 au plus), aucune ne doit avoir bloqué l'auteur
+      function addedOk() {
+        let added = next().memberIds.removeAll(resource.data.memberIds);
+        return added.size() <= 5
+          && (added.size() < 1 || !blockedBy(added[0]))
+          && (added.size() < 2 || !blockedBy(added[1]))
+          && (added.size() < 3 || !blockedBy(added[2]))
+          && (added.size() < 4 || !blockedBy(added[3]))
+          && (added.size() < 5 || !blockedBy(added[4]));
+      }
 
       function isMod() { return signedIn() && uid() in resource.data.get('modIds', []); }
       function isPublic() { return resource.data.get('isPublic', false) == true; }
@@ -321,14 +366,14 @@ service cloud.firestore {
           && (!('ownerId' in changedKeys()) || resource.data.ownerId == uid())
           && next().adminIds.size() > 0
           && next().ownerId in next().memberIds
-          && sizeOk())
+          && sizeOk() && addedOk())
         // 2. Membres : envoyer un message (dernier message, non-lus), ajouter quelqu'un.
         //    Impossible de retirer un membre ou de changer nom, admins, épinglage…
         || (isMember()
           && changedKeys().hasOnly(['lastMessage', 'updatedAt', 'unread', 'memberIds', 'memberNames'])
           && next().memberIds.hasAll(resource.data.memberIds)
           && (!isDirect() || next().memberIds == resource.data.memberIds)
-          && sizeOk())
+          && sizeOk() && addedOk())
         // 2b. Couper / réactiver les notifications du groupe pour soi-même uniquement
         || (isMember()
           && changedKeys().hasOnly(['mutedBy'])
@@ -399,6 +444,7 @@ service cloud.firestore {
                 && msg().get('durationMs', 0) is int && msg().get('durationMs', 0) <= 60000)
             || (msg().type in ['image', 'audio', 'video', 'file']
                 && msg().mediaUrl is string && msg().mediaUrl.size() > 0 && msg().mediaUrl.size() <= 2048
+                && msg().mediaUrl.matches('https://firebasestorage[.]googleapis[.]com/.*')
                 && msg().mediaPath is string
                 && msg().mediaPath.matches('groups/' + gid + '/' + uid() + '/[A-Za-z0-9_.-]+')
                 && msg().get('durationMs', 0) is int && msg().get('durationMs', 0) <= 600000
@@ -419,6 +465,8 @@ service cloud.firestore {
           && (
             // Messages système (création, adhésion, ajout, retrait, départ)
             (msg().system == true
+              && msg().text.size() <= 300
+              && (!exists(groupPath(gid)) || after().memberIds != before().memberIds)
               && (uid() in after().memberIds
                   || (exists(groupPath(gid)) && uid() in before().memberIds)))
             // Messages normaux : membres, et seulement les admins en mode annonces

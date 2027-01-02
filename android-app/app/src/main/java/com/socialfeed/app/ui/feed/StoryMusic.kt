@@ -582,7 +582,9 @@ object StoryMusic {
 
     /** Ouvrir le morceau en entier (Deezer) ou la page de la licence (son libre). */
     fun openLink(ctx: Context, t: Track) {
-        if (t.link.isBlank()) return
-        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(t.link))) }
+        // Liens web uniquement : un lien « intent: » ou autre pourrait ouvrir un écran d'une autre appli
+        val uri = runCatching { Uri.parse(t.link.trim()) }.getOrNull() ?: return
+        if (uri.scheme?.lowercase() !in setOf("https", "http") || uri.host.isNullOrBlank()) return
+        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
     }
 }

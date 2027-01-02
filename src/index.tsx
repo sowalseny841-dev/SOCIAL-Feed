@@ -449,14 +449,18 @@ app.post('/api/auth/register', async (c) => {
   if (displayName.length > 60) return fail('Nom trop long (60 max)')
   if (password.length < 8) return fail('Mot de passe trop court (8 min)')
 
-  if (await usernameTaken(new Firestore(c.env), username)) return fail('Ce nom d\'utilisateur est déjà pris')
-
   let t
   try { t = await new Auth(c.env).signUp(email, password) }
   catch (e) { return fail(authMessage(e)) }
 
-  // Même structure que l'application Android (sans l'e-mail, qui reste privé dans Firebase Auth)
+  // Pseudo vérifié une fois le compte créé : les profils ne sont plus lisibles sans compte
   const db = new Firestore(c.env, t.idToken)
+  if (await usernameTaken(db, username)) {
+    await new Auth(c.env).deleteAccount(t.idToken).catch(() => {})
+    return fail('Ce nom d\'utilisateur est déjà pris')
+  }
+
+  // Même structure que l'application Android (sans l'e-mail, qui reste privé dans Firebase Auth)
   await db.commit([db.set(`users/${t.uid}`, {
     uid: t.uid, username, displayName, bio: '', avatarUrl: '', coverUrl: '', postsCount: 0, createdAt: new Date(),
   })])
