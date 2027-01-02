@@ -25,9 +25,15 @@ jobs:
           ENC=android-app/keystore/socialfeed-2027.p12.enc
           [ ! -e "$ENC" ] || { echo "::error::La nouvelle clé existe déjà : rien n'est remplacé."; exit 1; }
           [ ${#NEW_PW} -ge 24 ] || { echo "::error::Secret NEW_KEYSTORE_PASSWORD absent ou trop court (24 caractères minimum)."; exit 1; }
+          # Diagnostic sans rien révéler : longueur et présence de caractères non ASCII ou d'espaces en bout
+          echo "Mot de passe : ${#NEW_PW} caractères"
+          if printf '%s' "$NEW_PW" | LC_ALL=C grep -q '[^ -~]'; then echo "::warning::Le mot de passe contient des accents ou caractères spéciaux non ASCII"; fi
+          case "$NEW_PW" in " "*|*" ") echo "::warning::Espace au début ou à la fin du mot de passe";; esac
           umask 077; T=$(mktemp -d)
+          echo "Création de la clé…"
           keytool -genkeypair -storetype PKCS12 -keystore "$T/k.p12" -alias socialfeed2027 -keyalg RSA -keysize 4096 \
-            -validity 10000 -dname "CN=SocialFeed, O=SocialFeed" -storepass:env NEW_PW -keypass:env NEW_PW >/dev/null 2>&1
+            -validity 10000 -dname "CN=SocialFeed, O=SocialFeed" -storepass:env NEW_PW -keypass:env NEW_PW
+          echo "Chiffrement…"
           mkdir -p android-app/keystore
           openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$T/k.p12" -out "$ENC" -pass env:NEW_PW
           # Contrôle : le fichier chiffré se relit avec le mot de passe
@@ -39,4 +45,5 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add "$ENC"
           git commit -m "Nouvelle clé de signature (chiffrée)"
+          echo "Enregistrement dans le dépôt…"
           git push
