@@ -1,0 +1,42 @@
+# Crée UNE FOIS la nouvelle clé de signature de l'appli (l'ancienne a été publiée par erreur dans l'historique).
+# Le mot de passe vient du secret NEW_KEYSTORE_PASSWORD (24 caractères au moins), créé à la main dans
+# Settings → Secrets and variables → Actions. La clé n'est jamais affichée : elle est chiffrée
+# (AES-256, PBKDF2 600 000 itérations) avec ce mot de passe avant d'être enregistrée dans le dépôt.
+name: Nouvelle clé de signature
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Créer et chiffrer la clé
+        env:
+          NEW_PW: ${{ secrets.NEW_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          ENC=android-app/keystore/socialfeed-2027.p12.enc
+          [ ! -e "$ENC" ] || { echo "::error::La nouvelle clé existe déjà : rien n'est remplacé."; exit 1; }
+          [ ${#NEW_PW} -ge 24 ] || { echo "::error::Secret NEW_KEYSTORE_PASSWORD absent ou trop court (24 caractères minimum)."; exit 1; }
+          umask 077; T=$(mktemp -d)
+          keytool -genkeypair -storetype PKCS12 -keystore "$T/k.p12" -alias socialfeed2027 -keyalg RSA -keysize 4096 \
+            -validity 10000 -dname "CN=SocialFeed, O=SocialFeed" -storepass:env NEW_PW -keypass:env NEW_PW >/dev/null 2>&1
+          mkdir -p android-app/keystore
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$T/k.p12" -out "$ENC" -pass env:NEW_PW
+          # Contrôle : le fichier chiffré se relit avec le mot de passe
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in "$ENC" -pass env:NEW_PW | cmp - "$T/k.p12"
+          SHA=$(keytool -exportcert -storetype PKCS12 -keystore "$T/k.p12" -alias socialfeed2027 -storepass:env NEW_PW | sha256sum | cut -d' ' -f1)
+          rm -rf "$T"
+          echo "Empreinte publique du nouveau certificat : $SHA" >> "$GITHUB_STEP_SUMMARY"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add "$ENC"
+          git commit -m "Nouvelle clé de signature (chiffrée)"
+          git push

@@ -178,6 +178,33 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew bundleRelease --no-daemon --stacktrace 2>&1
 
+      # Rotation de clé : vérifiée à chaque build avec deux clés jetables (l'outil marche avant d'en avoir besoin)
+      - name: Rotation de clé (essai avec des clés jetables)
+        run: |
+          set -euo pipefail
+          T=$(mktemp -d); export OLD_STORE_PW=essai-ancien-123456 OLD_KEY_PW=essai-ancien-123456 NEW_PW=essai-nouveau-123456
+          keytool -genkeypair -keystore $T/old.jks -storetype JKS -alias a -keyalg RSA -keysize 2048 -validity 100 -dname CN=a -storepass:env OLD_STORE_PW -keypass:env OLD_KEY_PW >/dev/null 2>&1
+          keytool -genkeypair -keystore $T/new.p12 -storetype PKCS12 -alias b -keyalg RSA -keysize 2048 -validity 100 -dname CN=b -storepass:env NEW_PW -keypass:env NEW_PW >/dev/null 2>&1
+          cp android-app/app/build/outputs/apk/release/app-release.apk $T/test.apk
+          bash android-app/tools/rotate-sign.sh $T/test.apk $T/old.jks a $T/new.p12 b
+          rm -rf $T
+
+      # Nouvelle clé (créée par « Nouvelle clé de signature ») : Android 9+ passe sur la nouvelle clé
+      - name: Signature avec la nouvelle clé (rotation)
+        if: hashFiles('android-app/keystore/socialfeed-2027.p12.enc') != ''
+        env:
+          NEW_PW: ${{ secrets.NEW_KEYSTORE_PASSWORD }}
+          OLD_STORE_PW: ${{ secrets.KEYSTORE_PASSWORD }}
+          OLD_KEY_PW: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "$NEW_PW" ] || { echo "::error::Secret NEW_KEYSTORE_PASSWORD manquant."; exit 1; }
+          umask 077; T=$(mktemp -d)
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in android-app/keystore/socialfeed-2027.p12.enc -out $T/new.p12 -pass env:NEW_PW
+          bash android-app/tools/rotate-sign.sh android-app/app/build/outputs/apk/release/app-release.apk \
+            android-app/keystore/socialfeed-release.jks socialfeed $T/new.p12 socialfeed2027
+          rm -rf $T
+
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
         if: always()
